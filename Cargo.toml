@@ -4,5 +4,7 @@ version = "0.1.0"
 edition = "2024"
 description = "Automatische Strukturerkennung textbasierter Logdateien"
 rust-version = "1.88"
+license = "MIT"
+repository = "https://github.com/MarcelMuechler/loglens"
 
 [dependencies]
