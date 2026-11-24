@@ -2,7 +2,7 @@
 name = "loglens"
 version = "0.1.0"
 edition = "2024"
-description = "Automatische Strukturerkennung textbasierter Logdateien"
+description = "Automatic structure discovery for text-based log files"
 rust-version = "1.88"
 license = "MIT"
 repository = "https://github.com/MarcelMuechler/loglens"

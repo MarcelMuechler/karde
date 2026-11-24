@@ -1,6 +1,6 @@
 fn main() {
     eprintln!(
-        "loglens {}: noch keine Befehle implementiert",
+        "loglens {}: no commands implemented yet",
         env!("CARGO_PKG_VERSION")
     );
     std::process::exit(2);

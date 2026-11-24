@@ -1,36 +1,36 @@
 # loglens
 
-Automatische Strukturerkennung für beliebige textbasierte Logdateien – ohne Konfiguration.
+Automatic structure discovery for arbitrary text-based log files – with zero configuration.
 
-> **Status:** frühe Entwicklung, noch nicht nutzbar.
+> **Status:** early development, not usable yet.
 
-Man übergibt loglens eine Logdatei. loglens erkennt Format, Felder, Datentypen und wiederkehrende
-Nachrichten-Templates und gibt strukturierte Events samt Schema aus. Jede Erkennung trägt eine
-Konfidenz; was nicht sicher erkannt wird, bleibt unverändert als Rohtext erhalten.
+Give loglens a log file. It detects format, fields, data types and recurring message templates and
+emits structured events together with a schema. Every detection carries a confidence; anything not
+reliably recognized is preserved unchanged as raw text.
 
-Geplant:
+Planned:
 
 ```
-loglens inspect app.log                 # Was steckt in dieser Datei?
-loglens parse app.log --output jsonl    # Strukturierte Events
-loglens schema generate app.log         # Erkanntes Schema als wiederverwendbaren Parser speichern
+loglens inspect app.log                 # What is in this file?
+loglens parse app.log --output jsonl    # Structured events
+loglens schema generate app.log         # Save the detected schema as a reusable parser
 loglens schema export schema.json --format grok|regex|vrl
 ```
 
-## Abgrenzung
+## Scope
 
-| Teil | Aufgabe |
+| Part | Responsibility |
 |---|---|
-| **loglens** (dieses Repo) | Struktur erkennen: Format, Felder, Typen, Templates, Multiline-Events |
-| loganalyze (geplant) | Strukturierte Events auswerten: Statistik, Anomalien, Vergleich, Korrelation |
-| Viewer (geplant) | Grafische Oberfläche, Timeline, Suche |
+| **loglens** (this repo) | Discover structure: format, fields, types, templates, multiline events |
+| loganalyze (planned) | Evaluate structured events: statistics, anomalies, comparison, correlation |
+| Viewer (planned) | GUI, timeline, search |
 
-Nicht Teil von loglens: Binärformate (EVTX, journald-binär – dafür gibt es Textexporte wie
-`journalctl -o json`), Log-Shipping und Collector-Funktionen.
+Not part of loglens: binary formats (EVTX, binary journald – use text exports such as
+`journalctl -o json`), log shipping and collector features.
 
-## Entwicklung
+## Development
 
-Planung: [GitHub-Projekt](https://github.com/users/MarcelMuechler/projects/4)
+Planning: [GitHub project](https://github.com/users/MarcelMuechler/projects/4)
 
 ```
 cargo test
@@ -38,6 +38,8 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ```
 
-## Lizenz
+Quality benchmark: see [benchmarks/README.md](benchmarks/README.md).
 
-MIT, siehe [LICENSE](LICENSE).
+## License
+
+MIT, see [LICENSE](LICENSE).
