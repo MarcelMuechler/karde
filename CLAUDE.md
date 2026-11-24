@@ -12,12 +12,15 @@ Binärformate (EVTX, journald-binär), Log-Shipping und VRL-Einbindung sind ausd
 
 - Planung liegt in GitHub: Issues, Meilensteine M0–M3, Projekt https://github.com/users/MarcelMuechler/projects/4
 - Claude implementiert, der Nutzer reviewt. Kommunikation auf Deutsch.
-- **Arbeit in Blöcken** von höchstens 5 Issues. Pro Issue: Tests + Code, ein Commit, Push auf `main`.
+- **Arbeit in Blöcken** von höchstens 5 Issues. Claude wählt die Issues selbst.
+- Pro Block ein Branch `block-<n>` und ein PR. Pro Issue: Tests + Code, ein Commit.
 - Commit-Nachricht: `#<nr>: <Kurzbeschreibung>` und `Closes #<nr>` im Body.
 - Ist ein Issue zu grob oder ungenau: neue, präzisere Issues anlegen (Meilenstein setzen, zum Projekt
   hinzufügen) und das alte mit Verweis darauf schließen.
-- Nach jedem Block: Zusammenfassung mit Begründung aller getroffenen Entscheidungen. Dann **stoppen**.
-  Nie ohne Freigabe mit dem nächsten Block beginnen. Korrekturen des Nutzers werden als Issues eingepflegt.
+- Nach jedem Block: Zusammenfassung mit Begründung aller getroffenen Entscheidungen und ggf. Rückfragen
+  (auch als PR-Beschreibung). **Keine Vorschläge für nächste Schritte.** Dann **stoppen**.
+- Der Nutzer bestätigt oder korrigiert. Korrekturen werden als Issues eingepflegt. Erst nach Freigabe
+  wird der PR gemergt und der nächste Block begonnen.
 
 ## Prinzipien
 
@@ -35,6 +38,8 @@ Binärformate (EVTX, journald-binär), Log-Shipping und VRL-Einbindung sind ausd
 Ein Crate mit `lib` (Engine) und `bin` (CLI). Ein Workspace erst, wenn ein zweites Crate nötig wird.
 
 - `src/model.rs` – Datenmodell: Source, Event, Schema, Template, Konfidenz
+- `src/input.rs` – Eingabe (Datei, Pipe, stdin), Capabilities, Kompressionserkennung
+- `src/lines.rs` – verlustfreier Zeilenleser mit Spans, Analyse-Limit, Raw-Fallback
 - `src/main.rs` – CLI
 
 ## Befehle
