@@ -1,0 +1,332 @@
+//! Quality benchmark against the Loghub-2.0 2k datasets.
+//!
+//! ```text
+//! benchmarks/fetch-loghub.sh
+//! cargo run --release --example benchmark            # report with deltas to the baseline
+//! cargo run --release --example benchmark -- --save  # accept current results as new baseline
+//! cargo run --release --example benchmark -- --check # exit 1 if any metric regressed
+//! ```
+//!
+//! Metrics per dataset (all in `0..=1`):
+//! - **MA** message accuracy: extracted message equals the ground-truth `Content`
+//! - **GA** grouping accuracy: share of lines whose predicted group has exactly the lines of
+//!   their ground-truth group
+//! - **FGA** F1 over groups: a predicted group is correct if it equals a ground-truth group
+//! - **PA** parsing accuracy: share of lines whose template string equals the ground truth
+//! - **FTA** F1 over templates: group correct *and* template string correct
+
+use std::collections::HashMap;
+use std::fmt::Write as _;
+use std::fs::{self, File};
+use std::io::BufReader;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use loglens::lines::{DEFAULT_MAX_LINE_LEN, Lines};
+
+const METRICS: [&str; 5] = ["MA", "GA", "FGA", "PA", "FTA"];
+
+/// What loglens produced for one line.
+struct Prediction {
+    message: String,
+    template: String,
+}
+
+/// Ground truth for one line.
+struct Truth {
+    content: String,
+    template: String,
+}
+
+/// The system under test.
+// ponytail: identity baseline until loglens extracts messages (#7) and templates (#9).
+fn predict(lines: &[String]) -> Vec<Prediction> {
+    lines
+        .iter()
+        .map(|l| Prediction {
+            message: l.clone(),
+            template: l.clone(),
+        })
+        .collect()
+}
+
+fn norm(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn f1(correct: usize, predicted: usize, truth: usize) -> f64 {
+    if correct == 0 {
+        return 0.0;
+    }
+    let p = correct as f64 / predicted as f64;
+    let r = correct as f64 / truth as f64;
+    2.0 * p * r / (p + r)
+}
+
+/// Groups line indices by key, in first-seen order. Indices within a group are ascending.
+fn groups<'a>(keys: impl Iterator<Item = &'a str>) -> Vec<Vec<usize>> {
+    let mut index: HashMap<&str, usize> = HashMap::new();
+    let mut out: Vec<Vec<usize>> = Vec::new();
+    for (i, k) in keys.enumerate() {
+        let g = *index.entry(k).or_insert_with(|| {
+            out.push(Vec::new());
+            out.len() - 1
+        });
+        out[g].push(i);
+    }
+    out
+}
+
+fn evaluate(pred: &[Prediction], truth: &[Truth]) -> [f64; 5] {
+    assert_eq!(pred.len(), truth.len());
+    let n = truth.len() as f64;
+    let ma = pred
+        .iter()
+        .zip(truth)
+        .filter(|(p, t)| norm(&p.message) == norm(&t.content))
+        .count();
+    let pa = pred
+        .iter()
+        .zip(truth)
+        .filter(|(p, t)| norm(&p.template) == norm(&t.template))
+        .count();
+
+    let pred_groups = groups(pred.iter().map(|p| p.template.as_str()));
+    let truth_groups = groups(truth.iter().map(|t| t.template.as_str()));
+    let mut truth_of_line = vec![0; truth.len()];
+    for (g, lines) in truth_groups.iter().enumerate() {
+        for &i in lines {
+            truth_of_line[i] = g;
+        }
+    }
+    let (mut ga_lines, mut groups_ok, mut templates_ok) = (0, 0, 0);
+    for lines in &pred_groups {
+        let first = lines[0];
+        if truth_groups[truth_of_line[first]] == *lines {
+            ga_lines += lines.len();
+            groups_ok += 1;
+            if norm(&pred[first].template) == norm(&truth[first].template) {
+                templates_ok += 1;
+            }
+        }
+    }
+    [
+        ma as f64 / n,
+        ga_lines as f64 / n,
+        f1(groups_ok, pred_groups.len(), truth_groups.len()),
+        pa as f64 / n,
+        f1(templates_ok, pred_groups.len(), truth_groups.len()),
+    ]
+}
+
+fn load(dir: &Path) -> Result<(Vec<String>, Vec<Truth>), String> {
+    let name = dir.file_name().unwrap().to_string_lossy();
+    let log = dir.join(format!("{name}_2k.log"));
+    let file = File::open(&log).map_err(|e| format!("{}: {e}", log.display()))?;
+    let mut lines = Vec::new();
+    for line in Lines::new(BufReader::new(file), DEFAULT_MAX_LINE_LEN) {
+        let line = line.map_err(|e| e.to_string())?;
+        lines.push(String::from_utf8_lossy(&line.bytes).into_owned());
+    }
+
+    let csv = dir.join(format!("{name}_2k.log_structured_corrected.csv"));
+    let mut reader = csv::Reader::from_path(&csv).map_err(|e| format!("{}: {e}", csv.display()))?;
+    let headers = reader.headers().map_err(|e| e.to_string())?.clone();
+    let col = |h: &str| {
+        headers
+            .iter()
+            .position(|x| x == h)
+            .ok_or(format!("{name}: no column {h}"))
+    };
+    let (content, template) = (col("Content")?, col("EventTemplate")?);
+    let mut truth = Vec::new();
+    for row in reader.records() {
+        let row = row.map_err(|e| e.to_string())?;
+        truth.push(Truth {
+            content: row[content].to_string(),
+            template: row[template].to_string(),
+        });
+    }
+    if lines.len() != truth.len() {
+        return Err(format!(
+            "{name}: {} log lines but {} ground-truth rows",
+            lines.len(),
+            truth.len()
+        ));
+    }
+    Ok((lines, truth))
+}
+
+fn parse_baseline(text: &str) -> HashMap<String, [f64; 5]> {
+    text.lines()
+        .skip(1)
+        .filter_map(|l| {
+            let mut cols = l.split('\t');
+            let name = cols.next()?.to_string();
+            let v: Vec<f64> = cols.filter_map(|c| c.parse().ok()).collect();
+            Some((name, v.try_into().ok()?))
+        })
+        .collect()
+}
+
+fn round4(x: f64) -> f64 {
+    (x * 10_000.0).round() / 10_000.0
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let (save, check) = (
+        args.iter().any(|a| a == "--save"),
+        args.iter().any(|a| a == "--check"),
+    );
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("benchmarks");
+    let data = root.join("data/loghub-2k");
+    let baseline_path = root.join("baseline.tsv");
+
+    let mut dirs: Vec<PathBuf> = match fs::read_dir(&data) {
+        Ok(rd) => rd
+            .filter_map(|e| Some(e.ok()?.path()))
+            .filter(|p| p.is_dir())
+            .collect(),
+        Err(e) => {
+            eprintln!(
+                "{}: {e}\nRun benchmarks/fetch-loghub.sh first.",
+                data.display()
+            );
+            return ExitCode::FAILURE;
+        }
+    };
+    dirs.sort();
+
+    let mut results: Vec<(String, [f64; 5])> = Vec::new();
+    for dir in &dirs {
+        let (lines, truth) = match load(dir) {
+            Ok(x) => x,
+            Err(e) => {
+                eprintln!("{e}");
+                return ExitCode::FAILURE;
+            }
+        };
+        let name = dir.file_name().unwrap().to_string_lossy().into_owned();
+        results.push((name, evaluate(&predict(&lines), &truth).map(round4)));
+    }
+    let mut avg = [0.0; 5];
+    for (_, r) in &results {
+        for (a, v) in avg.iter_mut().zip(r) {
+            *a += v / results.len() as f64;
+        }
+    }
+    results.push(("Average".into(), avg.map(round4)));
+
+    let baseline = parse_baseline(&fs::read_to_string(&baseline_path).unwrap_or_default());
+    let mut regressed = false;
+    print!("{:<12}", "Dataset");
+    for m in METRICS {
+        print!("{m:>16}");
+    }
+    println!();
+    for (name, r) in &results {
+        print!("{name:<12}");
+        for (i, v) in r.iter().enumerate() {
+            let delta = baseline.get(name).map(|b| v - b[i]).unwrap_or(0.0);
+            regressed |= delta < -1e-9;
+            match delta {
+                d if d.abs() < 1e-9 => print!("{v:>16.4}"),
+                d => print!("{:>16}", format!("{v:.4} ({d:+.4})")),
+            }
+        }
+        println!();
+    }
+
+    if save {
+        let mut out = format!("dataset\t{}\n", METRICS.join("\t"));
+        for (name, r) in &results {
+            let cols: Vec<String> = r.iter().map(|v| format!("{v:.4}")).collect();
+            writeln!(out, "{name}\t{}", cols.join("\t")).unwrap();
+        }
+        fs::write(&baseline_path, out).unwrap();
+        println!("Saved {}", baseline_path.display());
+    }
+    if check && regressed {
+        eprintln!("Regression against {}", baseline_path.display());
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(template: &str) -> Prediction {
+        Prediction {
+            message: template.into(),
+            template: template.into(),
+        }
+    }
+
+    fn t(template: &str) -> Truth {
+        Truth {
+            content: template.into(),
+            template: template.into(),
+        }
+    }
+
+    #[test]
+    fn perfect_prediction_scores_one() {
+        let truth = [t("a <*>"), t("b"), t("a <*>")];
+        let pred = [p("a <*>"), p("b"), p("a <*>")];
+        assert_eq!(evaluate(&pred, &truth), [1.0; 5]);
+    }
+
+    #[test]
+    fn grouping_is_independent_of_template_text() {
+        // Same partition, different template strings: GA/FGA perfect, PA/FTA zero.
+        let truth = [t("a <*>"), t("b"), t("a <*>")];
+        let pred = [p("x"), p("y"), p("x")];
+        let [_, ga, fga, pa, fta] = evaluate(&pred, &truth);
+        assert_eq!((ga, fga, pa, fta), (1.0, 1.0, 0.0, 0.0));
+    }
+
+    #[test]
+    fn merged_groups_are_wrong() {
+        // Everything in one group: compresses perfectly, but no group is correct.
+        let truth = [t("a"), t("b"), t("b")];
+        let pred = [p("*"), p("*"), p("*")];
+        let [_, ga, fga, ..] = evaluate(&pred, &truth);
+        assert_eq!((ga, fga), (0.0, 0.0));
+    }
+
+    #[test]
+    fn split_groups_count_partially() {
+        // Group "b" split in two; group "a" correct.
+        let truth = [t("a"), t("b"), t("b")];
+        let pred = [p("a"), p("b1"), p("b2")];
+        let [_, ga, fga, ..] = evaluate(&pred, &truth);
+        assert!((ga - 1.0 / 3.0).abs() < 1e-9);
+        // 1 correct of 3 predicted, 1 of 2 truth groups.
+        assert!((fga - f1(1, 3, 2)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn whitespace_is_normalized() {
+        let truth = [Truth {
+            content: "x  y ".into(),
+            template: "a <*>".into(),
+        }];
+        let pred = [Prediction {
+            message: "x y".into(),
+            template: " a  <*>".into(),
+        }];
+        let [ma, _, _, pa, _] = evaluate(&pred, &truth);
+        assert_eq!((ma, pa), (1.0, 1.0));
+    }
+
+    #[test]
+    fn baseline_roundtrip() {
+        let b =
+            parse_baseline("dataset\tMA\tGA\tFGA\tPA\tFTA\nHDFS\t0.1\t0.2\t0.3\t0.4\t0.5\nbad\n");
+        assert_eq!(b.len(), 1);
+        assert_eq!(b["HDFS"], [0.1, 0.2, 0.3, 0.4, 0.5]);
+    }
+}

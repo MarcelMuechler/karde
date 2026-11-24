@@ -8,3 +8,10 @@ license = "MIT"
 repository = "https://github.com/MarcelMuechler/loglens"
 
 [dependencies]
+
+[dev-dependencies]
+csv = "1.4.0"
+
+[[example]]
+name = "benchmark"
+test = true
