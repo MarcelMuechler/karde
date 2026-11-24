@@ -20,3 +20,16 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
+
+  benchmark:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/cache@v4
+        with:
+          path: benchmarks/data
+          key: loghub-${{ hashFiles('benchmarks/fetch-loghub.sh') }}
+      - run: benchmarks/fetch-loghub.sh
+      - run: cargo run --release --example benchmark -- --check
