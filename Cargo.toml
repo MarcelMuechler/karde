@@ -1,0 +1,8 @@
+[package]
+name = "loglens"
+version = "0.1.0"
+edition = "2024"
+description = "Automatische Strukturerkennung textbasierter Logdateien"
+rust-version = "1.85"
+
+[dependencies]
