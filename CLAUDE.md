@@ -38,6 +38,8 @@ Binärformate (EVTX, journald-binär), Log-Shipping und VRL-Einbindung sind ausd
 Ein Crate mit `lib` (Engine) und `bin` (CLI). Ein Workspace erst, wenn ein zweites Crate nötig wird.
 
 - `src/model.rs` – Datenmodell: Source, Event, Schema, Template, Konfidenz
+- `src/input.rs` – Eingabe (Datei, Pipe, stdin), Capabilities, Kompressionserkennung
+- `src/lines.rs` – verlustfreier Zeilenleser mit Spans, Analyse-Limit, Raw-Fallback
 - `src/main.rs` – CLI
 
 ## Befehle
