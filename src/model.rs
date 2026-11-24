@@ -22,13 +22,26 @@ impl Confidence {
     }
 }
 
-/// Herkunft der Daten. Zugriffsfähigkeiten (seekable, re-readable) folgen mit #58.
+/// Herkunft der Daten.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Source {
     pub name: String,
     /// Erkannter Zeichensatz, z. B. `"UTF-8"` oder `"UTF-16LE"`.
     pub encoding: String,
     pub compression: Compression,
+    pub capabilities: Capabilities,
+}
+
+/// Was mit einer Quelle möglich ist. Stichprobe und Zugriff auf Originaldaten richten sich danach.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Capabilities {
+    /// Wahlfreier Zugriff per Byte-Offset (reguläre, unkomprimierte Datei).
+    pub seekable: bool,
+    /// Die Quelle kann ein zweites Mal gelesen werden. `false` bei stdin/Pipes: Originaldaten
+    /// sind dann nur während des einen Durchlaufs verfügbar.
+    pub rereadable: bool,
+    /// Größe in Bytes, falls im Voraus bekannt.
+    pub size: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -338,6 +351,11 @@ mod tests {
                 name: "mixed.log".into(),
                 encoding: "UTF-8".into(),
                 compression: Compression::None,
+                capabilities: Capabilities {
+                    seekable: true,
+                    rereadable: true,
+                    size: None,
+                },
             },
             schemas: vec![text_a, text_b, json],
             templates: vec![Template {
