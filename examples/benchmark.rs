@@ -222,7 +222,7 @@ fn main() -> ExitCode {
     let mut regressed = false;
     print!("{:<12}", "Dataset");
     for m in METRICS {
-        print!("{m:>16}");
+        print!("{m:>18}");
     }
     println!();
     for (name, r) in &results {
@@ -231,8 +231,8 @@ fn main() -> ExitCode {
             let delta = baseline.get(name).map(|b| v - b[i]).unwrap_or(0.0);
             regressed |= delta < -1e-9;
             match delta {
-                d if d.abs() < 1e-9 => print!("{v:>16.4}"),
-                d => print!("{:>16}", format!("{v:.4} ({d:+.4})")),
+                d if d.abs() < 1e-9 => print!("{v:>18.4}"),
+                d => print!("{:>18}", format!("{v:.4} ({d:+.4})")),
             }
         }
         println!();
