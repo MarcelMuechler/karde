@@ -1,53 +1,57 @@
 # loglens
 
-Rust-Bibliothek und CLI zur automatischen Strukturerkennung beliebiger textbasierter Logdateien.
-Ziel: Datei rein, ohne Konfiguration strukturierte Events + Schema raus.
+Rust library and CLI for automatic structure discovery in arbitrary text-based log files.
+Goal: file in, structured events + schema out, with zero configuration.
 
-**Abgrenzung:** loglens *erkennt Struktur* (Format, Felder, Typen, Templates) und erzeugt strukturierte
-Events. Alles, was aus bereits strukturierten Daten Schlüsse zieht (Statistik, Anomalien, Vergleich,
-Korrelation), gehört in das spätere Projekt **loganalyze**. GUI/Suche gehören in den Viewer.
-Binärformate (EVTX, journald-binär), Log-Shipping und VRL-Einbindung sind ausdrücklich nicht Teil.
+**Scope:** loglens *discovers structure* (format, fields, types, templates) and produces structured
+events. Anything that draws conclusions from already structured data (statistics, anomalies,
+comparison, correlation) belongs to the future project **loganalyze**. GUI/search belong to the viewer.
+Binary formats (EVTX, binary journald), log shipping and embedding VRL are explicitly out of scope.
 
-## Arbeitsweise
+## Workflow
 
-- Planung liegt in GitHub: Issues, Meilensteine M0–M3, Projekt https://github.com/users/MarcelMuechler/projects/4
-- Claude implementiert, der Nutzer reviewt. Kommunikation auf Deutsch.
-- **Arbeit in Blöcken** von höchstens 5 Issues. Claude wählt die Issues selbst.
-- Pro Block ein Branch `block-<n>` und ein PR. Pro Issue: Tests + Code, ein Commit.
-- Commit-Nachricht: `#<nr>: <Kurzbeschreibung>` und `Closes #<nr>` im Body.
-- Ist ein Issue zu grob oder ungenau: neue, präzisere Issues anlegen (Meilenstein setzen, zum Projekt
-  hinzufügen) und das alte mit Verweis darauf schließen.
-- Nach jedem Block: Zusammenfassung mit Begründung aller getroffenen Entscheidungen und ggf. Rückfragen
-  (auch als PR-Beschreibung). **Keine Vorschläge für nächste Schritte.** Dann **stoppen**.
-- Der Nutzer bestätigt oder korrigiert. Korrekturen werden als Issues eingepflegt. Erst nach Freigabe
-  wird der PR gemergt und der nächste Block begonnen.
+- Planning lives on GitHub: issues, milestones M0–M3, project https://github.com/users/MarcelMuechler/projects/4
+- Claude implements, the user reviews.
+- **Language:** issues, commits, PRs, code, comments and docs in English. Replies to the user in German.
+- **Work in blocks** of at most 5 issues. Claude picks the issues.
+- One branch `block-<n>` and one PR per block. Per issue: tests + code, one commit.
+- Commit message: `#<nr>: <summary>` with `Closes #<nr>` in the body.
+- If an issue is too coarse or vague: create new, more precise issues (set milestone, add to the
+  project) and close the old one with a reference to them.
+- After each block: summary explaining every decision made, plus open questions (also as PR
+  description). **No proposals for next steps.** Then **stop**.
+- The user confirms or corrects. Corrections become issues. Only after approval is the PR merged
+  and the next block started.
 
-## Prinzipien
+## Principles
 
-- **Lieber weniger interpretieren als falsch.** Unsicheres wird als Raw-Event bzw. mit niedriger
-  Konfidenz ausgegeben, nie verworfen, nie geraten.
-- **Originaldaten bleiben erhalten.** Limits und Normalisierung betreffen nur die Analyse.
-- **Komponenten über Datengrenzen entkoppeln.** Template-Mining kennt weder Header noch Format.
-  Traits erst, wenn es eine zweite Implementierung gibt.
-- **Messen statt raten.** Erkennungsqualität wird gegen Benchmarks (Loghub) geprüft.
-- **Abhängigkeiten sparsam.** Neue Crates nur, wenn sie deutlich mehr als ein paar Zeilen Code ersetzen.
-  Schwere Abhängigkeiten (Parquet, KI) nur hinter Feature-Flags.
+- **Rather interpret less than wrongly.** Uncertain things become raw events or get low
+  confidence; never dropped, never guessed.
+- **Original data is preserved.** Limits and normalization only affect analysis.
+- **Decouple components via data boundaries.** Template mining knows neither header nor format.
+  Traits only once there is a second implementation.
+- **Measure, don't guess.** Detection quality is checked against benchmarks (Loghub).
+- **Few dependencies.** New crates only if they replace substantially more than a few lines.
+  Heavy dependencies (Parquet, AI) only behind feature flags.
 
-## Struktur
+## Layout
 
-Ein Crate mit `lib` (Engine) und `bin` (CLI). Ein Workspace erst, wenn ein zweites Crate nötig wird.
+One crate with `lib` (engine) and `bin` (CLI). A workspace only once a second crate is needed.
 
-- `src/model.rs` – Datenmodell: Source, Event, Schema, Template, Konfidenz
-- `src/input.rs` – Eingabe (Datei, Pipe, stdin), Capabilities, Kompressionserkennung
-- `src/lines.rs` – verlustfreier Zeilenleser mit Spans, Analyse-Limit, Raw-Fallback
+- `src/model.rs` – data model: Source, Event, Schema, Template, Confidence
+- `src/input.rs` – input (file, pipe, stdin), capabilities, compression detection
+- `src/lines.rs` – lossless line reader with spans, analysis limit, raw fallback
 - `src/main.rs` – CLI
+- `examples/benchmark.rs` – quality benchmark against Loghub-2.0 (see `benchmarks/README.md`)
 
-## Befehle
+## Commands
 
 ```
 cargo test
 cargo clippy --all-targets -- -D warnings
 cargo fmt --check
+benchmarks/fetch-loghub.sh && cargo run --release --example benchmark
 ```
 
-CI (`.github/workflows/ci.yml`) führt alle drei auf Linux, Windows und macOS aus.
+CI (`.github/workflows/ci.yml`) runs the first three on Linux, Windows and macOS, plus the
+benchmark regression check on Linux.

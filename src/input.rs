@@ -1,4 +1,4 @@
-//! Eingabe: Dateien, Pipes und stdin hinter einer einheitlichen Schnittstelle.
+//! Input: files, pipes and stdin behind one interface.
 
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read};
@@ -6,14 +6,14 @@ use std::path::Path;
 
 use crate::model::{Capabilities, Compression, Source};
 
-/// Geöffnete Quelle. Liest die Originalbytes, Dekodierung sitzt darüber.
+/// An opened source. Reads original bytes; decoding sits on top.
 pub struct Input {
     pub source: Source,
     reader: Box<dyn BufRead>,
 }
 
 impl Input {
-    /// Öffnet eine Datei; `-` steht für stdin.
+    /// Opens a file; `-` means stdin.
     pub fn open(path: &Path) -> io::Result<Self> {
         if path == Path::new("-") {
             let caps = Capabilities {
@@ -25,7 +25,7 @@ impl Input {
         }
         let file = File::open(path)?;
         let meta = file.metadata()?;
-        // Pipes, FIFOs und Gerätedateien sind keine regulären Dateien.
+        // Pipes, FIFOs and device files are not regular files.
         let caps = Capabilities {
             seekable: meta.is_file(),
             rereadable: meta.is_file(),
@@ -35,7 +35,7 @@ impl Input {
         Self::new(path.display().to_string(), caps, reader)
     }
 
-    /// Für Tests und eingebettete Nutzung: Quelle aus beliebigem Reader.
+    /// For tests and embedding: a source from any reader.
     pub fn from_reader(name: &str, reader: impl Read + 'static) -> io::Result<Self> {
         let caps = Capabilities {
             seekable: false,
@@ -52,12 +52,10 @@ impl Input {
     ) -> io::Result<Self> {
         let compression = sniff_compression(reader.fill_buf()?);
         if compression != Compression::None {
-            // ponytail: Dekompression folgt mit #16; bis dahin lieber klar ablehnen als Binärmüll parsen.
+            // ponytail: decompression comes with #16; until then reject clearly instead of parsing binary garbage.
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
-                format!(
-                    "{name}: komprimierte Dateien ({compression:?}) werden noch nicht unterstützt"
-                ),
+                format!("{name}: compressed input ({compression:?}) is not supported yet"),
             ));
         }
         let source = Source {
@@ -74,7 +72,7 @@ impl Input {
     }
 }
 
-/// Erkennung anhand der Magic Bytes, nicht der Dateiendung.
+/// Detection by magic bytes, not by file extension.
 fn sniff_compression(head: &[u8]) -> Compression {
     match head {
         [0x1f, 0x8b, ..] => Compression::Gzip,

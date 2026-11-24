@@ -1,39 +1,38 @@
-//! Zeilen aus den Originalbytes lesen, ohne Daten zu verlieren.
+//! Read lines from the original bytes without losing data.
 //!
-//! Garantien:
-//! - Jede Zeile kennt ihre exakte Position ([`Span`]) in den Originalbytes. Aus Spans und
-//!   Zeilenenden (`\n` oder `\r\n`) lässt sich die Quelle lückenlos rekonstruieren.
-//! - Überlange Zeilen werden nur für die Analyse gekürzt ([`RawLine::truncated`]); der Span
-//!   umfasst weiterhin die ganze Zeile.
-//! - Inhalt bricht das Lesen nie ab (ungültige Bytes, NUL, fehlendes letztes `\n`). Nur echte
-//!   I/O-Fehler werden gemeldet.
+//! Guarantees:
+//! - Every line knows its exact position ([`Span`]) in the original bytes. Spans plus line
+//!   endings (`\n` or `\r\n`) reconstruct the source without gaps.
+//! - Overlong lines are truncated for analysis only ([`RawLine::truncated`]); the span still
+//!   covers the whole line.
+//! - Content never aborts reading (invalid bytes, NUL, missing final `\n`). Only real I/O
+//!   errors are reported.
 
 use std::io::{self, BufRead};
 use std::str;
 
 use crate::model::{Event, Span};
 
-/// Standard-Obergrenze für die Analyse einer einzelnen Zeile.
-/// Groß genug für üppige JSON-Zeilen, klein genug gegen eine Datei ohne Zeilenumbruch.
+/// Default cap for analyzing a single line.
+/// Large enough for bulky JSON lines, small enough to survive a file without line breaks.
 pub const DEFAULT_MAX_LINE_LEN: usize = 1024 * 1024;
 
-/// Eine Zeile in Originalbytes, ohne Zeilenende.
+/// One line of original bytes, without its line ending.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RawLine {
     pub span: Span,
-    /// Höchstens `max_line_len` Bytes der Zeile.
+    /// At most `max_line_len` bytes of the line.
     pub bytes: Vec<u8>,
 }
 
 impl RawLine {
-    /// Die Zeile ist länger als das Analyse-Limit; [`RawLine::bytes`] ist ein Präfix.
+    /// The line exceeds the analysis limit; [`RawLine::bytes`] is a prefix.
     pub fn truncated(&self) -> bool {
         (self.bytes.len() as u64) < self.span.len
     }
 
-    /// Inhalt als UTF-8. `None` bei ungültigen Bytes: solche Zeilen werden nicht interpretiert,
-    /// sondern als Raw-Event weitergegeben. Ein durch Kürzung angeschnittenes Zeichen am Ende
-    /// gilt nicht als ungültig.
+    /// Content as UTF-8. `None` for invalid bytes: such lines are not interpreted but passed on
+    /// as raw events. A character cut off at the end by truncation does not count as invalid.
     pub fn text(&self) -> Option<&str> {
         match str::from_utf8(&self.bytes) {
             Ok(s) => Some(s),
@@ -44,7 +43,7 @@ impl RawLine {
         }
     }
 
-    /// Event ohne erkannte Struktur; Inhalt nur über den Span.
+    /// Event without detected structure; content only via the span.
     pub fn raw_event(&self) -> Event {
         Event {
             schema: None,
@@ -55,7 +54,7 @@ impl RawLine {
     }
 }
 
-/// Iterator über die Zeilen eines [`BufRead`].
+/// Iterator over the lines of a [`BufRead`].
 pub struct Lines<R> {
     reader: R,
     max_line_len: usize,
@@ -89,7 +88,7 @@ impl<R: BufRead> Lines<R> {
             if buf.is_empty() {
                 break;
             }
-            // ponytail: lineare Suche; memchr-Crate, falls Benchmarks (#60) es verlangen.
+            // ponytail: linear scan; memchr crate if benchmarks (#60) demand it.
             let (chunk, used) = match buf.iter().position(|&b| b == b'\n') {
                 Some(i) => {
                     newline = true;
@@ -132,7 +131,7 @@ impl<R: BufRead> Iterator for Lines<R> {
             return None;
         }
         let result = self.read_line().transpose();
-        // Nach Dateiende oder I/O-Fehler nicht weiterlesen.
+        // Stop after end of input or an I/O error.
         if !matches!(result, Some(Ok(_))) {
             self.done = true;
         }
@@ -149,18 +148,18 @@ mod tests {
         Lines::new(data, max).collect::<io::Result<_>>().unwrap()
     }
 
-    /// Kleiner Puffer, damit Zeilen über mehrere `fill_buf`-Aufrufe verteilt sind.
+    /// Tiny buffer so that lines span several `fill_buf` calls.
     fn lines_chunked(data: &[u8], max: usize) -> Vec<RawLine> {
         Lines::new(BufReader::with_capacity(3, data), max)
             .collect::<io::Result<_>>()
             .unwrap()
     }
 
-    /// Spans + Zeilenenden ergeben exakt die Originalbytes.
+    /// Spans + line endings yield exactly the original bytes.
     fn assert_lossless(data: &[u8], lines: &[RawLine]) {
         let mut pos = 0usize;
         for l in lines {
-            assert_eq!(l.span.offset as usize, pos, "Lücke vor {l:?}");
+            assert_eq!(l.span.offset as usize, pos, "gap before {l:?}");
             let end = pos + l.span.len as usize;
             assert!(data[pos..end].starts_with(&l.bytes));
             pos = end;
@@ -234,7 +233,7 @@ mod tests {
             assert_eq!(l[1].bytes, b"shor");
             assert_eq!(l[1].span.offset, 11);
         }
-        // Genau am Limit (CRLF zählt nicht mit) ist nicht gekürzt.
+        // Exactly at the limit (CRLF not counted) is not truncated.
         let l = lines(b"abcd\r\n", 4);
         assert!(!l[0].truncated());
         assert_eq!(l[0].span.len, 4);
@@ -252,11 +251,11 @@ mod tests {
 
     #[test]
     fn truncation_inside_multibyte_char_is_still_text() {
-        // "€" = 3 Bytes; Limit 4 schneidet das zweite "€" an.
+        // "€" = 3 bytes; limit 4 cuts into the second "€".
         let l = lines("€€".as_bytes(), 4);
         assert!(l[0].truncated());
         assert_eq!(l[0].text(), Some("€"));
-        // Ungültig ist ungültig, auch wenn gekürzt.
+        // Invalid stays invalid, even when truncated.
         assert_eq!(lines(b"\xffabcdef", 4)[0].text(), None);
     }
 
@@ -265,7 +264,7 @@ mod tests {
         struct Failing;
         impl io::Read for Failing {
             fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
-                Err(io::Error::other("kaputt"))
+                Err(io::Error::other("broken"))
             }
         }
         let mut it = Lines::new(BufReader::new(Failing), 10);

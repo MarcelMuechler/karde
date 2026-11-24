@@ -1,18 +1,18 @@
-//! Datenmodell: [`Source`], [`Event`], [`Schema`], [`Template`] und [`Confidence`].
+//! Data model: [`Source`], [`Event`], [`Schema`], [`Template`] and [`Confidence`].
 //!
-//! Events speichern nur ihre Werte und Verweise. Feldnamen, Typen und Template-Texte stehen
-//! einmal in [`Structure`] und werden nicht pro Event wiederholt.
+//! Events store only their values and references. Field names, types and template texts live
+//! once in [`Structure`] and are not repeated per event.
 
 use std::fmt;
 
-/// Sicherheit einer Erkennung im Bereich `0.0..=1.0`.
+/// Certainty of a detection in the range `0.0..=1.0`.
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
 pub struct Confidence(f32);
 
 impl Confidence {
     pub const CERTAIN: Self = Self(1.0);
 
-    /// `None` bei Werten außerhalb von `0.0..=1.0` oder NaN.
+    /// `None` for values outside `0.0..=1.0` or NaN.
     pub fn new(value: f32) -> Option<Self> {
         (0.0..=1.0).contains(&value).then_some(Self(value))
     }
@@ -22,25 +22,25 @@ impl Confidence {
     }
 }
 
-/// Herkunft der Daten.
+/// Origin of the data.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Source {
     pub name: String,
-    /// Erkannter Zeichensatz, z. B. `"UTF-8"` oder `"UTF-16LE"`.
+    /// Detected character encoding, e.g. `"UTF-8"` or `"UTF-16LE"`.
     pub encoding: String,
     pub compression: Compression,
     pub capabilities: Capabilities,
 }
 
-/// Was mit einer Quelle möglich ist. Stichprobe und Zugriff auf Originaldaten richten sich danach.
+/// What a source allows. Sampling and access to original data depend on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Capabilities {
-    /// Wahlfreier Zugriff per Byte-Offset (reguläre, unkomprimierte Datei).
+    /// Random access by byte offset (regular, uncompressed file).
     pub seekable: bool,
-    /// Die Quelle kann ein zweites Mal gelesen werden. `false` bei stdin/Pipes: Originaldaten
-    /// sind dann nur während des einen Durchlaufs verfügbar.
+    /// The source can be read a second time. `false` for stdin/pipes: original data is then only
+    /// available during the single pass.
     pub rereadable: bool,
-    /// Größe in Bytes, falls im Voraus bekannt.
+    /// Size in bytes, if known in advance.
     pub size: Option<u64>,
 }
 
@@ -51,29 +51,29 @@ pub enum Compression {
     Zstd,
 }
 
-/// Position eines Events in den Originaldaten.
+/// Position of an event in the original data.
 ///
-/// `offset`/`len` beziehen sich auf die Originalbytes (bei komprimierten Quellen auf den
-/// dekomprimierten Stream, siehe #34), nie auf dekodierten Text.
+/// `offset`/`len` refer to the original bytes (for compressed sources to the decompressed
+/// stream, see #34), never to decoded text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Span {
     pub offset: u64,
     pub len: u64,
-    /// Erste Zeile des Events, 1-basiert.
+    /// First line of the event, 1-based.
     pub line: u64,
 }
 
-/// Index in [`Structure::schemas`].
+/// Index into [`Structure::schemas`].
 pub type SchemaId = usize;
-/// Index in [`Structure::templates`]. Nur innerhalb einer [`Structure`] gültig; stabil über
-/// Läufe hinweg ist erst [`Template::fingerprint`].
+/// Index into [`Structure::templates`]. Only valid within one [`Structure`]; only
+/// [`Template::fingerprint`] is stable across runs.
 pub type TemplateId = usize;
 
-/// Ergebnis der Strukturerkennung einer Quelle: alles, was Events gemeinsam haben.
+/// Result of structure discovery for one source: everything events have in common.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Structure {
     pub source: Source,
-    /// Mehrere Schemas pro Quelle sind erlaubt (z. B. vermischte Formate).
+    /// Several schemas per source are allowed (e.g. mixed formats).
     pub schemas: Vec<Schema>,
     pub templates: Vec<Template>,
 }
@@ -85,7 +85,7 @@ pub enum Format {
     Csv,
     Syslog3164,
     Syslog5424,
-    /// Unbekanntes Textformat, Struktur statistisch erkannt.
+    /// Unknown text format, structure discovered statistically.
     Text,
 }
 
@@ -93,28 +93,28 @@ pub enum Format {
 pub struct Schema {
     pub format: Format,
     pub fields: Vec<FieldDef>,
-    /// Index des Feldes, das die Freitext-Nachricht enthält (Eingabe für Template-Mining).
+    /// Index of the field holding the free-text message (input for template mining).
     pub message: Option<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct FieldDef {
-    /// Bei unbekannter Bedeutung ein neutraler Name wie `field_1`, nie ein geratener.
+    /// For unknown meaning a neutral name like `field_1`, never a guessed one.
     pub name: String,
     pub data_type: DataType,
-    /// Feld fehlt in manchen Events.
+    /// The field is missing in some events.
     pub optional: bool,
-    /// Wie sicher sind die Feldgrenzen?
+    /// How certain are the field boundaries?
     pub extraction: Confidence,
-    /// Wie sicher ist [`FieldDef::data_type`]?
+    /// How certain is [`FieldDef::data_type`]?
     pub type_confidence: Confidence,
-    /// Bedeutung des Feldes. `None` heißt ausdrücklich: unbekannt.
+    /// Meaning of the field. `None` explicitly means: unknown.
     pub semantic: Option<Semantic>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Semantic {
-    /// z. B. `"source_ip"`, `"process_id"`.
+    /// e.g. `"source_ip"`, `"process_id"`.
     pub meaning: String,
     pub confidence: Confidence,
 }
@@ -137,16 +137,16 @@ pub enum DataType {
     Url,
     Path,
     Email,
-    /// Verschiedene Typen in verschiedenen Events (z. B. JSON-Feld mal Zahl, mal Text).
+    /// Different types in different events (e.g. a JSON field that is sometimes a number, sometimes text).
     Mixed,
     Object(Vec<FieldDef>),
     Array(Box<DataType>),
 }
 
-/// Wert eines Feldes.
+/// Value of a field.
 ///
-/// Erkannte Texttypen (IP, Zeitstempel, …) bleiben als [`Value::Str`] im Originalwortlaut;
-/// die Interpretation steht in [`DataType`]. Normalisierte Werte kommen mit #14/#15.
+/// Detected text types (IP, timestamp, …) stay verbatim as [`Value::Str`]; the interpretation
+/// lives in [`DataType`]. Normalized values come with #14/#15.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
     Null,
@@ -155,15 +155,15 @@ pub enum Value {
     Float(f64),
     Str(String),
     Array(Vec<Value>),
-    /// Verschachtelte Objekte behalten ihre Schlüssel, weil JSON-Schlüssel oft dynamisch sind.
+    /// Nested objects keep their keys because JSON keys are often dynamic.
     Object(Vec<(String, Value)>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Event {
-    /// `None`: Raw-Event ohne erkannte Struktur; Inhalt nur über [`Event::span`].
+    /// `None`: raw event without detected structure; content only via [`Event::span`].
     pub schema: Option<SchemaId>,
-    /// Positional zu [`Schema::fields`]. `None` = Feld fehlt, `Some(Value::Null)` = Feld ist null.
+    /// Positional to [`Schema::fields`]. `None` = field missing, `Some(Value::Null)` = field is null.
     pub values: Vec<Option<Value>>,
     pub span: Span,
     pub template: Option<TemplateId>,
@@ -172,7 +172,7 @@ pub struct Event {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Template {
     pub tokens: Vec<TemplateToken>,
-    /// Stabile Identifikation über Läufe hinweg; `None` solange das Mining nicht abgeschlossen ist.
+    /// Stable identification across runs; `None` until mining is finished.
     pub fingerprint: Option<u64>,
 }
 
@@ -182,7 +182,7 @@ pub enum TemplateToken {
     Param(DataType),
 }
 
-/// Ein Event passt nicht zu seiner [`Structure`].
+/// An event does not fit its [`Structure`].
 #[derive(Debug, Clone, PartialEq)]
 pub enum ModelError {
     UnknownSchema(SchemaId),
@@ -196,14 +196,14 @@ pub enum ModelError {
 impl fmt::Display for ModelError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::UnknownSchema(id) => write!(f, "unbekanntes Schema {id}"),
-            Self::UnknownTemplate(id) => write!(f, "unbekanntes Template {id}"),
-            Self::RawEventWithValues => write!(f, "Raw-Event darf keine Werte haben"),
+            Self::UnknownSchema(id) => write!(f, "unknown schema {id}"),
+            Self::UnknownTemplate(id) => write!(f, "unknown template {id}"),
+            Self::RawEventWithValues => write!(f, "raw event must not have values"),
             Self::FieldCount { expected, found } => {
-                write!(f, "{found} Werte, Schema hat {expected} Felder")
+                write!(f, "{found} values, schema has {expected} fields")
             }
-            Self::MissingRequired(name) => write!(f, "Pflichtfeld {name} fehlt"),
-            Self::TypeMismatch(name) => write!(f, "Wert passt nicht zum Typ von {name}"),
+            Self::MissingRequired(name) => write!(f, "required field {name} is missing"),
+            Self::TypeMismatch(name) => write!(f, "value does not match the type of {name}"),
         }
     }
 }
@@ -211,7 +211,7 @@ impl fmt::Display for ModelError {
 impl std::error::Error for ModelError {}
 
 impl Structure {
-    /// Prüft, ob ein Event zu dieser Struktur passt. Für Parser-Tests und Debug-Prüfungen.
+    /// Checks whether an event fits this structure. For parser tests and debug checks.
     pub fn check(&self, event: &Event) -> Result<(), ModelError> {
         if let Some(t) = event.template
             && t >= self.templates.len()
@@ -267,7 +267,7 @@ fn check_value(name: &str, ty: &DataType, value: &Value) -> Result<(), ModelErro
             }
             true
         }
-        // Texttypen werden im Originalwortlaut gespeichert, auch Zahlen aus Textlogs.
+        // Text types are stored verbatim, including numbers from text logs.
         (DataType::Object(_) | DataType::Array(_) | DataType::Bool, _) => false,
         (_, Value::Str(_)) => true,
         _ => false,
@@ -310,7 +310,7 @@ mod tests {
         Some(Value::Str(v.into()))
     }
 
-    /// Vermischte Formate aus #62: zwei Textschemas, ein JSON-Schema, Templates.
+    /// Mixed formats from #62: two text schemas, one JSON schema, templates.
     fn mixed() -> Structure {
         let text_a = Schema {
             format: Format::Text,
@@ -417,21 +417,21 @@ mod tests {
         };
         assert_eq!(st.check(&e), Ok(()));
 
-        // Pflichtfeld im verschachtelten Objekt fehlt.
+        // Required field missing in the nested object.
         e.values[2] = details(vec![("retry".into(), Value::Int(3))]);
         assert_eq!(
             st.check(&e),
             Err(ModelError::MissingRequired("tags".into()))
         );
 
-        // Falscher Typ im Array.
+        // Wrong type inside the array.
         e.values[2] = details(vec![("tags".into(), Value::Array(vec![Value::Int(1)]))]);
         assert_eq!(st.check(&e), Err(ModelError::TypeMismatch("tags".into())));
     }
 
     #[test]
     fn raw_event_for_unparseable_bytes() {
-        // z. B. ungültiges UTF-8: kein Schema, Inhalt nur über die Byte-Position.
+        // e.g. invalid UTF-8: no schema, content only via the byte position.
         let st = mixed();
         let mut e = Event {
             schema: None,
