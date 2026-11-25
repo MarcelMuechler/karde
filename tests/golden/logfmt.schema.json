@@ -1,0 +1,92 @@
+{
+  "source": {
+    "name": "logfmt.log",
+    "encoding": "UTF-8"
+  },
+  "schemas": [
+    {
+      "format": "logfmt",
+      "confidence": 0.9231,
+      "message": null,
+      "fields": [
+        {
+          "name": "ts",
+          "type": "timestamp",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "level",
+          "type": "level",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "msg",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "addr",
+          "type": "ipv4",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "port",
+          "type": "int",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "took",
+          "type": "duration",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 0.9091
+        },
+        {
+          "name": "path",
+          "type": "path",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "err",
+          "type": "string",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "empty",
+          "type": "string",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "url",
+          "type": "url",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "mac",
+          "type": "mac",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{"ts":"2026-11-24T20:01:01.120Z","level":"info","msg":"server started","port":8080}
+{"ts":"2026-11-24T20:01:02.003Z","level":"warn","msg":"slow request","took":"350ms","client":{"ip":"10.0.0.7","tags":["beta"]}}
+
+{"ts":"2026-11-24T20:01:03.500Z","level":"error","msg":"upstream failed","err":null,"retries":3,"id":"123e4567-e89b-12d3-a456-426614174000"}
+{"ts":"2026-11-24T20:01:04.000Z","level":"info","msg":"big id","big":18446744073709551615,"ratio":0.25}
+{"ts":"2026-11-24T20:01:05.000Z","level":"info","msg":"unicode \u00fc Ã©"}
+{"ts":"2026-11-24T20:01:06.000Z","level":"info","msg":"dup","msg":"last wins"}
+{"ts":"2026-11-24T20:01:07.000Z","level":"debug","msg":"cache hit","took":"2ms"}
+{"ts":"2026-11-24T20:01:08.000Z","level":"info","msg":"cache miss","took":"40ms"}
+{"ts":"2026-11-24T20:01:09.000Z","level":"info","msg":"done","took":"1.5s"}
+{"ts":"2026-11-24T20:01:10.000Z","level":"info","msg":"bye"}
+{"ts":"2026-11-24T20:01:11.000Z","level":"info","msg":"last","port":8081}
+{"ts":"2026-11-24T20:01:12.000Z","level":"info","msg":"x"}
+{"ts":"2026-11-24T20:01:13.000Z","level":"info","msg":"y"}
+{"ts":"2026-11-24T20:01:14.000Z","level":"info","msg":"z"}
+{"ts":"2026-11-24T20:01:15.000Z","level":"info","msg":"w"}
+{"ts":"2026-11-24T20:01:16.000Z","level":"info","msg":"v"}
+{"ts":"2026-11-24T20:01:17.000Z","level":"info","msg":"u"}
+{"ts":"2026-11-24T20:01:18.000Z","level":"info","msg":"t"}
+{"ts":"2026-11-24T20:01:19.000Z","level":"info","msg":"s"}
+ÿþ broken bytes
+{"truncated": 

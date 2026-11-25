@@ -1,0 +1,4 @@
+{"line":1,"offset":0,"len":83,"raw":"Nov 24 20:01:01 host sshd[123]: Accepted publickey for bob from 10.0.0.7 port 51234"}
+{"line":2,"offset":84,"len":84,"raw":"Nov 24 20:01:02 host sshd[124]: Failed password for root from 203.0.113.9 port 40022"}
+{"line":3,"offset":169,"len":42,"raw":"Nov 24 20:01:03 host kernel: eth0: link up"}
+{"line":4,"offset":212,"len":0,"raw":""}

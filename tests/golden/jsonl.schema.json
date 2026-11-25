@@ -1,0 +1,111 @@
+{
+  "source": {
+    "name": "jsonl.log",
+    "encoding": "UTF-8"
+  },
+  "schemas": [
+    {
+      "format": "jsonl",
+      "confidence": 0.9048,
+      "message": null,
+      "fields": [
+        {
+          "name": "ts",
+          "type": "timestamp",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "level",
+          "type": "level",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "msg",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "port",
+          "type": "int",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "took",
+          "type": "duration",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "client",
+          "type": "object",
+          "fields": [
+            {
+              "name": "ip",
+              "type": "ipv4",
+              "optional": false,
+              "extraction": 1.0,
+              "type_confidence": 1.0
+            },
+            {
+              "name": "tags",
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "optional": false,
+              "extraction": 1.0,
+              "type_confidence": 1.0
+            }
+          ],
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "err",
+          "type": "mixed",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 0.0
+        },
+        {
+          "name": "retries",
+          "type": "int",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "id",
+          "type": "uuid",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "big",
+          "type": "int",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "ratio",
+          "type": "float",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        }
+      ]
+    }
+  ]
+}

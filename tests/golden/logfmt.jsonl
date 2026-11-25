@@ -1,0 +1,13 @@
+{"line":1,"offset":0,"len":78,"schema":0,"fields":{"ts":"2026-11-24T20:01:01Z","level":"info","msg":"server started","addr":"0.0.0.0","port":"8080"}}
+{"line":2,"offset":79,"len":88,"schema":0,"fields":{"ts":"2026-11-24T20:01:02Z","level":"warn","msg":"slow \"GET /api\"","took":"350ms","path":"/api/v1/users"}}
+{"line":3,"offset":168,"len":102,"schema":0,"fields":{"ts":"2026-11-24T20:01:03Z","level":"error","msg":"upstream failed","took":"1.5s","err":"connection refused\nretrying"}}
+{"line":4,"offset":271,"len":75,"schema":0,"fields":{"ts":"2026-11-24T20:01:04Z","level":"info","msg":"ok","took":"2ms","empty":"","url":"http://x/?a=b"}}
+{"line":5,"offset":347,"len":73,"schema":0,"fields":{"ts":"2026-11-24T20:01:05Z","level":"info","msg":"ok","took":"40ms","mac":"00:1a:2b:3c:4d:5e"}}
+{"line":6,"offset":421,"len":50,"schema":0,"fields":{"ts":"2026-11-24T20:01:06Z","level":"info","msg":"ok","took":"7ms"}}
+{"line":7,"offset":472,"len":50,"schema":0,"fields":{"ts":"2026-11-24T20:01:07Z","level":"info","msg":"ok","took":"9ms"}}
+{"line":8,"offset":523,"len":48,"schema":0,"fields":{"ts":"2026-11-24T20:01:08Z","level":"info","msg":"ok","took":"-"}}
+{"line":9,"offset":572,"len":50,"schema":0,"fields":{"ts":"2026-11-24T20:01:09Z","level":"info","msg":"ok","took":"1ms"}}
+{"line":10,"offset":623,"len":50,"schema":0,"fields":{"ts":"2026-11-24T20:01:10Z","level":"info","msg":"ok","took":"3ms"}}
+{"line":11,"offset":674,"len":50,"schema":0,"fields":{"ts":"2026-11-24T20:01:11Z","level":"info","msg":"ok","took":"4ms"}}
+{"line":12,"offset":725,"len":50,"schema":0,"fields":{"ts":"2026-11-24T20:01:12Z","level":"info","msg":"ok","took":"5ms"}}
+{"line":13,"offset":776,"len":49,"raw":"2026-11-24 20:01:13 INFO plain text line user=bob"}
