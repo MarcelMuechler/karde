@@ -1,0 +1,374 @@
+//! Token type detection: what kind of value is a single token?
+//!
+//! Works on one whitespace-free token. Values spanning several tokens (`Jun 14 15:16:01`,
+//! `1.2.3.4:80`) are compound tokens (#41) and stay [`DataType::String`] here.
+//! Rather interpret less: ambiguous tokens (`cafe`, epoch numbers, `-`) are not given a
+//! special type.
+
+use std::net::{Ipv4Addr, Ipv6Addr};
+
+use crate::model::DataType;
+
+type Check = fn(&str) -> bool;
+
+/// Type of a single token. Never returns `Bool`, `Mixed`, `Object` or `Array`.
+pub fn classify(token: &str) -> DataType {
+    let checks: [(Check, DataType); 14] = [
+        (is_int, DataType::Int),
+        (is_float, DataType::Float),
+        (is_timestamp, DataType::Timestamp),
+        (is_level, DataType::Level),
+        (is_uuid, DataType::Uuid),
+        (is_mac, DataType::Mac),
+        (|t| t.parse::<Ipv4Addr>().is_ok(), DataType::Ipv4),
+        (is_ipv6, DataType::Ipv6),
+        (is_duration, DataType::Duration),
+        (is_size, DataType::Size),
+        (is_hex, DataType::Hex),
+        (is_url, DataType::Url),
+        (is_email, DataType::Email),
+        (is_path, DataType::Path),
+    ];
+    checks
+        .into_iter()
+        .find(|(check, _)| check(token))
+        .map_or(DataType::String, |(_, ty)| ty)
+}
+
+fn digits(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn is_int(t: &str) -> bool {
+    digits(t.strip_prefix('-').unwrap_or(t))
+}
+
+/// `1.5`, `-0.25`, `1e9`, `2.5E-3`. Not `.5`, `1.`, `NaN`, versions like `1.2.3`.
+fn is_float(t: &str) -> bool {
+    let t = t.strip_prefix('-').unwrap_or(t);
+    let (mantissa, exp) = match t.split_once(['e', 'E']) {
+        Some((m, e)) => (m, Some(e.strip_prefix(['-', '+']).unwrap_or(e))),
+        None => (t, None),
+    };
+    let mantissa_ok = match mantissa.split_once('.') {
+        Some((i, f)) => digits(i) && digits(f),
+        None => digits(mantissa) && exp.is_some(),
+    };
+    mantissa_ok && exp.is_none_or(digits)
+}
+
+/// Upper or lower case only: `Error` at a sentence start is more likely a word.
+fn is_level(t: &str) -> bool {
+    const LEVELS: [&str; 13] = [
+        "TRACE", "DEBUG", "INFO", "NOTICE", "WARN", "WARNING", "ERROR", "ERR", "CRIT", "CRITICAL",
+        "FATAL", "EMERG", "SEVERE",
+    ];
+    LEVELS
+        .iter()
+        .any(|l| t == *l || t == l.to_ascii_lowercase())
+}
+
+fn hex(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Groups of hex digits with the given lengths, separated by `sep`.
+fn hex_groups(t: &str, sep: char, lens: &[usize]) -> bool {
+    let parts: Vec<&str> = t.split(sep).collect();
+    parts.len() == lens.len() && parts.iter().zip(lens).all(|(p, &n)| p.len() == n && hex(p))
+}
+
+fn is_uuid(t: &str) -> bool {
+    hex_groups(t, '-', &[8, 4, 4, 4, 12])
+}
+
+fn is_mac(t: &str) -> bool {
+    hex_groups(t, ':', &[2; 6]) || hex_groups(t, '-', &[2; 6])
+}
+
+/// Requires a hex digit, so `::` alone is not an address.
+fn is_ipv6(t: &str) -> bool {
+    t.bytes().any(|b| b.is_ascii_hexdigit()) && t.parse::<Ipv6Addr>().is_ok()
+}
+
+/// `0x1f`, or at least 8 hex digits mixing digits and letters in one case (`7f3a9c01`).
+/// Plain words (`deadbeef`, `cafe`) and plain numbers stay what they are.
+fn is_hex(t: &str) -> bool {
+    if let Some(h) = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
+        return hex(h);
+    }
+    let one_case =
+        !t.bytes().any(|b| b.is_ascii_uppercase()) || !t.bytes().any(|b| b.is_ascii_lowercase());
+    t.len() >= 8
+        && hex(t)
+        && one_case
+        && t.bytes().any(|b| b.is_ascii_digit())
+        && t.bytes().any(|b| b.is_ascii_alphabetic())
+}
+
+/// Splits a leading unsigned number (`15`, `15.2`) from the rest.
+fn split_number(t: &str) -> Option<(&str, &str)> {
+    let end = t.find(|c: char| !c.is_ascii_digit() && c != '.')?;
+    let (num, rest) = t.split_at(end);
+    let ok = match num.split_once('.') {
+        Some((i, f)) => digits(i) && digits(f),
+        None => digits(num),
+    };
+    ok.then_some((num, rest))
+}
+
+/// `350ms`, `1.5s`, `1h30m`.
+fn is_duration(t: &str) -> bool {
+    // Longer units first so `ms` is not read as `m` + `s`.
+    // No `d`: `802.11d` is more common in logs than day durations.
+    const UNITS: [&str; 7] = ["ns", "us", "µs", "ms", "s", "m", "h"];
+    let mut rest = t;
+    while !rest.is_empty() {
+        let Some((_, after)) = split_number(rest) else {
+            return false;
+        };
+        let Some(unit) = UNITS.iter().find(|u| after.starts_with(**u)) else {
+            return false;
+        };
+        rest = &after[unit.len()..];
+    }
+    !t.is_empty()
+}
+
+/// `15.2GB`, `512B`, `4KiB`. A lone lower-case `b` is too ambiguous.
+fn is_size(t: &str) -> bool {
+    const UNITS: [&str; 10] = [
+        "kb", "mb", "gb", "tb", "pb", "kib", "mib", "gib", "tib", "pib",
+    ];
+    split_number(t)
+        .is_some_and(|(_, unit)| unit == "B" || UNITS.iter().any(|u| unit.eq_ignore_ascii_case(u)))
+}
+
+/// `scheme://rest` with a plausible scheme.
+fn is_url(t: &str) -> bool {
+    t.split_once("://").is_some_and(|(scheme, rest)| {
+        !rest.is_empty()
+            && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+            && scheme
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c))
+    })
+}
+
+/// `local@domain.tld`. `user@host` without a dot is not an e-mail address.
+fn is_email(t: &str) -> bool {
+    let Some((local, domain)) = t.split_once('@') else {
+        return false;
+    };
+    !local.is_empty()
+        && !domain.contains('@')
+        && domain.contains('.')
+        && domain.split('.').all(|label| {
+            !label.is_empty() && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        })
+}
+
+/// Unix (`/var/log`, `./x`, `../x`, `~/x`), Windows (`C:\x`, `C:/x`) and UNC (`\\host\share`).
+/// A lone `/` is not a path.
+fn is_path(t: &str) -> bool {
+    let b = t.as_bytes();
+    let drive =
+        b.len() > 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/');
+    (t.starts_with('/') && t.len() > 1)
+        || ["./", "../", "~/"].iter().any(|p| t.starts_with(p))
+        || drive
+        || (t.starts_with(r"\\") && t.len() > 2)
+}
+
+/// Fixed-width digit field with a value range, e.g. the month in `2026-11-24`.
+fn num(s: &str, len: usize, max: u32) -> bool {
+    s.len() == len && digits(s) && s.parse::<u32>().is_ok_and(|v| v <= max)
+}
+
+/// `2026-11-24`, `2026/11/24`, `10/Oct/2000` (Apache). Returns the rest after the date.
+fn date(t: &str) -> Option<&str> {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let parts = |len: usize, sep: char| -> Option<Vec<&str>> {
+        let p: Vec<&str> = t.get(..len)?.split(sep).collect();
+        (p.len() == 3).then_some(p)
+    };
+    let ymd = |sep| {
+        parts(10, sep).is_some_and(|p| num(p[0], 4, 9999) && num(p[1], 2, 12) && num(p[2], 2, 31))
+    };
+    if ymd('-') || ymd('/') {
+        return Some(&t[10..]);
+    }
+    let apache = parts(11, '/')
+        .is_some_and(|p| num(p[0], 2, 31) && MONTHS.contains(&p[1]) && num(p[2], 4, 9999));
+    apache.then(|| &t[11..])
+}
+
+/// `20:01:01`, optionally with fraction (`.123`, `,123`). Returns the rest after the time.
+fn time(t: &str) -> Option<&str> {
+    let p: Vec<&str> = t.get(..8)?.split(':').collect();
+    if !(p.len() == 3 && num(p[0], 2, 23) && num(p[1], 2, 59) && num(p[2], 2, 60)) {
+        return None;
+    }
+    let rest = &t[8..];
+    match rest.strip_prefix(['.', ',']) {
+        Some(frac) => {
+            let n = frac.bytes().take_while(u8::is_ascii_digit).count();
+            (n > 0).then_some(&frac[n..])
+        }
+        None => Some(rest),
+    }
+}
+
+/// `Z`, `+02:00`, `-0700` or nothing.
+fn zone(t: &str) -> bool {
+    match t.strip_prefix(['+', '-']) {
+        Some(z) => {
+            num(z, 4, 2359)
+                || (z.len() == 5
+                    && z.split_once(':')
+                        .is_some_and(|(h, m)| num(h, 2, 23) && num(m, 2, 59)))
+        }
+        None => t.is_empty() || t == "Z",
+    }
+}
+
+/// ISO 8601 / RFC 3339 and Apache CLF in a single token, or a date or time alone.
+/// Epoch numbers are not timestamps here (they stay `Int`).
+fn is_timestamp(t: &str) -> bool {
+    match date(t) {
+        Some("") => true,
+        Some(rest) => rest
+            .strip_prefix(['T', ':'])
+            .and_then(time)
+            .is_some_and(zone),
+        None => time(t).is_some_and(zone),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn assert_all(ty: DataType, tokens: &[&str]) {
+        for t in tokens {
+            assert_eq!(classify(t), ty, "{t}");
+        }
+    }
+
+    #[test]
+    fn numbers() {
+        assert_all(DataType::Int, &["0", "42", "-7", "007", "1732478461"]);
+        assert_all(DataType::Float, &["1.5", "-0.25", "1e9", "2.5E-3"]);
+    }
+
+    #[test]
+    fn timestamps() {
+        assert_all(
+            DataType::Timestamp,
+            &[
+                "2026-11-24T20:01:01Z",
+                "2026-11-24T20:01:01.123456+02:00",
+                "2026-11-24T20:01:01,5-0700",
+                "2026-11-24",
+                "2026/11/24",
+                "20:01:01",
+                "20:01:01.999",
+                "10/Oct/2000:13:55:36",
+            ],
+        );
+    }
+
+    #[test]
+    fn levels() {
+        assert_all(
+            DataType::Level,
+            &["INFO", "info", "WARNING", "err", "FATAL"],
+        );
+    }
+
+    #[test]
+    fn network_and_ids() {
+        assert_all(DataType::Ipv4, &["10.0.0.1", "255.255.255.255"]);
+        assert_all(
+            DataType::Ipv6,
+            &["::1", "fe80::1ff:fe23:4567:890a", "2001:db8::"],
+        );
+        assert_all(DataType::Mac, &["00:1a:2B:3c:4d:5e", "00-1A-2B-3C-4D-5E"]);
+        assert_all(DataType::Uuid, &["123e4567-e89b-12d3-a456-426614174000"]);
+        assert_all(DataType::Hex, &["0x1f", "0XFF", "7f3a9c01", "A1B2C3D4E5"]);
+    }
+
+    #[test]
+    fn quantities() {
+        assert_all(DataType::Duration, &["350ms", "1.5s", "1h30m", "10µs"]);
+        assert_all(DataType::Size, &["15.2GB", "512B", "4KiB", "100kb"]);
+    }
+
+    #[test]
+    fn locations() {
+        assert_all(
+            DataType::Url,
+            &["https://example.com/a?b=c", "file:///tmp/x", "s3+http://h"],
+        );
+        assert_all(
+            DataType::Email,
+            &["alice@example.com", "a.b+c@mail.ex-ample.org"],
+        );
+        assert_all(
+            DataType::Path,
+            &[
+                "/var/log/syslog",
+                "./run.sh",
+                "../x",
+                "~/.ssh",
+                r"C:\Windows",
+                "D:/data",
+                r"\\srv\share",
+            ],
+        );
+    }
+
+    /// Rather interpret less: these must not get a special type.
+    #[test]
+    fn ambiguous_stays_string() {
+        assert_all(
+            DataType::String,
+            &[
+                "",
+                "-",
+                "/",
+                "::",
+                "cafe",
+                "deadbeef",
+                "Error",
+                "1.2.3",
+                ".5",
+                "1.",
+                "NaN",
+                "inf",
+                "5b",
+                "2d",
+                "802.11d",
+                "5x",
+                "ms",
+                "user@host",
+                "1.2.3.4:80",
+                "01.2.3.4",
+                "256.1.1.1",
+                "2026-13-01",
+                "25:00:00",
+                "20:01",
+                "2026-11-24T",
+                "2026-11-24 ",
+                "http://",
+                "://x",
+                "12:34:56:78:9a",
+                "a@b@c.d",
+                "C:",
+                "true",
+            ],
+        );
+    }
+}
