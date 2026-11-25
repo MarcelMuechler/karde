@@ -75,14 +75,15 @@ pub fn detect(sample: &[&str]) -> Option<Detection> {
     })
 }
 
-/// Schema from the records of a sample. Fields appear in the order they were first seen.
+/// Schema from the records of a sample; `confidence` comes from format detection. Fields appear in the order they were first seen.
 /// No field is declared the message: that needs semantics (#25) the format does not give.
-pub fn infer_schema(format: Format, records: &[Record]) -> Schema {
+pub fn infer_schema(format: Format, confidence: Confidence, records: &[Record]) -> Schema {
     let records: Vec<&[(String, Value)]> = records.iter().map(Vec::as_slice).collect();
     Schema {
         format,
         fields: infer_fields(&records),
         message: None,
+        confidence,
     }
 }
 
@@ -276,7 +277,7 @@ mod tests {
                 ("ts", s("20:01:02")),
             ]),
         ];
-        let schema = infer_schema(Format::JsonLines, &records);
+        let schema = infer_schema(Format::JsonLines, Confidence::CERTAIN, &records);
         assert_eq!(
             types(&schema),
             [
@@ -297,10 +298,10 @@ mod tests {
                 .collect()
         };
         // 9 of 10 → Ipv4 with confidence 0.9.
-        let schema = infer_schema(Format::Logfmt, &ips(9, "-"));
+        let schema = infer_schema(Format::Logfmt, Confidence::CERTAIN, &ips(9, "-"));
         assert_eq!(types(&schema), [("ip", &DataType::Ipv4, false, 0.9)]);
         // 1 of 2 → String.
-        let schema = infer_schema(Format::Logfmt, &ips(1, "-"));
+        let schema = infer_schema(Format::Logfmt, Confidence::CERTAIN, &ips(1, "-"));
         assert_eq!(types(&schema), [("ip", &DataType::String, false, 1.0)]);
     }
 
@@ -318,7 +319,7 @@ mod tests {
                 ("v", s("yes")),
             ]),
         ];
-        let schema = infer_schema(Format::JsonLines, &records);
+        let schema = infer_schema(Format::JsonLines, Confidence::CERTAIN, &records);
         let obj = DataType::Object(vec![
             FieldDef {
                 name: "x".into(),
@@ -355,7 +356,7 @@ mod tests {
     #[test]
     fn duplicate_keys_last_wins() {
         let records = [rec(&[("a", s("x")), ("a", Value::Int(1))])];
-        let schema = infer_schema(Format::Logfmt, &records);
+        let schema = infer_schema(Format::Logfmt, Confidence::CERTAIN, &records);
         assert_eq!(types(&schema), [("a", &DataType::Int, false, 1.0)]);
         let e = to_event(&schema, 0, Some(records[0].clone()), SPAN);
         assert_eq!(e.values, [Some(Value::Int(1))]);
@@ -367,7 +368,7 @@ mod tests {
             rec(&[("a", Value::Int(1)), ("b", s("x"))]),
             rec(&[("a", Value::Int(2))]),
         ];
-        let schema = infer_schema(Format::JsonLines, &records);
+        let schema = infer_schema(Format::JsonLines, Confidence::CERTAIN, &records);
 
         let e = to_event(&schema, 3, Some(records[1].clone()), SPAN);
         assert_eq!(
@@ -435,7 +436,7 @@ mod tests {
         let parser = &logfmt::Logfmt;
         let records: Vec<Option<Record>> = lines.iter().map(|l| parser.parse(l)).collect();
         let parsed: Vec<Record> = records.iter().flatten().cloned().collect();
-        let schema = infer_schema(parser.format(), &parsed);
+        let schema = infer_schema(parser.format(), Confidence::CERTAIN, &parsed);
         assert_eq!(
             types(&schema),
             [

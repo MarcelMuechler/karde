@@ -1,7 +1,9 @@
 //! loglens: automatic structure discovery for text-based log files.
+pub mod discover;
 pub mod format;
 pub mod input;
 pub mod lines;
 pub mod model;
+pub mod output;
 pub mod sample;
 pub mod tokens;
