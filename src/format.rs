@@ -1,0 +1,464 @@
+//! Format parsers behind one interface, plus what all of them share: inferring a [`Schema`] from
+//! parsed records and turning records into [`Event`]s.
+//!
+//! A parser only splits a line into named values ([`Record`]). Field definitions, types and
+//! optionality are derived here, the same way for every format.
+
+pub mod json;
+pub mod logfmt;
+
+use std::collections::HashMap;
+use std::mem::discriminant;
+
+use crate::model::{Confidence, DataType, Event, FieldDef, Format, Schema, SchemaId, Span, Value};
+use crate::tokens;
+
+/// Named values of one line, in line order. A key may repeat; the last value wins.
+pub type Record = Vec<(String, Value)>;
+
+/// A text format whose lines can be split into named values.
+pub trait FormatParser {
+    fn format(&self) -> Format;
+
+    /// Splits one line. `None`: the line is not in this format, including when it misses the
+    /// format's minimum requirements.
+    fn parse(&self, line: &str) -> Option<Record>;
+}
+
+/// Share of text values that must agree on a specific type (e.g. `Ipv4`); below it the field is
+/// just `String`.
+// ponytail: fixed threshold; calibration belongs to #63.
+const TEXT_MAJORITY: f32 = 0.9;
+
+/// All format parsers, in the order [`detect`] tries them.
+pub const PARSERS: &[&dyn FormatParser] = &[&json::JsonLines, &logfmt::Logfmt];
+
+/// Minimum share of non-blank sample lines a format must parse.
+// ponytail: fixed thresholds; calibration belongs to #63.
+const MIN_SCORE: f32 = 0.9;
+/// Minimum lead of the best format over the runner-up.
+const MIN_MARGIN: f32 = 0.1;
+
+/// Detected format of a sample.
+pub struct Detection {
+    pub parser: &'static dyn FormatParser,
+    /// Share of non-blank sample lines the parser accepted.
+    pub confidence: Confidence,
+}
+
+/// Picks the format by content, never by file name. Blank lines are ignored.
+///
+/// `None`: no format is convincing, because the best score is too low or the runner-up too
+/// close. The caller then falls back to text structure discovery (#7) or raw events.
+pub fn detect(sample: &[&str]) -> Option<Detection> {
+    let lines: Vec<&str> = sample
+        .iter()
+        .copied()
+        .filter(|l| !l.trim().is_empty())
+        .collect();
+    if lines.is_empty() {
+        return None;
+    }
+    let mut scores: Vec<(&'static dyn FormatParser, f32)> = PARSERS
+        .iter()
+        .map(|&p| {
+            let parsed = lines.iter().filter(|l| p.parse(l).is_some()).count();
+            (p, parsed as f32 / lines.len() as f32)
+        })
+        .collect();
+    scores.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let (parser, score) = scores[0];
+    let runner_up = scores.get(1).map_or(0.0, |s| s.1);
+    (score >= MIN_SCORE && score - runner_up >= MIN_MARGIN).then(|| Detection {
+        parser,
+        confidence: Confidence::new(score).unwrap(),
+    })
+}
+
+/// Schema from the records of a sample. Fields appear in the order they were first seen.
+/// No field is declared the message: that needs semantics (#25) the format does not give.
+pub fn infer_schema(format: Format, records: &[Record]) -> Schema {
+    let records: Vec<&[(String, Value)]> = records.iter().map(Vec::as_slice).collect();
+    Schema {
+        format,
+        fields: infer_fields(&records),
+        message: None,
+    }
+}
+
+/// Entries of a record without the ones overridden by a later duplicate key.
+fn last_wins(record: &[(String, Value)]) -> impl Iterator<Item = &(String, Value)> {
+    record
+        .iter()
+        .enumerate()
+        .filter(|(i, (k, _))| !record[i + 1..].iter().any(|(later, _)| later == k))
+        .map(|(_, e)| e)
+}
+
+fn infer_fields(records: &[&[(String, Value)]]) -> Vec<FieldDef> {
+    let mut order: Vec<&str> = Vec::new();
+    let mut seen: HashMap<&str, Vec<&Value>> = HashMap::new();
+    for record in records {
+        for (key, _) in record.iter() {
+            if !seen.contains_key(key.as_str()) {
+                seen.insert(key, Vec::new());
+                order.push(key);
+            }
+        }
+        for (key, value) in last_wins(record) {
+            seen.get_mut(key.as_str()).unwrap().push(value);
+        }
+    }
+    order
+        .into_iter()
+        .map(|name| {
+            let values = &seen[name];
+            let (data_type, type_confidence) = infer_type(values);
+            FieldDef {
+                name: name.to_string(),
+                data_type,
+                optional: values.len() < records.len(),
+                extraction: Confidence::CERTAIN,
+                type_confidence,
+                semantic: None,
+            }
+        })
+        .collect()
+}
+
+/// Type of one value; arrays and objects without their content yet.
+fn kind(value: &Value) -> DataType {
+    match value {
+        Value::Null => unreachable!("nulls are filtered before"),
+        Value::Bool(_) => DataType::Bool,
+        Value::Int(_) => DataType::Int,
+        Value::Float(_) => DataType::Float,
+        Value::Str(s) => tokens::classify(s),
+        Value::Array(_) => DataType::Array(Box::new(DataType::Mixed)),
+        Value::Object(_) => DataType::Object(Vec::new()),
+    }
+}
+
+/// Common type of a field's values. Nulls say nothing about the type.
+fn infer_type(values: &[&Value]) -> (DataType, Confidence) {
+    let values: Vec<&Value> = values
+        .iter()
+        .copied()
+        .filter(|v| **v != Value::Null)
+        .collect();
+    if values.is_empty() {
+        return (DataType::Mixed, Confidence::new(0.0).unwrap());
+    }
+    let mut kinds: Vec<DataType> = values.iter().map(|v| kind(v)).collect();
+    if kinds.contains(&DataType::Float) {
+        for k in kinds.iter_mut().filter(|k| **k == DataType::Int) {
+            *k = DataType::Float;
+        }
+    }
+    let count = |k: &DataType| {
+        kinds
+            .iter()
+            .filter(|o| discriminant(*o) == discriminant(k))
+            .count()
+    };
+    let top = kinds.iter().max_by_key(|k| count(k)).unwrap().clone();
+    let share = count(&top) as f32 / kinds.len() as f32;
+    let all_text = values.iter().all(|v| matches!(v, Value::Str(_)));
+
+    if share == 1.0 {
+        let ty = match top {
+            DataType::Array(_) => {
+                let items: Vec<&Value> = values
+                    .iter()
+                    .flat_map(|v| match v {
+                        Value::Array(items) => items.iter(),
+                        _ => unreachable!(),
+                    })
+                    .collect();
+                DataType::Array(Box::new(infer_type(&items).0))
+            }
+            DataType::Object(_) => {
+                let objects: Vec<&[(String, Value)]> = values
+                    .iter()
+                    .map(|v| match v {
+                        Value::Object(entries) => entries.as_slice(),
+                        _ => unreachable!(),
+                    })
+                    .collect();
+                DataType::Object(infer_fields(&objects))
+            }
+            ty => ty,
+        };
+        (ty, Confidence::CERTAIN)
+    } else if all_text && share >= TEXT_MAJORITY {
+        // Text fits every text type, so the minority still passes the schema check.
+        (top, Confidence::new(share).unwrap())
+    } else if all_text {
+        (DataType::String, Confidence::CERTAIN)
+    } else {
+        (DataType::Mixed, Confidence::CERTAIN)
+    }
+}
+
+/// Event for one line. A line that did not parse (`None`), has a key unknown to the schema or a
+/// value that does not fit becomes a raw event: nothing is silently dropped.
+pub fn to_event(schema: &Schema, id: SchemaId, record: Option<Record>, span: Span) -> Event {
+    let raw = Event {
+        schema: None,
+        values: Vec::new(),
+        span,
+        template: None,
+    };
+    let Some(record) = record else {
+        return raw;
+    };
+    let mut values = vec![None; schema.fields.len()];
+    for (key, value) in record {
+        let Some(i) = schema.fields.iter().position(|f| f.name == key) else {
+            return raw;
+        };
+        values[i] = Some(value);
+    }
+    if schema.check(&values).is_err() {
+        return raw;
+    }
+    Event {
+        schema: Some(id),
+        values,
+        span,
+        template: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn s(v: &str) -> Value {
+        Value::Str(v.into())
+    }
+
+    fn rec(entries: &[(&str, Value)]) -> Record {
+        entries
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.clone()))
+            .collect()
+    }
+
+    fn types(schema: &Schema) -> Vec<(&str, &DataType, bool, f32)> {
+        schema
+            .fields
+            .iter()
+            .map(|f| {
+                (
+                    f.name.as_str(),
+                    &f.data_type,
+                    f.optional,
+                    f.type_confidence.get(),
+                )
+            })
+            .collect()
+    }
+
+    const SPAN: Span = Span {
+        offset: 0,
+        len: 1,
+        line: 1,
+    };
+
+    #[test]
+    fn fields_in_first_seen_order_with_optionality() {
+        let records = [
+            rec(&[("ts", s("2026-11-24T20:01:01Z")), ("n", Value::Int(1))]),
+            rec(&[
+                ("n", Value::Float(1.5)),
+                ("extra", Value::Null),
+                ("ts", s("20:01:02")),
+            ]),
+        ];
+        let schema = infer_schema(Format::JsonLines, &records);
+        assert_eq!(
+            types(&schema),
+            [
+                ("ts", &DataType::Timestamp, false, 1.0),
+                ("n", &DataType::Float, false, 1.0),
+                ("extra", &DataType::Mixed, true, 0.0),
+            ]
+        );
+        assert_eq!(schema.message, None);
+    }
+
+    #[test]
+    fn text_types_need_a_clear_majority() {
+        let ips = |n: usize, other: &str| -> Vec<Record> {
+            (0..n)
+                .map(|i| rec(&[("ip", s(&format!("10.0.0.{i}")))]))
+                .chain([rec(&[("ip", s(other))])])
+                .collect()
+        };
+        // 9 of 10 → Ipv4 with confidence 0.9.
+        let schema = infer_schema(Format::Logfmt, &ips(9, "-"));
+        assert_eq!(types(&schema), [("ip", &DataType::Ipv4, false, 0.9)]);
+        // 1 of 2 → String.
+        let schema = infer_schema(Format::Logfmt, &ips(1, "-"));
+        assert_eq!(types(&schema), [("ip", &DataType::String, false, 1.0)]);
+    }
+
+    #[test]
+    fn nested_and_mixed() {
+        let records = [
+            rec(&[
+                ("tags", Value::Array(vec![s("a"), Value::Null])),
+                ("obj", Value::Object(vec![("x".into(), Value::Int(1))])),
+                ("v", Value::Bool(true)),
+            ]),
+            rec(&[
+                ("tags", Value::Array(vec![])),
+                ("obj", Value::Object(vec![("y".into(), s("info"))])),
+                ("v", s("yes")),
+            ]),
+        ];
+        let schema = infer_schema(Format::JsonLines, &records);
+        let obj = DataType::Object(vec![
+            FieldDef {
+                name: "x".into(),
+                data_type: DataType::Int,
+                optional: true,
+                extraction: Confidence::CERTAIN,
+                type_confidence: Confidence::CERTAIN,
+                semantic: None,
+            },
+            FieldDef {
+                name: "y".into(),
+                data_type: DataType::Level,
+                optional: true,
+                extraction: Confidence::CERTAIN,
+                type_confidence: Confidence::CERTAIN,
+                semantic: None,
+            },
+        ]);
+        assert_eq!(
+            types(&schema),
+            [
+                (
+                    "tags",
+                    &DataType::Array(Box::new(DataType::String)),
+                    false,
+                    1.0
+                ),
+                ("obj", &obj, false, 1.0),
+                ("v", &DataType::Mixed, false, 1.0),
+            ]
+        );
+    }
+
+    #[test]
+    fn duplicate_keys_last_wins() {
+        let records = [rec(&[("a", s("x")), ("a", Value::Int(1))])];
+        let schema = infer_schema(Format::Logfmt, &records);
+        assert_eq!(types(&schema), [("a", &DataType::Int, false, 1.0)]);
+        let e = to_event(&schema, 0, Some(records[0].clone()), SPAN);
+        assert_eq!(e.values, [Some(Value::Int(1))]);
+    }
+
+    #[test]
+    fn events_fit_or_become_raw() {
+        let records = [
+            rec(&[("a", Value::Int(1)), ("b", s("x"))]),
+            rec(&[("a", Value::Int(2))]),
+        ];
+        let schema = infer_schema(Format::JsonLines, &records);
+
+        let e = to_event(&schema, 3, Some(records[1].clone()), SPAN);
+        assert_eq!(
+            (e.schema, e.values),
+            (Some(3), vec![Some(Value::Int(2)), None])
+        );
+        assert_eq!(
+            schema.check(&to_event(&schema, 0, Some(records[0].clone()), SPAN).values),
+            Ok(())
+        );
+
+        for record in [
+            None,                                     // line did not parse
+            Some(rec(&[("unknown", Value::Int(1))])), // key not in schema
+            Some(rec(&[("b", s("x"))])),              // required field missing
+            Some(rec(&[("a", Value::Bool(true))])),   // wrong type
+        ] {
+            let e = to_event(&schema, 0, record.clone(), SPAN);
+            assert!(e.schema.is_none() && e.values.is_empty(), "{record:?}");
+            assert_eq!(e.span, SPAN);
+        }
+    }
+
+    fn detected(sample: &[&str]) -> Option<(Format, f32)> {
+        detect(sample).map(|d| (d.parser.format(), d.confidence.get()))
+    }
+
+    #[test]
+    fn detects_json_and_logfmt_by_content() {
+        let json = [r#"{"a":1}"#, "", r#"{"a":2,"b":"x"}"#, "  "];
+        assert_eq!(detected(&json), Some((Format::JsonLines, 1.0)));
+        let logfmt = [
+            "level=info msg=started",
+            "level=warn msg=\"disk full\" pct=97",
+        ];
+        assert_eq!(detected(&logfmt), Some((Format::Logfmt, 1.0)));
+    }
+
+    #[test]
+    fn minimum_score() {
+        let mut sample = vec![r#"{"a":1}"#; 9];
+        sample.push("garbage");
+        assert_eq!(detected(&sample), Some((Format::JsonLines, 0.9)));
+        sample.push("garbage");
+        assert_eq!(detected(&sample), None);
+    }
+
+    #[test]
+    fn no_format_for_text_or_empty_samples() {
+        assert_eq!(detected(&[]), None);
+        assert_eq!(detected(&["", " "]), None);
+        let text = [
+            "2026-11-24 20:01:01 INFO user=bob action=login",
+            "2026-11-24 20:01:02 WARN retry=3 cause=timeout",
+        ];
+        assert_eq!(detected(&text), None);
+    }
+
+    /// The whole path: detect, parse, infer the schema, build events that fit it.
+    #[test]
+    fn sample_to_events() {
+        let lines = ["a=1 b=x", "a=2 b=y c=10.0.0.1", "not logfmt"];
+        let parser = detect(&lines).map(|d| d.parser);
+        assert!(parser.is_none(), "2 of 3 lines are below the minimum score");
+        let parser = &logfmt::Logfmt;
+        let records: Vec<Option<Record>> = lines.iter().map(|l| parser.parse(l)).collect();
+        let parsed: Vec<Record> = records.iter().flatten().cloned().collect();
+        let schema = infer_schema(parser.format(), &parsed);
+        assert_eq!(
+            types(&schema),
+            [
+                ("a", &DataType::Int, false, 1.0),
+                ("b", &DataType::String, false, 1.0),
+                ("c", &DataType::Ipv4, true, 1.0),
+            ]
+        );
+        let events: Vec<Event> = records
+            .into_iter()
+            .enumerate()
+            .map(|(i, r)| {
+                let span = Span {
+                    line: i as u64 + 1,
+                    ..SPAN
+                };
+                to_event(&schema, 0, r, span)
+            })
+            .collect();
+        assert_eq!(
+            events.iter().map(|e| e.schema).collect::<Vec<_>>(),
+            [Some(0), Some(0), None]
+        );
+        assert_eq!(events[1].values[2], Some(s("10.0.0.1")));
+    }
+}
