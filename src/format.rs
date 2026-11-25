@@ -4,6 +4,8 @@
 //! A parser only splits a line into named values ([`Record`]). Field definitions, types and
 //! optionality are derived here, the same way for every format.
 
+pub mod json;
+
 use std::collections::HashMap;
 use std::mem::discriminant;
 

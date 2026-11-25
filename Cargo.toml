@@ -8,6 +8,7 @@ license = "MIT"
 repository = "https://github.com/MarcelMuechler/loglens"
 
 [dependencies]
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
 
 [dev-dependencies]
 csv = "1.4.0"
