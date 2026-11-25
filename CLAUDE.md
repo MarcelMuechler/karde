@@ -41,6 +41,9 @@ One crate with `lib` (engine) and `bin` (CLI). A workspace only once a second cr
 - `src/model.rs` – data model: Source, Event, Schema, Template, Confidence
 - `src/input.rs` – input (file, pipe, stdin), capabilities, compression detection
 - `src/lines.rs` – lossless line reader with spans, analysis limit, raw fallback
+- `src/tokens.rs` – type of a single token (timestamp, IP, UUID, …)
+- `src/format.rs` – `FormatParser` trait, format detection, schema inference, record → event
+  - `src/format/json.rs`, `src/format/logfmt.rs` – format parsers
 - `src/main.rs` – CLI
 - `examples/benchmark.rs` – quality benchmark against Loghub-2.0 (see `benchmarks/README.md`)
 
