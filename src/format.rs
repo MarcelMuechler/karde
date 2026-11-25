@@ -5,6 +5,7 @@
 //! optionality are derived here, the same way for every format.
 
 pub mod json;
+pub mod logfmt;
 
 use std::collections::HashMap;
 use std::mem::discriminant;
