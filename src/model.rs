@@ -225,13 +225,20 @@ impl Structure {
             };
         };
         let schema = self.schemas.get(id).ok_or(ModelError::UnknownSchema(id))?;
-        if event.values.len() != schema.fields.len() {
+        schema.check(&event.values)
+    }
+}
+
+impl Schema {
+    /// Checks whether positional values fit this schema.
+    pub fn check(&self, values: &[Option<Value>]) -> Result<(), ModelError> {
+        if values.len() != self.fields.len() {
             return Err(ModelError::FieldCount {
-                expected: schema.fields.len(),
-                found: event.values.len(),
+                expected: self.fields.len(),
+                found: values.len(),
             });
         }
-        for (field, value) in schema.fields.iter().zip(&event.values) {
+        for (field, value) in self.fields.iter().zip(values) {
             check_field(field, value.as_ref())?;
         }
         Ok(())
