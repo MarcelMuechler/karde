@@ -16,9 +16,10 @@ fn render(path: &Path) -> (String, String) {
     // The file name, not the path, so the output is the same on every OS.
     let name = path.file_name().unwrap().to_str().unwrap();
     let input = Input::from_reader(name, File::open(path).unwrap()).unwrap();
-    let (structure, events) = discover(input).unwrap();
+    let (mut structure, mut events) = discover(input).unwrap();
     let mut jsonl = Vec::new();
-    output::write_events(&mut jsonl, &structure, events).unwrap();
+    output::write_events(&mut jsonl, &structure, &mut events).unwrap();
+    structure.templates = events.templates();
     let schema = serde_json::to_string_pretty(&output::schema(&structure)).unwrap() + "\n";
     (String::from_utf8(jsonl).unwrap(), schema)
 }

@@ -28,9 +28,10 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use loglens::discover::discover;
+use loglens::drain;
 use loglens::input::Input;
 use loglens::lines::{DEFAULT_MAX_LINE_LEN, Lines};
-use loglens::model::Value;
+use loglens::model::{Event, Value};
 use loglens::output;
 
 const METRICS: [&str; 7] = ["MA", "GA", "FGA", "PA", "FTA", "FA", "TA"];
@@ -173,16 +174,16 @@ fn norm_field(s: &str) -> String {
 }
 
 /// The system under test: the engine on the joined lines. The message is the detected message
-/// field; raw events count as the whole line.
-// ponytail: template = message until template mining (#9).
+/// field (raw events: the whole line), the template the mined template text.
 fn predict(lines: &[String]) -> Vec<Prediction> {
     let data = lines.join("\n").into_bytes();
     let input = Input::from_reader("benchmark", std::io::Cursor::new(data)).unwrap();
-    let (structure, events) = discover(input).unwrap();
-    events
+    let (structure, mut events) = discover(input).unwrap();
+    let all: Vec<Event> = (&mut events).map(|e| e.unwrap().1).collect();
+    let templates: Vec<String> = events.templates().iter().map(drain::text).collect();
+    all.into_iter()
         .zip(lines)
         .map(|(event, line)| {
-            let (_, event) = event.unwrap();
             let schema = event.schema.map(|id| &structure.schemas[id]);
             let message = schema
                 .and_then(|s| s.message)
@@ -206,7 +207,10 @@ fn predict(lines: &[String]) -> Vec<Prediction> {
                 }
             }
             Prediction {
-                template: message.clone(),
+                // Without a template (raw event or limit reached) the message is its own.
+                template: event
+                    .template
+                    .map_or_else(|| message.clone(), |t| templates[t].clone()),
                 message,
                 fields,
             }

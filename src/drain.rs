@@ -1,0 +1,434 @@
+//! Template mining with Drain (#9): groups messages online into templates.
+//!
+//! Knows neither header nor format: input is a message, output a template id. Tokens are split
+//! on whitespace and typed (#2); typed tokens (numbers, IPs, UUIDs, …) are parameters from the
+//! start, which is the "preprocessing" step of Drain without dataset-specific regexes.
+//!
+//! Drain (He et al., ICWS 2017): messages are grouped by token count and their first tokens,
+//! then compared to the templates in that group; the most similar one above a threshold absorbs
+//! the message, positions that differ become parameters.
+
+use std::collections::HashMap;
+use std::mem::{Discriminant, discriminant};
+
+use crate::model::{DataType, Template, TemplateToken};
+use crate::tokens;
+
+/// Upper bound of templates. When it is reached, messages that fit no template get none
+/// instead of growing memory without bound.
+pub const MAX_TEMPLATES: usize = 10_000;
+/// Leading tokens that select the group (Drain's tree depth minus the length level and root).
+const PREFIX: usize = 2;
+/// Minimum share of equal literal tokens to join a template.
+// ponytail: fixed Drain default (0.4 in Drain3); per-dataset tuning is what Loghub papers do,
+// calibration against the benchmark belongs to #63.
+const SIMILARITY: f32 = 0.4;
+/// Share of parameter values that must agree on a specific type (as for fields).
+const TYPE_MAJORITY: f32 = 0.9;
+
+/// Type counts of the values seen at one position.
+#[derive(Debug, Clone, Default)]
+struct TypeCounts(Vec<(Discriminant<DataType>, DataType, u64)>);
+
+impl TypeCounts {
+    fn add(&mut self, ty: DataType) {
+        let d = discriminant(&ty);
+        match self.0.iter_mut().find(|(k, ..)| *k == d) {
+            Some((.., n)) => *n += 1,
+            None => self.0.push((d, ty, 1)),
+        }
+    }
+
+    /// Majority type: `Int` and `Float` together are `Float`; without a clear majority `String`.
+    fn get(&self) -> DataType {
+        let total: u64 = self.0.iter().map(|(.., n)| n).sum();
+        let count = |ty: &DataType| {
+            self.0
+                .iter()
+                .find(|(k, ..)| *k == discriminant(ty))
+                .map_or(0, |(.., n)| *n)
+        };
+        let (int, float) = (count(&DataType::Int), count(&DataType::Float));
+        if float > 0 && (int + float) as f32 >= TYPE_MAJORITY * total as f32 {
+            return DataType::Float;
+        }
+        self.0
+            .iter()
+            .max_by_key(|(.., n)| *n)
+            .filter(|(.., n)| *n as f32 >= TYPE_MAJORITY * total as f32)
+            .map_or(DataType::String, |(_, ty, _)| ty.clone())
+    }
+}
+
+/// One position of a template.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Slot {
+    Literal(String),
+    Param,
+    /// `key=<param>`: the key stays, the value varies (`uid=0`, `rhost=10.0.0.1`).
+    Keyed(String),
+}
+
+/// A message unit: usually one whitespace token, a compound timestamp is one unit.
+#[derive(Debug, Clone)]
+struct Unit<'a> {
+    text: std::borrow::Cow<'a, str>,
+    ty: DataType,
+    slot: Slot,
+}
+
+/// `key=value` with a plain key and a non-empty value.
+fn key_value(token: &str) -> Option<(&str, &str)> {
+    let (key, value) = token.split_once('=')?;
+    let plain = |c: char| c.is_ascii_alphanumeric() || "_.-".contains(c);
+    (!key.is_empty() && key.chars().all(plain) && !value.is_empty()).then_some((key, value))
+}
+
+/// Splits a message into typed units. Typed values (numbers, IPs, timestamps, …) are
+/// parameters from the start; a `key=value` with a typed or digit-bearing value keeps its key.
+fn units(message: &str) -> Vec<Unit<'_>> {
+    let words: Vec<&str> = message.split_whitespace().collect();
+    let mut out = Vec::with_capacity(words.len());
+    let mut i = 0;
+    while i < words.len() {
+        let n = tokens::compound_timestamp(&words[i..words.len().min(i + 7)]);
+        if n > 1 {
+            out.push(Unit {
+                text: words[i..i + n].join(" ").into(),
+                ty: DataType::Timestamp,
+                slot: Slot::Param,
+            });
+            i += n;
+            continue;
+        }
+        let word = words[i];
+        let ty = tokens::classify(word);
+        let slot = match key_value(word) {
+            _ if ty != DataType::String => Slot::Param,
+            Some((key, value))
+                if tokens::classify(value) != DataType::String
+                    || value.bytes().any(|b| b.is_ascii_digit()) =>
+            {
+                Slot::Keyed(key.into())
+            }
+            _ => Slot::Literal(word.into()),
+        };
+        let ty = match (&slot, key_value(word)) {
+            (Slot::Keyed(_), Some((_, value))) => tokens::classify(value),
+            _ => ty,
+        };
+        out.push(Unit {
+            text: word.into(),
+            ty,
+            slot,
+        });
+        i += 1;
+    }
+    out
+}
+
+/// Slot after a template slot meets a unit: equal stays, same key keeps the key, else parameter.
+fn merge(slot: &Slot, unit: &Unit) -> Slot {
+    let key = |s: &Slot, text: &str| match s {
+        Slot::Keyed(k) => Some(k.clone()),
+        Slot::Literal(_) => key_value(text).map(|(k, _)| k.to_string()),
+        Slot::Param => None,
+    };
+    match (slot, &unit.slot) {
+        (a, b) if a == b => slot.clone(),
+        (Slot::Literal(a), _) | (Slot::Keyed(_), Slot::Literal(a))
+            if key(slot, a).is_some() && key(slot, a) == key(&unit.slot, &unit.text) =>
+        {
+            Slot::Keyed(key(slot, a).unwrap())
+        }
+        _ => Slot::Param,
+    }
+}
+
+#[derive(Debug, Clone)]
+struct Cluster {
+    slots: Vec<Slot>,
+    /// Types of the values at each position, for typed parameters (#19).
+    types: Vec<TypeCounts>,
+    count: u64,
+}
+
+impl Cluster {
+    /// Share of positions that match structurally (equal literal, or same key); and the
+    /// parameter count (Drain prefers the more general template on ties).
+    fn similarity(&self, units: &[Unit]) -> (f32, usize) {
+        let equal = self
+            .slots
+            .iter()
+            .zip(units)
+            .filter(|(s, u)| match s {
+                Slot::Param => false,
+                _ => merge(s, u) == **s,
+            })
+            .count();
+        let params = self.slots.iter().filter(|s| **s == Slot::Param).count();
+        (equal as f32 / self.slots.len().max(1) as f32, params)
+    }
+}
+
+/// Online template miner.
+#[derive(Debug, Default)]
+pub struct Drain {
+    clusters: Vec<Cluster>,
+    groups: HashMap<(usize, Vec<String>), Vec<usize>>,
+}
+
+/// Group key token: parameters and tokens with digits vary too often to select a group
+/// (Drain's rule).
+fn key_token(unit: &Unit) -> String {
+    match &unit.slot {
+        Slot::Literal(t) if !t.bytes().any(|b| b.is_ascii_digit()) => t.clone(),
+        Slot::Keyed(k) => format!("{k}="),
+        _ => "<*>".into(),
+    }
+}
+
+impl Drain {
+    /// Adds a message and returns its template id, or `None` when the template limit is reached
+    /// and no existing template fits.
+    pub fn add(&mut self, message: &str) -> Option<usize> {
+        let units = units(message);
+        let key = (
+            units.len(),
+            units.iter().take(PREFIX).map(key_token).collect(),
+        );
+        let group = self.groups.entry(key).or_default();
+        let best = group
+            .iter()
+            .map(|&id| (id, self.clusters[id].similarity(&units)))
+            .max_by(|a, b| a.1.0.total_cmp(&b.1.0).then(a.1.1.cmp(&b.1.1)))
+            .filter(|(_, (sim, _))| *sim >= SIMILARITY || units.is_empty())
+            .map(|(id, _)| id);
+        let id = match best {
+            Some(id) => {
+                let cluster = &mut self.clusters[id];
+                for (slot, unit) in cluster.slots.iter_mut().zip(&units) {
+                    *slot = merge(slot, unit);
+                }
+                id
+            }
+            None if self.clusters.len() >= MAX_TEMPLATES => return None,
+            None => {
+                let id = self.clusters.len();
+                self.clusters.push(Cluster {
+                    slots: units.iter().map(|u| u.slot.clone()).collect(),
+                    types: vec![TypeCounts::default(); units.len()],
+                    count: 0,
+                });
+                group.push(id);
+                id
+            }
+        };
+        let cluster = &mut self.clusters[id];
+        cluster.count += 1;
+        for (counts, unit) in cluster.types.iter_mut().zip(units) {
+            counts.add(unit.ty);
+        }
+        Some(id)
+    }
+
+    /// Current templates, indexed by the ids [`Drain::add`] returned. Literals carry the
+    /// separating spaces, so the template text is the concatenation of its tokens.
+    pub fn templates(&self) -> Vec<Template> {
+        self.clusters
+            .iter()
+            .map(|c| {
+                let mut tokens = Vec::new();
+                let mut literal = String::new();
+                for (i, (slot, types)) in c.slots.iter().zip(&c.types).enumerate() {
+                    if i > 0 {
+                        literal.push(' ');
+                    }
+                    match slot {
+                        Slot::Literal(s) => {
+                            literal.push_str(s);
+                            continue;
+                        }
+                        Slot::Keyed(k) => {
+                            literal.push_str(k);
+                            literal.push('=');
+                        }
+                        Slot::Param => {}
+                    }
+                    if !literal.is_empty() {
+                        tokens.push(TemplateToken::Literal(std::mem::take(&mut literal)));
+                    }
+                    tokens.push(TemplateToken::Param(types.get()));
+                }
+                if !literal.is_empty() {
+                    tokens.push(TemplateToken::Literal(literal));
+                }
+                Template {
+                    fingerprint: Some(fingerprint(&tokens)),
+                    tokens,
+                    events: c.count,
+                }
+            })
+            .collect()
+    }
+}
+
+/// Template text with `<*>` for parameters.
+pub fn text(template: &Template) -> String {
+    template
+        .tokens
+        .iter()
+        .map(|t| match t {
+            TemplateToken::Literal(s) => s.as_str(),
+            TemplateToken::Param(_) => "<*>",
+        })
+        .collect()
+}
+
+/// Stable identification of a finished template (#46): FNV-1a over the literals and parameter
+/// types. Independent of the template id, the run and the Rust version (unlike `DefaultHasher`).
+pub fn fingerprint(tokens: &[TemplateToken]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut feed = |bytes: &[u8]| {
+        for &b in bytes {
+            hash ^= u64::from(b);
+            hash = hash.wrapping_mul(0x0100_0000_01b3);
+        }
+    };
+    for t in tokens {
+        match t {
+            TemplateToken::Literal(s) => {
+                feed(b"L");
+                feed(s.as_bytes());
+            }
+            TemplateToken::Param(ty) => {
+                feed(b"P");
+                feed(ty.name().as_bytes());
+            }
+        }
+        feed(&[0]);
+    }
+    hash
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mine(messages: &[&str]) -> (Vec<Option<usize>>, Vec<String>) {
+        let mut drain = Drain::default();
+        let ids = messages.iter().map(|m| drain.add(m)).collect();
+        (ids, drain.templates().iter().map(text).collect())
+    }
+
+    #[test]
+    fn groups_messages_and_generalizes() {
+        let (ids, templates) = mine(&[
+            "Received block blk_1 of size 67108864 from 10.0.0.1",
+            "Received block blk_2 of size 512 from 10.0.0.2",
+            "PacketResponder 1 for block blk_1 terminating",
+            "PacketResponder 2 for block blk_7 terminating",
+            "Received block blk_3 of size 1 from 10.0.0.3",
+        ]);
+        assert_eq!(ids, [Some(0), Some(0), Some(1), Some(1), Some(0)]);
+        assert_eq!(
+            templates,
+            [
+                "Received block <*> of size <*> from <*>",
+                "PacketResponder <*> for block <*> terminating",
+            ]
+        );
+    }
+
+    #[test]
+    fn different_length_or_dissimilar_messages_stay_apart() {
+        let (ids, _) = mine(&[
+            "connection closed",
+            "connection closed by peer",
+            "disk full",
+            "session opened for root",
+            "session opened for bob",
+        ]);
+        assert_eq!(ids, [Some(0), Some(1), Some(2), Some(3), Some(3)]);
+    }
+
+    #[test]
+    fn typed_parameters() {
+        let mut drain = Drain::default();
+        for i in 0..20 {
+            drain.add(&format!("took {i}ms from 10.0.0.{i} code {i}"));
+        }
+        drain.add("took 5ms from 10.0.0.1 code 1.5");
+        let t = &drain.templates()[0];
+        assert_eq!(t.events, 21);
+        assert_eq!(
+            t.tokens,
+            [
+                TemplateToken::Literal("took ".into()),
+                TemplateToken::Param(DataType::Duration),
+                TemplateToken::Literal(" from ".into()),
+                TemplateToken::Param(DataType::Ipv4),
+                TemplateToken::Literal(" code ".into()),
+                // 20 Int + 1 Float → Float.
+                TemplateToken::Param(DataType::Float),
+            ]
+        );
+    }
+
+    #[test]
+    fn keys_and_timestamps_inside_messages() {
+        let (ids, templates) = mine(&[
+            "connection from 10.0.0.1 at Sun Jul 24 02:38:22 2005",
+            "connection from 10.0.0.2 at Mon Jun 13 11:00:01 2005",
+            "auth failure; uid=0 euid=0 tty=ssh rhost=10.0.0.1 logname=",
+            "auth failure; uid=0 euid=0 tty=NODEVssh rhost=host-7.example logname=",
+        ]);
+        assert_eq!(ids, [Some(0), Some(0), Some(1), Some(1)]);
+        assert_eq!(templates[0], "connection from <*> at <*>");
+        assert_eq!(
+            templates[1],
+            "auth failure; uid=<*> euid=<*> tty=<*> rhost=<*> logname="
+        );
+    }
+
+    #[test]
+    fn parameter_type_without_majority_is_string() {
+        let mut drain = Drain::default();
+        for v in ["a1", "b2", "10.0.0.1", "c3"] {
+            drain.add(&format!("user {v} logged in"));
+        }
+        let t = &drain.templates()[0];
+        assert_eq!(t.tokens[1], TemplateToken::Param(DataType::String));
+        assert_eq!(text(t), "user <*> logged in");
+    }
+
+    #[test]
+    fn empty_message_has_a_template() {
+        let (ids, templates) = mine(&["", " ", "x"]);
+        assert_eq!(ids, [Some(0), Some(0), Some(1)]);
+        assert_eq!(templates[0], "");
+    }
+
+    #[test]
+    fn fingerprint_depends_on_structure_only() {
+        let a = [
+            TemplateToken::Literal("x".into()),
+            TemplateToken::Param(DataType::Int),
+        ];
+        let b = [
+            TemplateToken::Literal("x".into()),
+            TemplateToken::Param(DataType::Ipv4),
+        ];
+        assert_eq!(fingerprint(&a), fingerprint(&a.clone()));
+        assert_ne!(fingerprint(&a), fingerprint(&b));
+        // Token boundaries matter: "ab" ≠ "a" "b".
+        let c = [TemplateToken::Literal("ab".into())];
+        let d = [
+            TemplateToken::Literal("a".into()),
+            TemplateToken::Literal("b".into()),
+        ];
+        assert_ne!(fingerprint(&c), fingerprint(&d));
+        // Pinned value: changing the hash breaks stored profiles (#13).
+        assert_eq!(fingerprint(&a), 0x3e36739892e7efa6);
+    }
+}
