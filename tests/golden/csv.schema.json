@@ -1,4 +1,5 @@
 {
+  "version": 1,
   "source": {
     "name": "csv.log",
     "encoding": "UTF-8"
@@ -48,7 +49,18 @@
           "extraction": 1.0,
           "type_confidence": 1.0
         }
-      ]
+      ],
+      "parser": {
+        "delimiter": ",",
+        "names": [
+          "time",
+          "level",
+          "user",
+          "ip",
+          "message"
+        ],
+        "header": "time,level,user,ip,message"
+      }
     }
   ],
   "templates": []

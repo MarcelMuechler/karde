@@ -13,7 +13,8 @@ use std::collections::HashMap;
 use std::mem::discriminant;
 
 use crate::model::{
-    Confidence, DataType, Event, FieldDef, Format, Schema, SchemaId, Span, Validation, Value,
+    Confidence, DataType, Event, FieldDef, Format, ParserSpec, Schema, SchemaId, Span, Validation,
+    Value,
 };
 use crate::{text, tokens};
 
@@ -32,6 +33,27 @@ pub trait FormatParser {
     /// Splits one line. `None`: the line is not in this format, including when it misses the
     /// format's minimum requirements.
     fn parse(&self, line: &str) -> Option<Record>;
+
+    /// Declarative description, from which [`parser`] builds the same parser again.
+    fn spec(&self) -> ParserSpec {
+        ParserSpec::Fixed
+    }
+}
+
+/// The parser a [`ParserSpec`] describes. `None` if the spec does not fit the format or is
+/// inconsistent.
+pub fn parser(format: Format, spec: &ParserSpec) -> Option<Box<dyn FormatParser>> {
+    match (format, spec) {
+        (Format::Text, ParserSpec::Text { .. }) => {
+            Some(Box::new(text::TextParser::from_spec(spec)?))
+        }
+        (Format::Csv, ParserSpec::Csv { .. }) => Some(Box::new(csv::Csv::from_spec(spec)?)),
+        (_, ParserSpec::Fixed) => PARSERS
+            .iter()
+            .find(|p| p.format() == format)
+            .map(|&p| Box::new(p) as Box<dyn FormatParser>),
+        _ => None,
+    }
 }
 
 /// Share of text values that must agree on a specific type (e.g. `Ipv4`); below it the field is
@@ -69,6 +91,9 @@ impl<T: FormatParser + ?Sized> FormatParser for &T {
     }
     fn parse(&self, line: &str) -> Option<Record> {
         (**self).parse(line)
+    }
+    fn spec(&self) -> ParserSpec {
+        (**self).spec()
     }
 }
 
@@ -229,6 +254,7 @@ pub fn infer_schema(format: Format, confidence: Confidence, records: &[Record]) 
         message: None,
         confidence,
         validation: None,
+        parser: ParserSpec::Fixed,
     }
 }
 

@@ -12,7 +12,7 @@ use std::io;
 use crate::drain::Drain;
 use crate::format::{self, FormatParser, Record};
 use crate::input::Input;
-use crate::lines::RawLine;
+use crate::lines::{DEFAULT_MAX_LINE_LEN, Lines, RawLine};
 use crate::model::{Event, Schema, Structure, Template, Value};
 use crate::sample::Sampled;
 
@@ -40,6 +40,7 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
             let records: Vec<Record> = texts.iter().filter_map(|t| d.parser.parse(t)).collect();
             let mut schema = format::infer_schema(d.parser.format(), d.confidence, &records);
             format::validate(&texts, &mut schema);
+            schema.parser = d.parser.spec();
             let message = d.parser.message_field();
             schema.message = schema
                 .fields
@@ -58,6 +59,34 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
         parser: detection.map(|d| d.parser),
         schema: structure.schemas.first().cloned(),
         lines: Box::new(sampled.lines()),
+        drain: Drain::default(),
+        last: None,
+        block: Vec::new(),
+        ready: VecDeque::new(),
+    };
+    Ok((structure, events))
+}
+
+/// Parses the input with a known schema (a profile, #13) instead of discovering one: no
+/// sampling, no format detection. Lines that do not fit become raw events as usual.
+pub fn with_schema(input: Input, schema: Schema) -> io::Result<(Structure, Events)> {
+    let parser = format::parser(schema.format, &schema.parser).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "the profile's parser description does not fit its format",
+        )
+    })?;
+    let structure = Structure {
+        source: input.source.clone(),
+        schemas: vec![schema.clone()],
+        templates: Vec::new(),
+    };
+    let encoding = input.encoding;
+    let lines = Lines::new(input.into_reader(), DEFAULT_MAX_LINE_LEN).with_encoding(encoding);
+    let events = Events {
+        parser: Some(parser),
+        schema: Some(schema),
+        lines: Box::new(lines),
         drain: Drain::default(),
         last: None,
         block: Vec::new(),

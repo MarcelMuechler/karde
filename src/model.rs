@@ -104,6 +104,71 @@ pub struct Schema {
     pub confidence: Confidence,
     /// Check on sample lines the schema was not derived from; `None` if the sample was too small.
     pub validation: Option<Validation>,
+    /// How lines are split into the fields; with it, the schema parses new input without
+    /// discovery (#13).
+    pub parser: ParserSpec,
+}
+
+/// Declarative description of a format parser (#56): what a line looks like, not how it was
+/// found. Saved profiles and exports (regex, Grok) are built from it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ParserSpec {
+    /// The format's syntax defines the fields (JSON Lines, logfmt, syslog).
+    Fixed,
+    Csv {
+        delimiter: char,
+        /// Column names, in column order.
+        names: Vec<String>,
+        /// The header row, which is not a record.
+        header: Option<String>,
+    },
+    /// Unknown text format: header tokens, then the free-text message.
+    Text {
+        boundary: TextBoundary,
+        columns: Vec<TextColumn>,
+        /// Optional extra tokens allowed after the last column.
+        extras_after: usize,
+    },
+}
+
+/// Kind of a header token in a text log.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TokenKind {
+    /// Whitespace-delimited word; a compound timestamp (`Jun 14 15:16:01`) counts as one.
+    Word,
+    /// `[...]`, possibly nested.
+    Bracket,
+    /// `"..."` with `\"` escapes.
+    Quoted,
+    /// Word ending with `:`, or a lone `:`.
+    Colon,
+    /// Lone `-`.
+    Dash,
+    /// `|`, also without blanks around it.
+    Pipe,
+}
+
+/// Where the header of a text log ends and the message begins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextBoundary {
+    /// After the `k`-th token (1-based) of this kind.
+    After { kind: TokenKind, k: usize },
+    /// After a fixed number of tokens.
+    Count(usize),
+}
+
+/// A base header column of a text log.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextColumn {
+    pub token: TokenKind,
+    /// Type of the token's value; a header matches the column only with this type.
+    pub value: DataType,
+    /// The column may be missing from a header.
+    pub optional: bool,
+    /// `name[x]` / `name@n` values are split into two fields.
+    pub split: bool,
+    /// Optional extra tokens allowed before this column.
+    pub extras_before: usize,
 }
 
 /// How a format and schema derived from one part of the sample fit the other part (#59).
@@ -162,6 +227,27 @@ pub enum DataType {
 }
 
 impl DataType {
+    /// All types without content, i.e. all but `Object` and `Array`.
+    pub const SIMPLE: [DataType; 17] = [
+        Self::Bool,
+        Self::Int,
+        Self::Float,
+        Self::String,
+        Self::Timestamp,
+        Self::Level,
+        Self::Duration,
+        Self::Size,
+        Self::Ipv4,
+        Self::Ipv6,
+        Self::Mac,
+        Self::Uuid,
+        Self::Hex,
+        Self::Url,
+        Self::Path,
+        Self::Email,
+        Self::Mixed,
+    ];
+
     /// Lower-case name, part of the output contract and of template fingerprints (#46).
     pub fn name(&self) -> &'static str {
         match self {
@@ -378,6 +464,7 @@ mod tests {
             message: Some(2),
             confidence: Confidence::CERTAIN,
             validation: None,
+            parser: ParserSpec::Fixed,
         };
         let text_b = Schema {
             format: Format::Text,
@@ -389,6 +476,7 @@ mod tests {
             message: Some(2),
             confidence: Confidence::CERTAIN,
             validation: None,
+            parser: ParserSpec::Fixed,
         };
         let json = Schema {
             format: Format::JsonLines,
@@ -407,6 +495,7 @@ mod tests {
             message: None,
             confidence: Confidence::CERTAIN,
             validation: None,
+            parser: ParserSpec::Fixed,
         };
         Structure {
             source: Source {

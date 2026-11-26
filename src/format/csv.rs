@@ -7,7 +7,7 @@
 //! joined: their lines stay raw.
 
 use super::{FormatParser, Record};
-use crate::model::{DataType, Format, Value};
+use crate::model::{DataType, Format, ParserSpec, Value};
 use crate::tokens;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -98,6 +98,26 @@ impl Csv {
         })
     }
 
+    pub fn from_spec(spec: &ParserSpec) -> Option<Self> {
+        let ParserSpec::Csv {
+            delimiter,
+            names,
+            header,
+        } = spec
+        else {
+            return None;
+        };
+        let distinct = names
+            .iter()
+            .enumerate()
+            .all(|(i, n)| !names[..i].contains(n));
+        (names.len() >= 2 && distinct).then(|| Self {
+            delimiter: *delimiter,
+            names: names.clone(),
+            header: header.clone(),
+        })
+    }
+
     /// Lines of the sample that are records, i.e. without the header row.
     pub fn records<'a>(&self, sample: &[&'a str]) -> Vec<&'a str> {
         let skip = usize::from(self.header.is_some());
@@ -139,6 +159,14 @@ fn is_header(first: &[String], data: &[Vec<String>]) -> bool {
 impl FormatParser for Csv {
     fn format(&self) -> Format {
         Format::Csv
+    }
+
+    fn spec(&self) -> ParserSpec {
+        ParserSpec::Csv {
+            delimiter: self.delimiter,
+            names: self.names.clone(),
+            header: self.header.clone(),
+        }
     }
 
     /// Empty cells are missing fields; all values are text, their type is inferred later.

@@ -8,18 +8,23 @@ Give loglens a log file. It detects format, fields, data types and recurring mes
 emits structured events together with a schema. Every detection carries a confidence; anything not
 reliably recognized is preserved unchanged as raw text.
 
-Available so far: JSON Lines, logfmt and unknown text logs (header fields + message, templates mined from
-the message). Lines without recognizable structure are passed through as raw events.
+Available so far: JSON Lines, logfmt, CSV/TSV, syslog (RFC 3164/5424 with `<PRI>`) and unknown text
+logs (header fields + message, templates mined from the message, stack traces joined to their event).
+Input may be UTF-8, UTF-16 or Latin-1, plain or gzip/zstd compressed. Lines without recognizable structure are passed through as raw
+events.
 
 ```
-loglens inspect app.log                         # What is in this file?
-loglens parse app.log --schema schema.json      # Structured events as JSON Lines on stdout
+loglens inspect app.log                                  # What is in this file?
+loglens parse app.log --schema schema.json               # Structured events as JSON Lines on stdout
+loglens parse other.log --profile schema.json            # Reuse the schema, no discovery
 ```
+
+The schema document is also a profile: it holds a declarative description of the parser, so files
+of the same format can be parsed without discovery.
 
 Planned:
 
 ```
-loglens schema generate app.log         # Save the detected schema as a reusable parser
 loglens schema export schema.json --format grok|regex|vrl
 ```
 
