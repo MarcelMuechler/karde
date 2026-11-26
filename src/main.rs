@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 use loglens::discover::{Events, discover, with_schema};
 use loglens::input::Input;
-use loglens::model::Structure;
+use loglens::model::{Compression, Structure};
 use loglens::output::{self, Counts};
 use loglens::profile;
 
@@ -113,7 +113,15 @@ fn inspect(args: &Args) -> io::Result<()> {
 }
 
 fn summary(st: &Structure, counts: Counts) -> String {
-    let mut s = format!("source:  {} ({})\n", st.source.name, st.source.encoding);
+    let compression = match st.source.compression {
+        Compression::None => "",
+        Compression::Gzip => ", gzip",
+        Compression::Zstd => ", zstd",
+    };
+    let mut s = format!(
+        "source:  {} ({}{compression})\n",
+        st.source.name, st.source.encoding
+    );
     let Some(schema) = st.schemas.first() else {
         s += "format:  not detected, all lines kept raw\n";
         s += &format!("lines:   {}\n", counts.raw);

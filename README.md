@@ -10,7 +10,7 @@ reliably recognized is preserved unchanged as raw text.
 
 Available so far: JSON Lines, logfmt, CSV/TSV, syslog (RFC 3164/5424 with `<PRI>`) and unknown text
 logs (header fields + message, templates mined from the message, stack traces joined to their event).
-Input may be UTF-8, UTF-16 or Latin-1. Lines without recognizable structure are passed through as raw
+Input may be UTF-8, UTF-16 or Latin-1, plain or gzip/zstd compressed. Lines without recognizable structure are passed through as raw
 events.
 
 ```

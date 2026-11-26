@@ -4,6 +4,10 @@ use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 
+use flate2::bufread::MultiGzDecoder;
+use ruzstd::decoding::errors::{FrameDecoderError, ReadFrameHeaderError};
+use ruzstd::decoding::{BlockDecodingStrategy, FrameDecoder};
+
 use crate::lines::Encoding;
 use crate::model::{Capabilities, Compression, Source};
 
@@ -37,7 +41,9 @@ impl Input {
         };
         let reader = Box::new(BufReader::with_capacity(64 * 1024, file));
         let mut input = Self::new(path.display().to_string(), caps, reader)?;
-        input.path = caps.rereadable.then(|| path.to_path_buf());
+        // Sampling the middle and end seeks in the file, which needs uncompressed data.
+        input.path = (caps.rereadable && input.source.compression == Compression::None)
+            .then(|| path.to_path_buf());
         Ok(input)
     }
 
@@ -53,19 +59,20 @@ impl Input {
 
     fn new(
         name: String,
-        capabilities: Capabilities,
+        mut capabilities: Capabilities,
         mut reader: Box<dyn BufRead>,
     ) -> io::Result<Self> {
-        let head = reader.fill_buf()?;
-        let compression = sniff_compression(head);
-        let encoding = sniff_encoding(head);
+        let compression = sniff_compression(reader.fill_buf()?);
         if compression != Compression::None {
-            // ponytail: decompression comes with #16; until then reject clearly instead of parsing binary garbage.
-            return Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                format!("{name}: compressed input ({compression:?}) is not supported yet"),
-            ));
+            // Offsets refer to the decompressed stream; regions cannot be sampled by seeking.
+            capabilities.seekable = false;
+            capabilities.size = None;
+            reader = match compression {
+                Compression::Gzip => Box::new(BufReader::new(MultiGzDecoder::new(reader))),
+                _ => Box::new(BufReader::new(Zstd::new(reader))),
+            };
         }
+        let encoding = sniff_encoding(reader.fill_buf()?);
         let source = Source {
             name,
             encoding: encoding.name().into(),
@@ -82,6 +89,58 @@ impl Input {
 
     pub fn into_reader(self) -> Box<dyn BufRead> {
         self.reader
+    }
+}
+
+/// All frames of a zstd stream; ruzstd's `StreamingDecoder` reads only one.
+struct Zstd {
+    source: Box<dyn BufRead>,
+    decoder: FrameDecoder,
+    /// A frame is being decoded.
+    in_frame: bool,
+}
+
+impl Zstd {
+    fn new(source: Box<dyn BufRead>) -> Self {
+        Self {
+            source,
+            decoder: FrameDecoder::new(),
+            in_frame: false,
+        }
+    }
+}
+
+impl Read for Zstd {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        loop {
+            if !self.in_frame {
+                if self.source.fill_buf()?.is_empty() {
+                    return Ok(0);
+                }
+                match self.decoder.init(&mut self.source) {
+                    Ok(()) => self.in_frame = true,
+                    Err(FrameDecoderError::ReadFrameHeaderError(
+                        ReadFrameHeaderError::SkipFrame { length, .. },
+                    )) => {
+                        io::copy(&mut (&mut self.source).take(length.into()), &mut io::sink())?;
+                    }
+                    Err(e) => return Err(io::Error::new(io::ErrorKind::InvalidData, e)),
+                }
+                continue;
+            }
+            let d = &mut self.decoder;
+            while d.can_collect() == 0 && !d.is_finished() {
+                d.decode_blocks(&mut self.source, BlockDecodingStrategy::UptoBlocks(1))
+                    .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+            }
+            match d.read(buf)? {
+                0 => self.in_frame = false,
+                n => return Ok(n),
+            }
+        }
     }
 }
 
@@ -183,12 +242,58 @@ mod tests {
         assert!(!c.seekable && !c.rereadable && c.size.is_none());
     }
 
+    fn read_all(input: Input) -> String {
+        let mut out = String::new();
+        input.into_reader().read_to_string(&mut out).unwrap();
+        out
+    }
+
     #[test]
-    fn compressed_input_is_rejected_by_content() {
-        for head in [&[0x1f, 0x8b, 8, 0][..], &[0x28, 0xb5, 0x2f, 0xfd, 0][..]] {
-            let err = Input::from_reader("x.log", head).err().unwrap();
-            assert_eq!(err.kind(), io::ErrorKind::Unsupported);
+    fn gzip_by_content_with_several_members() {
+        use flate2::{Compression as Level, write::GzEncoder};
+        let mut data = Vec::new();
+        for part in ["first line\n", "second line\n"] {
+            let mut e = GzEncoder::new(Vec::new(), Level::default());
+            e.write_all(part.as_bytes()).unwrap();
+            data.extend(e.finish().unwrap());
         }
+        let input = Input::from_reader("x.log", io::Cursor::new(data)).unwrap();
+        assert_eq!(input.source.compression, Compression::Gzip);
+        assert_eq!(read_all(input), "first line\nsecond line\n");
+    }
+
+    #[test]
+    fn zstd_with_several_frames_and_a_skippable_frame() {
+        use ruzstd::encoding::{CompressionLevel, compress_to_vec};
+        let mut data = compress_to_vec(&b"one\n"[..], CompressionLevel::Fastest);
+        // Skippable frame: magic 0x184D2A50, length 3, payload.
+        data.extend([0x50, 0x2a, 0x4d, 0x18, 3, 0, 0, 0, 1, 2, 3]);
+        data.extend(compress_to_vec(&b"two\n"[..], CompressionLevel::Fastest));
+        let input = Input::from_reader("x.zst", io::Cursor::new(data)).unwrap();
+        assert_eq!(input.source.compression, Compression::Zstd);
+        assert_eq!(read_all(input), "one\ntwo\n");
+    }
+
+    #[test]
+    fn broken_compressed_data_is_an_io_error() {
+        let input = Input::from_reader("x.gz", &[0x1f, 0x8b, 8, 0, 1, 2][..]);
+        let err = input.and_then(|i| io::read_to_string(i.into_reader()));
+        assert!(err.is_err());
+    }
+
+    #[test]
+    fn compressed_file_is_not_sampled_by_seeking() {
+        use flate2::{Compression as Level, write::GzEncoder};
+        let path = std::env::temp_dir().join(format!("loglens-input-{}.gz", std::process::id()));
+        let mut e = GzEncoder::new(File::create(&path).unwrap(), Level::default());
+        e.write_all(b"hello\n").unwrap();
+        e.finish().unwrap();
+        let input = Input::open(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert!(input.path.is_none());
+        let c = input.source.capabilities;
+        assert!(!c.seekable && c.rereadable && c.size.is_none());
+        assert_eq!(read_all(input), "hello\n");
     }
 
     #[test]
