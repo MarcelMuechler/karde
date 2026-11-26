@@ -95,6 +95,10 @@ pub fn with_schema(input: Input, schema: Schema) -> io::Result<(Structure, Event
     Ok((structure, events))
 }
 
+/// Progress and cancellation (#47): an event's span end relative to
+/// `Source::capabilities.size` (when known) is the share of the input done; dropping the
+/// iterator stops reading. Discovery before the first event is bounded by the sample size.
+///
 /// All lines of the input as events, in order, each with its lines: the first line, then the
 /// continuation lines of a multiline event (always complete, valid UTF-8). The span covers all
 /// of them.

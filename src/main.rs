@@ -1,11 +1,13 @@
 use std::fs::File;
-use std::io::{self, BufReader, BufWriter, Write};
+use std::io::{self, BufReader, BufWriter, IsTerminal, Write};
 use std::path::Path;
 use std::process::ExitCode;
+use std::time::{Duration, Instant};
 
 use loglens::discover::{Events, discover, with_schema};
 use loglens::input::Input;
-use loglens::model::{Compression, Structure};
+use loglens::lines::RawLine;
+use loglens::model::{Compression, Event, Structure};
 use loglens::output::{self, Counts};
 use loglens::profile;
 
@@ -91,7 +93,13 @@ fn open(args: &Args) -> io::Result<(Structure, Events)> {
 fn parse(args: &Args) -> io::Result<()> {
     let (mut structure, mut events) = open(args)?;
     let mut out = BufWriter::new(io::stdout().lock());
-    output::write_events(&mut out, &structure, &mut events)?;
+    let mut progress = Progress::new(&structure);
+    output::write_events(
+        &mut out,
+        &structure,
+        (&mut events).inspect(|e| progress.update(e)),
+    )?;
+    progress.done();
     out.flush()?;
     // Templates are complete only after the last event, so the schema is written last.
     if let Some(path) = args.schema {
@@ -104,9 +112,60 @@ fn parse(args: &Args) -> io::Result<()> {
     Ok(())
 }
 
+/// Percentage on stderr for long runs (#47): only on a terminal and with a known size.
+struct Progress {
+    size: Option<u64>,
+    last: Instant,
+    shown: bool,
+}
+
+impl Progress {
+    fn new(structure: &Structure) -> Self {
+        let size = structure
+            .source
+            .capabilities
+            .size
+            .filter(|_| io::stderr().is_terminal());
+        Self {
+            size,
+            last: Instant::now(),
+            shown: false,
+        }
+    }
+
+    fn update(&mut self, item: &io::Result<(Vec<RawLine>, Event)>) {
+        let (Some(size), Ok((_, e))) = (self.size, item) else {
+            return;
+        };
+        if self.last.elapsed() < Duration::from_millis(200) {
+            return;
+        }
+        self.last = Instant::now();
+        self.shown = true;
+        let done = e.span.offset + e.span.len;
+        eprint!(
+            "\r{:3}% of {} MB",
+            done * 100 / size.max(1),
+            size / 1_000_000
+        );
+    }
+
+    fn done(&self) {
+        if self.shown {
+            eprint!("\r{:30}\r", "");
+        }
+    }
+}
+
 fn inspect(args: &Args) -> io::Result<()> {
     let (mut structure, mut events) = open(args)?;
-    let counts = output::write_events(&mut io::sink(), &structure, &mut events)?;
+    let mut progress = Progress::new(&structure);
+    let counts = output::write_events(
+        &mut io::sink(),
+        &structure,
+        (&mut events).inspect(|e| progress.update(e)),
+    )?;
+    progress.done();
     structure.templates = events.templates();
     let mut out = io::stdout().lock();
     write!(out, "{}", summary(&structure, counts))
