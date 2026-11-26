@@ -26,6 +26,8 @@ pub enum Kind {
     Word,
     /// `[...]` group, may contain spaces and nested brackets.
     Bracket,
+    /// `"..."` string, may contain spaces and `\"`.
+    Quoted,
     /// Token ending with `:` (`sshd[42]:`, `dfs.DataNode:`), or a lone `:`.
     Colon,
     /// Lone `-`, or any `|` (also without spaces around it).
@@ -46,7 +48,7 @@ impl Token {
         let text = &line[self.start..self.end];
         match self.kind {
             Kind::Word | Kind::Sep(_) => text,
-            Kind::Bracket => &text[1..text.len() - 1],
+            Kind::Bracket | Kind::Quoted => &text[1..text.len() - 1],
             Kind::Colon => &text[..text.len() - 1],
         }
     }
@@ -76,6 +78,23 @@ fn bracket_end(b: &[u8], start: usize) -> Option<usize> {
     None
 }
 
+/// End of a `"..."` string starting at `start`, if it is closed and stands alone.
+fn quote_end(b: &[u8], start: usize) -> Option<usize> {
+    let mut escaped = false;
+    for (i, &c) in b.iter().enumerate().skip(start + 1) {
+        match c {
+            _ if escaped => escaped = false,
+            b'\\' => escaped = true,
+            b'"' => {
+                let next = b.get(i + 1);
+                return next.is_none_or(|&n| blank(n) || n == b'|').then_some(i + 1);
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 /// Splits the start of a line into header tokens. Stops after [`MAX_HEADER_TOKENS`].
 pub fn tokenize(line: &str) -> Vec<Token> {
     // A compound timestamp needs up to 7 raw tokens; read a few more than kept.
@@ -92,6 +111,7 @@ pub fn tokenize(line: &str) -> Vec<Token> {
         let (kind, end) = match b[i] {
             b'|' => (Kind::Sep(b'|'), i + 1),
             b'[' if bracket_end(b, i).is_some() => (Kind::Bracket, bracket_end(b, i).unwrap()),
+            b'"' if quote_end(b, i).is_some() => (Kind::Quoted, quote_end(b, i).unwrap()),
             _ => {
                 let end = b[i..]
                     .iter()
@@ -259,11 +279,16 @@ fn header_values(line: &str, tokens: &[Token], boundary: Boundary) -> Vec<Token>
         .collect()
 }
 
-/// Splits `name[x]` into `name` and `x` (`sshd[42]`, `kernel[0]`).
-fn split_bracket(v: &str) -> Option<(&str, &str)> {
-    let inner = v.strip_suffix(']')?;
-    let open = inner.rfind('[')?;
-    (open > 0).then(|| (&inner[..open], &inner[open + 1..]))
+/// Splits an id suffix off a value: `name[x]` (`sshd[42]`, `kernel[0]`) or `name@n` with a
+/// numeric `n` (`FastLeaderElection@774`, Java `Object@1f2a`).
+fn split_suffix(v: &str) -> Option<(&str, &str)> {
+    if let Some(inner) = v.strip_suffix(']') {
+        let open = inner.rfind('[')?;
+        return (open > 0).then(|| (&inner[..open], &inner[open + 1..]));
+    }
+    let (name, id) = v.rsplit_once('@')?;
+    let numeric = matches!(tokens::classify(id), DataType::Int | DataType::Hex);
+    (!name.is_empty() && numeric).then_some((name, id))
 }
 
 /// Where a header token goes.
@@ -305,7 +330,7 @@ struct Layout {
     base: Vec<Shape>,
     /// Per gap (before base column `i`, or at the end): extra columns allowed there.
     extras: Vec<usize>,
-    /// Base columns whose `name[x]` values are split into two fields.
+    /// Base columns whose `name[x]` / `name@n` values are split into two fields.
     split: Vec<bool>,
 }
 
@@ -335,7 +360,7 @@ impl Layout {
                         extra_lines[gap] += usize::from(j == 0);
                         extra_max[gap] = extra_max[gap].max(j + 1);
                     }
-                    Target::Base(i) => split_lines[i] += usize::from(split_bracket(v).is_some()),
+                    Target::Base(i) => split_lines[i] += usize::from(split_suffix(v).is_some()),
                 }
             }
         }
@@ -422,7 +447,7 @@ impl FormatParser for TextParser {
             let slot = self.layout.slot(target);
             match target {
                 Target::Extra { gap, j } if j >= self.layout.extras[gap] => return None,
-                Target::Base(i) if self.layout.split[i] => match split_bracket(value) {
+                Target::Base(i) if self.layout.split[i] => match split_suffix(value) {
                     Some((name, inner)) => {
                         record.push(field(slot, name));
                         record.push(field(slot + 1, inner));
@@ -503,6 +528,23 @@ mod tests {
                 (Word, "3579"),
             ]
         );
+    }
+
+    #[test]
+    fn quoted_strings() {
+        assert_eq!(
+            toks(r#"10.0.0.1 "GET /a b HTTP/1.1" 200 "say \"hi\"" x"#),
+            [
+                (Word, "10.0.0.1"),
+                (Quoted, "GET /a b HTTP/1.1"),
+                (Word, "200"),
+                (Quoted, r#"say \"hi\""#),
+                (Word, "x"),
+            ]
+        );
+        // Unclosed or glued quotes are words.
+        assert_eq!(toks(r#""open x"#), [(Word, "\"open"), (Word, "x")]);
+        assert_eq!(toks(r#""a"b c"#), [(Word, "\"a\"b"), (Word, "c")]);
     }
 
     #[test]
@@ -732,13 +774,16 @@ mod tests {
     }
 
     #[test]
-    fn split_bracket_suffix() {
-        assert_eq!(split_bracket("sshd[42]"), Some(("sshd", "42")));
+    fn split_id_suffix() {
+        assert_eq!(split_suffix("sshd[42]"), Some(("sshd", "42")));
+        assert_eq!(split_suffix("su(pam_unix)[1]"), Some(("su(pam_unix)", "1")));
+        assert_eq!(split_suffix("[42]"), None);
+        assert_eq!(split_suffix("sshd"), None);
         assert_eq!(
-            split_bracket("su(pam_unix)[1]"),
-            Some(("su(pam_unix)", "1"))
+            split_suffix("RecvWorker:1:Q$R@762"),
+            Some(("RecvWorker:1:Q$R", "762"))
         );
-        assert_eq!(split_bracket("[42]"), None);
-        assert_eq!(split_bracket("sshd"), None);
+        assert_eq!(split_suffix("user@example.com"), None);
+        assert_eq!(split_suffix("@762"), None);
     }
 }

@@ -46,5 +46,34 @@
         }
       ]
     }
+  ],
+  "templates": [
+    {
+      "id": 0,
+      "template": "Accepted publickey for bob from <*> port <*>",
+      "params": [
+        "ipv4",
+        "int"
+      ],
+      "events": 1,
+      "fingerprint": "3900e7c95423a1cb"
+    },
+    {
+      "id": 1,
+      "template": "Failed password for root from <*> port <*>",
+      "params": [
+        "ipv4",
+        "int"
+      ],
+      "events": 1,
+      "fingerprint": "b093212074cce659"
+    },
+    {
+      "id": 2,
+      "template": "eth0: link up",
+      "params": [],
+      "events": 1,
+      "fingerprint": "a8fda6ed85632faf"
+    }
   ]
 }

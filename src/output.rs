@@ -1,10 +1,11 @@
 //! JSON output: one event per line (JSON Lines) and the schema as one JSON document.
 //!
 //! Event lines are self-contained: field values are keyed by name, so a consumer needs the
-//! schema only for types and confidences.
+//! schema only for types, confidences and template texts. `template` (when the format has a
+//! message) indexes the schema's `templates`.
 //!
 //! ```text
-//! {"line":1,"offset":0,"len":7,"schema":0,"fields":{"a":1,"b":"x"}}
+//! {"line":1,"offset":0,"len":7,"schema":0,"fields":{"a":1,"b":"x"},"template":3}
 //! {"line":2,"offset":8,"len":9,"raw":"free text"}
 //! {"line":3,"offset":18,"len":2,"raw_hex":"fffe"}
 //! ```
@@ -17,8 +18,11 @@ use std::io::{self, Write};
 
 use serde_json::{Map, Value as J, json};
 
+use crate::drain;
 use crate::lines::RawLine;
-use crate::model::{Confidence, DataType, Event, FieldDef, Format, Structure, Value};
+use crate::model::{
+    Confidence, DataType, Event, FieldDef, Format, Structure, TemplateToken, Value,
+};
 
 /// Confidences rounded to 4 digits, so f32 noise does not show up as `0.8999999761581421`.
 fn confidence(c: Confidence) -> J {
@@ -56,6 +60,9 @@ pub fn event(structure: &Structure, line: &RawLine, event: &Event) -> J {
                 .collect();
             out.insert("schema".into(), json!(id));
             out.insert("fields".into(), J::Object(values));
+            if let Some(t) = event.template {
+                out.insert("template".into(), json!(t));
+            }
         }
         None => {
             match line.text() {
@@ -113,27 +120,7 @@ pub fn format_name(format: Format) -> &'static str {
 
 /// Lower-case type name; `object` and `array` show their content in [`data_type`].
 pub fn type_name(ty: &DataType) -> &'static str {
-    match ty {
-        DataType::Bool => "bool",
-        DataType::Int => "int",
-        DataType::Float => "float",
-        DataType::String => "string",
-        DataType::Timestamp => "timestamp",
-        DataType::Level => "level",
-        DataType::Duration => "duration",
-        DataType::Size => "size",
-        DataType::Ipv4 => "ipv4",
-        DataType::Ipv6 => "ipv6",
-        DataType::Mac => "mac",
-        DataType::Uuid => "uuid",
-        DataType::Hex => "hex",
-        DataType::Url => "url",
-        DataType::Path => "path",
-        DataType::Email => "email",
-        DataType::Mixed => "mixed",
-        DataType::Object(_) => "object",
-        DataType::Array(_) => "array",
-    }
+    ty.name()
 }
 
 fn data_type(ty: &DataType, out: &mut Map<String, J>) {
@@ -170,7 +157,7 @@ fn field(f: &FieldDef) -> J {
     J::Object(out)
 }
 
-/// The structure as one JSON document. Templates follow with template mining (#9).
+/// The structure as one JSON document, including the mined templates.
 pub fn schema(structure: &Structure) -> J {
     let schemas: Vec<J> = structure
         .schemas
@@ -184,8 +171,32 @@ pub fn schema(structure: &Structure) -> J {
             })
         })
         .collect();
+    let templates: Vec<J> = structure
+        .templates
+        .iter()
+        .enumerate()
+        .map(|(id, t)| {
+            let params: Vec<&str> = t
+                .tokens
+                .iter()
+                .filter_map(|tok| match tok {
+                    TemplateToken::Param(ty) => Some(ty.name()),
+                    TemplateToken::Literal(_) => None,
+                })
+                .collect();
+            json!({
+                "id": id,
+                "template": drain::text(t),
+                "params": params,
+                "events": t.events,
+                // Hex string: u64 does not fit a JSON number safely.
+                "fingerprint": t.fingerprint.map(|f| format!("{f:016x}")),
+            })
+        })
+        .collect();
     json!({
         "source": {"name": structure.source.name, "encoding": structure.source.encoding},
         "schemas": schemas,
+        "templates": templates,
     })
 }

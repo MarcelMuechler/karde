@@ -250,12 +250,41 @@ fn zone(t: &str) -> bool {
 fn is_timestamp(t: &str) -> bool {
     match date(t) {
         Some("") => true,
-        Some(rest) => rest
-            .strip_prefix(['T', ':'])
-            .and_then(time)
-            .is_some_and(zone),
-        None => time(t).is_some_and(zone),
+        Some(rest) => {
+            rest.strip_prefix(['T', ':'])
+                .and_then(time)
+                .is_some_and(zone)
+                || rest.strip_prefix('-').is_some_and(loose_time)
+        }
+        None => time(t).is_some_and(zone) || compact_date_time(t),
     }
+}
+
+/// A time right after a date, in looser shapes seen in the wild: `15.42.50.675872` (BGL),
+/// `22:15:29:606` and unpadded `23:21:0:125` (HealthApp). Only accepted after a date, because
+/// alone such tokens look like versions.
+fn loose_time(t: &str) -> bool {
+    let sep = if t.contains(':') { ':' } else { '.' };
+    let p: Vec<&str> = t.split(sep).collect();
+    let part = |s: &str, max: u32| (1..=2).contains(&s.len()) && num(s, s.len(), max);
+    let frac = |rest: &[&str]| match rest {
+        [] => true,
+        [f] => !f.is_empty() && digits(f),
+        _ => false,
+    };
+    p.len() >= 3 && part(p[0], 23) && part(p[1], 59) && part(p[2], 60) && frac(&p[3..])
+}
+
+/// `20171223-22:15:29:606`: compact `YYYYMMDD`, `-`, loose time.
+fn compact_date_time(t: &str) -> bool {
+    let Some((d, time)) = t.split_once('-') else {
+        return false;
+    };
+    d.len() == 8
+        && num(&d[..4], 4, 9999)
+        && num(&d[4..6], 2, 12)
+        && num(&d[6..], 2, 31)
+        && loose_time(time)
 }
 
 /// Number of leading tokens that together form one timestamp, or 0 (#41).
@@ -307,7 +336,10 @@ mod tests {
 
     #[test]
     fn numbers() {
-        assert_all(DataType::Int, &["0", "42", "-7", "007", "1732478461"]);
+        assert_all(
+            DataType::Int,
+            &["0", "42", "-7", "007", "1732478461", "20171223"],
+        );
         assert_all(DataType::Float, &["1.5", "-0.25", "1e9", "2.5E-3"]);
     }
 
@@ -325,6 +357,9 @@ mod tests {
                 "20:01:01",
                 "20:01:01.999",
                 "10/Oct/2000:13:55:36",
+                "2005-06-03-15.42.50.675872",
+                "20171223-22:15:29:606",
+                "20171223-23:21:0:125",
             ],
         );
     }
@@ -398,6 +433,8 @@ mod tests {
                 "NaN",
                 "inf",
                 "5b",
+                "20171323-22:15:29",
+                "2005-06-03-1.2",
                 "2d",
                 "802.11d",
                 "5x",

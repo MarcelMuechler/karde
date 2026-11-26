@@ -145,6 +145,33 @@ pub enum DataType {
     Array(Box<DataType>),
 }
 
+impl DataType {
+    /// Lower-case name, part of the output contract and of template fingerprints (#46).
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Bool => "bool",
+            Self::Int => "int",
+            Self::Float => "float",
+            Self::String => "string",
+            Self::Timestamp => "timestamp",
+            Self::Level => "level",
+            Self::Duration => "duration",
+            Self::Size => "size",
+            Self::Ipv4 => "ipv4",
+            Self::Ipv6 => "ipv6",
+            Self::Mac => "mac",
+            Self::Uuid => "uuid",
+            Self::Hex => "hex",
+            Self::Url => "url",
+            Self::Path => "path",
+            Self::Email => "email",
+            Self::Mixed => "mixed",
+            Self::Object(_) => "object",
+            Self::Array(_) => "array",
+        }
+    }
+}
+
 /// Value of a field.
 ///
 /// Detected text types (IP, timestamp, …) stay verbatim as [`Value::Str`]; the interpretation
@@ -174,10 +201,14 @@ pub struct Event {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Template {
     pub tokens: Vec<TemplateToken>,
+    /// Number of events with this template.
+    pub events: u64,
     /// Stable identification across runs; `None` until mining is finished.
     pub fingerprint: Option<u64>,
 }
 
+/// Part of a [`Template`]. Literals include their whitespace, so the template text is the
+/// concatenation of the tokens (parameters can sit inside a word, e.g. `uid=<*>`).
 #[derive(Debug, Clone, PartialEq)]
 pub enum TemplateToken {
     Literal(String),
@@ -376,6 +407,7 @@ mod tests {
                     TemplateToken::Param(DataType::Duration),
                 ],
                 fingerprint: None,
+                events: 1,
             }],
         }
     }

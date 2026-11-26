@@ -8,6 +8,9 @@ use loglens::input::Input;
 use loglens::model::Structure;
 use loglens::output::{self, Counts};
 
+/// Templates listed by `inspect`.
+const TOP_TEMPLATES: usize = 10;
+
 const USAGE: &str = "\
 usage: loglens inspect <file>
        loglens parse <file> [--schema <out.json>]
@@ -43,21 +46,25 @@ fn main() -> ExitCode {
 }
 
 fn parse(file: &str, schema: Option<&str>) -> io::Result<()> {
-    let (structure, events) = discover(Input::open(Path::new(file))?)?;
+    let (mut structure, mut events) = discover(Input::open(Path::new(file))?)?;
+    let mut out = BufWriter::new(io::stdout().lock());
+    output::write_events(&mut out, &structure, &mut events)?;
+    out.flush()?;
+    // Templates are complete only after the last event, so the schema is written last.
     if let Some(path) = schema {
+        structure.templates = events.templates();
         let mut w = BufWriter::new(File::create(path)?);
         serde_json::to_writer_pretty(&mut w, &output::schema(&structure))?;
         writeln!(w)?;
         w.flush()?;
     }
-    let mut out = BufWriter::new(io::stdout().lock());
-    output::write_events(&mut out, &structure, events)?;
-    out.flush()
+    Ok(())
 }
 
 fn inspect(file: &str) -> io::Result<()> {
-    let (structure, events) = discover(Input::open(Path::new(file))?)?;
-    let counts = output::write_events(&mut io::sink(), &structure, events)?;
+    let (mut structure, mut events) = discover(Input::open(Path::new(file))?)?;
+    let counts = output::write_events(&mut io::sink(), &structure, &mut events)?;
+    structure.templates = events.templates();
     let mut out = io::stdout().lock();
     write!(out, "{}", summary(&structure, counts))
 }
@@ -99,6 +106,18 @@ fn summary(st: &Structure, counts: Counts) -> String {
             if f.optional { "yes" } else { "no" },
             f.type_confidence.get()
         );
+    }
+    if !st.templates.is_empty() {
+        let mut top: Vec<_> = st.templates.iter().collect();
+        top.sort_by_key(|t| std::cmp::Reverse(t.events));
+        s += &format!(
+            "\ntemplates: {} (top {})\n",
+            st.templates.len(),
+            top.len().min(TOP_TEMPLATES)
+        );
+        for t in top.iter().take(TOP_TEMPLATES) {
+            s += &format!("  {:>8}  {}\n", t.events, loglens::drain::text(t));
+        }
     }
     s
 }

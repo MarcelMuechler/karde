@@ -8,7 +8,8 @@ Give loglens a log file. It detects format, fields, data types and recurring mes
 emits structured events together with a schema. Every detection carries a confidence; anything not
 reliably recognized is preserved unchanged as raw text.
 
-Available so far (JSON Lines and logfmt; other text logs are passed through as raw events):
+Available so far: JSON Lines, logfmt and unknown text logs (header fields + message, templates mined from
+the message). Lines without recognizable structure are passed through as raw events.
 
 ```
 loglens inspect app.log                         # What is in this file?
