@@ -3,9 +3,18 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -18,11 +27,23 @@ jobs:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked --all-targets
+      - run: cargo test --locked --doc
+
+  msrv:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.88.0
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked --all-targets
+      - run: cargo test --locked --doc
 
   benchmark:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -32,4 +53,29 @@ jobs:
           path: benchmarks/data
           key: loghub-${{ hashFiles('benchmarks/fetch-loghub.sh') }}
       - run: benchmarks/fetch-loghub.sh
-      - run: cargo run --release --example benchmark -- --check
+      - name: Quality benchmark
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo run --locked --release --example benchmark -- --check 2>&1 | tee quality-benchmark.txt
+      - name: Publish quality summary
+        if: always()
+        shell: bash
+        run: |
+          if [ -f quality-benchmark.txt ]; then
+            {
+              echo '## Quality benchmark'
+              echo "Commit: ${GITHUB_SHA}"
+              echo '~~~text'
+              cat quality-benchmark.txt
+              echo '~~~'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload quality benchmark
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-benchmark
+          path: quality-benchmark.txt
+          if-no-files-found: warn
+          retention-days: 14
