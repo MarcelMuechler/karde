@@ -1,7 +1,7 @@
 //! Token type detection: what kind of value is a single token?
 //!
-//! Works on one whitespace-free token. Values spanning several tokens (`Jun 14 15:16:01`,
-//! `1.2.3.4:80`) are compound tokens (#41) and stay [`DataType::String`] here.
+//! Works on single tokens. Of the values spanning several tokens only compound timestamps
+//! (`Jun 14 15:16:01`, #41) are recognized; others (`1.2.3.4:80`) stay [`DataType::String`].
 //! Rather interpret less: ambiguous tokens (`cafe`, epoch numbers, `-`) are not given a
 //! special type.
 
@@ -11,8 +11,16 @@ use crate::model::DataType;
 
 type Check = fn(&str) -> bool;
 
-/// Type of a single token. Never returns `Bool`, `Mixed`, `Object` or `Array`.
+/// Type of a single token, or of a whitespace-separated value that is exactly one compound
+/// timestamp. Never returns `Bool`, `Mixed`, `Object` or `Array`.
 pub fn classify(token: &str) -> DataType {
+    if token.contains([' ', '\t']) {
+        let words: Vec<&str> = token.split_whitespace().collect();
+        return match compound_timestamp(&words) {
+            n if n > 0 && n == words.len() => DataType::Timestamp,
+            _ => DataType::String,
+        };
+    }
     let checks: [(Check, DataType); 14] = [
         (is_int, DataType::Int),
         (is_float, DataType::Float),
@@ -411,6 +419,15 @@ mod tests {
                 "true",
             ],
         );
+    }
+
+    #[test]
+    fn multi_word_values() {
+        assert_eq!(classify("Sun Dec 04 04:47:44 2005"), DataType::Timestamp);
+        assert_eq!(classify("Jul  1 09:00:55"), DataType::Timestamp);
+        assert_eq!(classify("Jul 1 09:00:55 host"), DataType::String);
+        assert_eq!(classify("IPC Server handler"), DataType::String);
+        assert_eq!(classify(" \t "), DataType::String);
     }
 
     #[test]
