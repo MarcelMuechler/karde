@@ -61,24 +61,31 @@
             "type": "timestamp",
             "optional": false,
             "split": false,
-            "extras_before": 0
+            "extras_before": 0,
+            "separators": [],
+            "words": 3
           },
           {
             "token": "word",
             "type": "string",
             "optional": false,
             "split": false,
-            "extras_before": 0
+            "extras_before": 0,
+            "separators": [],
+            "words": 1
           },
           {
             "token": "colon",
             "type": "string",
             "optional": false,
             "split": true,
-            "extras_before": 0
+            "extras_before": 0,
+            "separators": [],
+            "words": 1
           }
         ],
-        "extras_after": 0
+        "extras_after": 0,
+        "trailing": []
       }
     }
   ],

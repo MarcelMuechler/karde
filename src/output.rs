@@ -248,7 +248,9 @@ fn parser(spec: &ParserSpec) -> J {
             boundary,
             columns,
             extras_after,
+            trailing,
         } => {
+            let kinds = |k: &[TokenKind]| k.iter().map(|k| token_kind_name(*k)).collect::<Vec<_>>();
             let boundary = match boundary {
                 TextBoundary::After { kind, k } => {
                     json!({"after": token_kind_name(*kind), "k": k})
@@ -264,10 +266,17 @@ fn parser(spec: &ParserSpec) -> J {
                         "optional": c.optional,
                         "split": c.split,
                         "extras_before": c.extras_before,
+                        "separators": kinds(&c.separators),
+                        "words": c.words,
                     })
                 })
                 .collect();
-            json!({"boundary": boundary, "columns": columns, "extras_after": extras_after})
+            json!({
+                "boundary": boundary,
+                "columns": columns,
+                "extras_after": extras_after,
+                "trailing": kinds(trailing),
+            })
         }
     }
 }

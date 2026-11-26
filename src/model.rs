@@ -130,6 +130,8 @@ pub enum ParserSpec {
         columns: Vec<TextColumn>,
         /// Optional extra tokens allowed after the last column.
         extras_after: usize,
+        /// Separator tokens after the last column, before the message (#131).
+        trailing: Vec<TokenKind>,
     },
 }
 
@@ -171,6 +173,10 @@ pub struct TextColumn {
     pub split: bool,
     /// Optional extra tokens allowed before this column.
     pub extras_before: usize,
+    /// Separator tokens (`Dash`, `Pipe`, lone `Colon`) right before the value (#131).
+    pub separators: Vec<TokenKind>,
+    /// Whitespace-separated words of the value, e.g. 3 for `Jun 14 15:16:01`.
+    pub words: usize,
 }
 
 /// How a format and schema derived from one part of the sample fit the other part (#59).

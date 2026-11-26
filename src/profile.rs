@@ -195,6 +195,8 @@ fn parser(j: &J) -> Result<ParserSpec> {
                 optional: bool_of(c, "optional")?,
                 split: bool_of(c, "split")?,
                 extras_before: usize_of(c, "extras_before")?,
+                separators: kinds(c.get("separators"))?,
+                words: c.get("words").map_or(Ok(1), |_| usize_of(c, "words"))?,
             })
         })
         .collect::<Result<_>>()?;
@@ -202,7 +204,18 @@ fn parser(j: &J) -> Result<ParserSpec> {
         boundary,
         columns,
         extras_after: usize_of(j, "extras_after")?,
+        trailing: kinds(j.get("trailing"))?,
     })
+}
+
+/// Token kinds; absent means none (profiles from before #131).
+fn kinds(j: Option<&J>) -> Result<Vec<TokenKind>> {
+    let Some(j) = j else { return Ok(Vec::new()) };
+    j.as_array()
+        .ok_or("separators must be a list")?
+        .iter()
+        .map(|k| token_kind(k.as_str().ok_or("separator must be a string")?))
+        .collect()
 }
 
 #[cfg(test)]

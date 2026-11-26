@@ -46,17 +46,22 @@
             "type": "timestamp",
             "optional": false,
             "split": false,
-            "extras_before": 0
+            "extras_before": 0,
+            "separators": [],
+            "words": 2
           },
           {
             "token": "word",
             "type": "level",
             "optional": false,
             "split": false,
-            "extras_before": 0
+            "extras_before": 0,
+            "separators": [],
+            "words": 1
           }
         ],
-        "extras_after": 0
+        "extras_after": 0,
+        "trailing": []
       }
     }
   ],
