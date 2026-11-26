@@ -1,0 +1,31 @@
+{"description": "Unindented lines without header that look like continuations ('at ...', 'Error:'): separate raw events"}
+{"lines": [1, 1], "raw": false, "fields": ["2026-11-24 10:00:00", "INFO", "scheduler"], "message": "Tick 0"}
+{"lines": [2, 2], "raw": false, "fields": ["2026-11-24 10:00:01", "INFO", "scheduler"], "message": "Tick 1"}
+{"lines": [3, 3], "raw": false, "fields": ["2026-11-24 10:00:02", "INFO", "scheduler"], "message": "Tick 2"}
+{"lines": [4, 4], "raw": true}
+{"lines": [5, 5], "raw": false, "fields": ["2026-11-24 10:00:03", "INFO", "scheduler"], "message": "Tick 3"}
+{"lines": [6, 6], "raw": false, "fields": ["2026-11-24 10:00:04", "INFO", "scheduler"], "message": "Tick 4"}
+{"lines": [7, 7], "raw": false, "fields": ["2026-11-24 10:00:05", "INFO", "scheduler"], "message": "Tick 5"}
+{"lines": [8, 8], "raw": false, "fields": ["2026-11-24 10:00:06", "INFO", "scheduler"], "message": "Tick 6"}
+{"lines": [9, 9], "raw": false, "fields": ["2026-11-24 10:00:07", "INFO", "scheduler"], "message": "Tick 7"}
+{"lines": [10, 10], "raw": false, "fields": ["2026-11-24 10:00:08", "INFO", "scheduler"], "message": "Tick 8"}
+{"lines": [11, 11], "raw": true}
+{"lines": [12, 12], "raw": false, "fields": ["2026-11-24 10:00:09", "INFO", "scheduler"], "message": "Tick 9"}
+{"lines": [13, 13], "raw": false, "fields": ["2026-11-24 10:00:10", "INFO", "scheduler"], "message": "Tick 10"}
+{"lines": [14, 14], "raw": false, "fields": ["2026-11-24 10:00:11", "INFO", "scheduler"], "message": "Tick 11"}
+{"lines": [15, 15], "raw": false, "fields": ["2026-11-24 10:00:12", "INFO", "scheduler"], "message": "Tick 12"}
+{"lines": [16, 16], "raw": false, "fields": ["2026-11-24 10:00:13", "INFO", "scheduler"], "message": "Tick 13"}
+{"lines": [17, 17], "raw": false, "fields": ["2026-11-24 10:00:14", "INFO", "scheduler"], "message": "Tick 14"}
+{"lines": [18, 18], "raw": false, "fields": ["2026-11-24 10:00:15", "INFO", "scheduler"], "message": "Tick 15"}
+{"lines": [19, 19], "raw": false, "fields": ["2026-11-24 10:00:16", "INFO", "scheduler"], "message": "Tick 16"}
+{"lines": [20, 20], "raw": false, "fields": ["2026-11-24 10:00:17", "INFO", "scheduler"], "message": "Tick 17"}
+{"lines": [21, 21], "raw": true}
+{"lines": [22, 22], "raw": false, "fields": ["2026-11-24 10:00:18", "INFO", "scheduler"], "message": "Tick 18"}
+{"lines": [23, 23], "raw": false, "fields": ["2026-11-24 10:00:19", "INFO", "scheduler"], "message": "Tick 19"}
+{"lines": [24, 24], "raw": false, "fields": ["2026-11-24 10:00:20", "INFO", "scheduler"], "message": "Tick 20"}
+{"lines": [25, 25], "raw": false, "fields": ["2026-11-24 10:00:21", "INFO", "scheduler"], "message": "Tick 21"}
+{"lines": [26, 26], "raw": false, "fields": ["2026-11-24 10:00:22", "INFO", "scheduler"], "message": "Tick 22"}
+{"lines": [27, 27], "raw": false, "fields": ["2026-11-24 10:00:23", "INFO", "scheduler"], "message": "Tick 23"}
+{"lines": [28, 28], "raw": false, "fields": ["2026-11-24 10:00:24", "INFO", "scheduler"], "message": "Tick 24"}
+{"lines": [29, 29], "raw": false, "fields": ["2026-11-24 10:00:25", "INFO", "scheduler"], "message": "Tick 25"}
+{"lines": [30, 30], "raw": false, "fields": ["2026-11-24 10:00:26", "INFO", "scheduler"], "message": "Tick 26"}

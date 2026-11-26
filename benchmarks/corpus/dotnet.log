@@ -1,0 +1,10 @@
+2026-11-24T10:00:00.0010000Z [INF] Application started
+2026-11-24T10:00:01.5000000Z [ERR] Unhandled exception while processing order 42
+System.InvalidOperationException: Sequence contains no elements
+   at System.Linq.ThrowHelper.ThrowNoElementsException()
+   at Shop.Orders.OrderService.Process(Int32 id) in C:\src\Shop\OrderService.cs:line 57
+ ---> System.TimeoutException: The operation has timed out.
+   --- End of inner exception stack trace ---
+2026-11-24T10:00:02.0000000Z [WRN] Cache miss for key orders:42
+2026-11-24T10:00:03.0000000Z [INF] Order 43 processed
+2026-11-24T10:00:04.0000000Z [INF] Order 44 processed

@@ -1,0 +1,8 @@
+{"description": "Java/log4j: stack traces with Caused by and '... N more'"}
+{"lines": [1, 1], "raw": false, "fields": ["2026-11-24 10:00:00,001", "INFO", "main", "com.acme.App"], "message": "Starting service version 1.4.2"}
+{"lines": [2, 8], "raw": false, "fields": ["2026-11-24 10:00:01,120", "ERROR", "worker-1", "com.acme.Service"], "message": "Request failed"}
+{"lines": [9, 9], "raw": false, "fields": ["2026-11-24 10:00:02,500", "WARN", "worker-2", "com.acme.Service"], "message": "Slow response 1200ms"}
+{"lines": [10, 10], "raw": false, "fields": ["2026-11-24 10:00:03,000", "INFO", "main", "com.acme.App"], "message": "Health check ok"}
+{"lines": [11, 13], "raw": false, "fields": ["2026-11-24 10:00:04,010", "ERROR", "worker-3", "com.acme.Service"], "message": "Unhandled error"}
+{"lines": [14, 14], "raw": false, "fields": ["2026-11-24 10:00:05,000", "INFO", "main", "com.acme.App"], "message": "Cache warmed in 350ms"}
+{"lines": [15, 15], "raw": false, "fields": ["2026-11-24 10:00:06,000", "INFO", "main", "com.acme.App"], "message": "Shutting down"}

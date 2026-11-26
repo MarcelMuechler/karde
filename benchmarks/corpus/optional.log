@@ -1,0 +1,20 @@
+2026-11-24 10:00:00 INFO sshd: event 0 handled
+2026-11-24 10:00:01 WARN [t1] cron[101]: event 1 handled
+2026-11-24 10:00:02 INFO [t2] sshd[102]: event 2 handled
+2026-11-24 10:00:03 WARN cron[103]: event 3 handled
+2026-11-24 10:00:04 INFO [t0] sshd: event 4 handled
+2026-11-24 10:00:05 WARN [t1] cron[105]: event 5 handled
+2026-11-24 10:00:06 INFO sshd[106]: event 6 handled
+2026-11-24 10:00:07 WARN [t3] cron[107]: event 7 handled
+2026-11-24 10:00:08 INFO [t0] sshd: event 8 handled
+2026-11-24 10:00:09 WARN cron[109]: event 9 handled
+2026-11-24 10:00:10 INFO [t2] sshd[110]: event 10 handled
+2026-11-24 10:00:11 WARN [t3] cron[111]: event 11 handled
+2026-11-24 10:00:12 INFO sshd: event 12 handled
+2026-11-24 10:00:13 WARN [t1] cron[113]: event 13 handled
+2026-11-24 10:00:14 INFO [t2] sshd[114]: event 14 handled
+2026-11-24 10:00:15 WARN cron[115]: event 15 handled
+2026-11-24 10:00:16 INFO [t0] sshd: event 16 handled
+2026-11-24 10:00:17 WARN [t1] cron[117]: event 17 handled
+2026-11-24 10:00:18 INFO sshd[118]: event 18 handled
+2026-11-24 10:00:19 WARN [t3] cron[119]: event 19 handled

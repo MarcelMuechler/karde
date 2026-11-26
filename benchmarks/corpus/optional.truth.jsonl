@@ -1,0 +1,21 @@
+{"description": "Optional header fields: [thread] and [pid] missing in some lines"}
+{"lines": [1, 1], "raw": false, "fields": ["2026-11-24 10:00:00", "INFO", "sshd"], "message": "event 0 handled"}
+{"lines": [2, 2], "raw": false, "fields": ["2026-11-24 10:00:01", "WARN", "t1", "cron", "101"], "message": "event 1 handled"}
+{"lines": [3, 3], "raw": false, "fields": ["2026-11-24 10:00:02", "INFO", "t2", "sshd", "102"], "message": "event 2 handled"}
+{"lines": [4, 4], "raw": false, "fields": ["2026-11-24 10:00:03", "WARN", "cron", "103"], "message": "event 3 handled"}
+{"lines": [5, 5], "raw": false, "fields": ["2026-11-24 10:00:04", "INFO", "t0", "sshd"], "message": "event 4 handled"}
+{"lines": [6, 6], "raw": false, "fields": ["2026-11-24 10:00:05", "WARN", "t1", "cron", "105"], "message": "event 5 handled"}
+{"lines": [7, 7], "raw": false, "fields": ["2026-11-24 10:00:06", "INFO", "sshd", "106"], "message": "event 6 handled"}
+{"lines": [8, 8], "raw": false, "fields": ["2026-11-24 10:00:07", "WARN", "t3", "cron", "107"], "message": "event 7 handled"}
+{"lines": [9, 9], "raw": false, "fields": ["2026-11-24 10:00:08", "INFO", "t0", "sshd"], "message": "event 8 handled"}
+{"lines": [10, 10], "raw": false, "fields": ["2026-11-24 10:00:09", "WARN", "cron", "109"], "message": "event 9 handled"}
+{"lines": [11, 11], "raw": false, "fields": ["2026-11-24 10:00:10", "INFO", "t2", "sshd", "110"], "message": "event 10 handled"}
+{"lines": [12, 12], "raw": false, "fields": ["2026-11-24 10:00:11", "WARN", "t3", "cron", "111"], "message": "event 11 handled"}
+{"lines": [13, 13], "raw": false, "fields": ["2026-11-24 10:00:12", "INFO", "sshd"], "message": "event 12 handled"}
+{"lines": [14, 14], "raw": false, "fields": ["2026-11-24 10:00:13", "WARN", "t1", "cron", "113"], "message": "event 13 handled"}
+{"lines": [15, 15], "raw": false, "fields": ["2026-11-24 10:00:14", "INFO", "t2", "sshd", "114"], "message": "event 14 handled"}
+{"lines": [16, 16], "raw": false, "fields": ["2026-11-24 10:00:15", "WARN", "cron", "115"], "message": "event 15 handled"}
+{"lines": [17, 17], "raw": false, "fields": ["2026-11-24 10:00:16", "INFO", "t0", "sshd"], "message": "event 16 handled"}
+{"lines": [18, 18], "raw": false, "fields": ["2026-11-24 10:00:17", "WARN", "t1", "cron", "117"], "message": "event 17 handled"}
+{"lines": [19, 19], "raw": false, "fields": ["2026-11-24 10:00:18", "INFO", "sshd", "118"], "message": "event 18 handled"}
+{"lines": [20, 20], "raw": false, "fields": ["2026-11-24 10:00:19", "WARN", "t3", "cron", "119"], "message": "event 19 handled"}

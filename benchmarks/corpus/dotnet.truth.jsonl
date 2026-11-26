@@ -1,0 +1,6 @@
+{"description": ".NET: exception with indented frames and an inner exception"}
+{"lines": [1, 1], "raw": false, "fields": ["2026-11-24T10:00:00.0010000Z", "INF"], "message": "Application started"}
+{"lines": [2, 7], "raw": false, "fields": ["2026-11-24T10:00:01.5000000Z", "ERR"], "message": "Unhandled exception while processing order 42"}
+{"lines": [8, 8], "raw": false, "fields": ["2026-11-24T10:00:02.0000000Z", "WRN"], "message": "Cache miss for key orders:42"}
+{"lines": [9, 9], "raw": false, "fields": ["2026-11-24T10:00:03.0000000Z", "INF"], "message": "Order 43 processed"}
+{"lines": [10, 10], "raw": false, "fields": ["2026-11-24T10:00:04.0000000Z", "INF"], "message": "Order 44 processed"}
