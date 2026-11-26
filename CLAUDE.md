@@ -23,6 +23,21 @@ Binary formats (EVTX, binary journald), log shipping and embedding VRL are expli
 - Create new issues whenever needed (set milestone, add to the project). If an issue is too
   coarse or vague, split it into precise issues and close the old one with a reference.
 
+## Issue triage
+
+Issues labeled `needs-triage` are unapproved review
+findings, hypotheses, or feature proposals.
+
+- Do not implement these issues autonomously.
+- Evaluate evidence and reproduce suspected bugs.
+- Distinguish verified facts from assumptions.
+- Evaluate alternatives, trade-offs and dependencies.
+- Do not optimize exclusively against Loghub.
+- Do not remove the label without explicit approval
+  from the project owner.
+- An issue becomes eligible for implementation only
+  after triage and milestone assignment.
+
 ## Principles
 
 - **Rather interpret less than wrongly.** Uncertain things become raw events or get low
