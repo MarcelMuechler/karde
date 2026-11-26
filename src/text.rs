@@ -259,11 +259,16 @@ fn header_values(line: &str, tokens: &[Token], boundary: Boundary) -> Vec<Token>
         .collect()
 }
 
-/// Splits `name[x]` into `name` and `x` (`sshd[42]`, `kernel[0]`).
-fn split_bracket(v: &str) -> Option<(&str, &str)> {
-    let inner = v.strip_suffix(']')?;
-    let open = inner.rfind('[')?;
-    (open > 0).then(|| (&inner[..open], &inner[open + 1..]))
+/// Splits an id suffix off a value: `name[x]` (`sshd[42]`, `kernel[0]`) or `name@n` with a
+/// numeric `n` (`FastLeaderElection@774`, Java `Object@1f2a`).
+fn split_suffix(v: &str) -> Option<(&str, &str)> {
+    if let Some(inner) = v.strip_suffix(']') {
+        let open = inner.rfind('[')?;
+        return (open > 0).then(|| (&inner[..open], &inner[open + 1..]));
+    }
+    let (name, id) = v.rsplit_once('@')?;
+    let numeric = matches!(tokens::classify(id), DataType::Int | DataType::Hex);
+    (!name.is_empty() && numeric).then_some((name, id))
 }
 
 /// Where a header token goes.
@@ -305,7 +310,7 @@ struct Layout {
     base: Vec<Shape>,
     /// Per gap (before base column `i`, or at the end): extra columns allowed there.
     extras: Vec<usize>,
-    /// Base columns whose `name[x]` values are split into two fields.
+    /// Base columns whose `name[x]` / `name@n` values are split into two fields.
     split: Vec<bool>,
 }
 
@@ -335,7 +340,7 @@ impl Layout {
                         extra_lines[gap] += usize::from(j == 0);
                         extra_max[gap] = extra_max[gap].max(j + 1);
                     }
-                    Target::Base(i) => split_lines[i] += usize::from(split_bracket(v).is_some()),
+                    Target::Base(i) => split_lines[i] += usize::from(split_suffix(v).is_some()),
                 }
             }
         }
@@ -422,7 +427,7 @@ impl FormatParser for TextParser {
             let slot = self.layout.slot(target);
             match target {
                 Target::Extra { gap, j } if j >= self.layout.extras[gap] => return None,
-                Target::Base(i) if self.layout.split[i] => match split_bracket(value) {
+                Target::Base(i) if self.layout.split[i] => match split_suffix(value) {
                     Some((name, inner)) => {
                         record.push(field(slot, name));
                         record.push(field(slot + 1, inner));
@@ -732,13 +737,16 @@ mod tests {
     }
 
     #[test]
-    fn split_bracket_suffix() {
-        assert_eq!(split_bracket("sshd[42]"), Some(("sshd", "42")));
+    fn split_id_suffix() {
+        assert_eq!(split_suffix("sshd[42]"), Some(("sshd", "42")));
+        assert_eq!(split_suffix("su(pam_unix)[1]"), Some(("su(pam_unix)", "1")));
+        assert_eq!(split_suffix("[42]"), None);
+        assert_eq!(split_suffix("sshd"), None);
         assert_eq!(
-            split_bracket("su(pam_unix)[1]"),
-            Some(("su(pam_unix)", "1"))
+            split_suffix("RecvWorker:1:Q$R@762"),
+            Some(("RecvWorker:1:Q$R", "762"))
         );
-        assert_eq!(split_bracket("[42]"), None);
-        assert_eq!(split_bracket("sshd"), None);
+        assert_eq!(split_suffix("user@example.com"), None);
+        assert_eq!(split_suffix("@762"), None);
     }
 }
