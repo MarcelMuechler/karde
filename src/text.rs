@@ -26,6 +26,8 @@ pub enum Kind {
     Word,
     /// `[...]` group, may contain spaces and nested brackets.
     Bracket,
+    /// `"..."` string, may contain spaces and `\"`.
+    Quoted,
     /// Token ending with `:` (`sshd[42]:`, `dfs.DataNode:`), or a lone `:`.
     Colon,
     /// Lone `-`, or any `|` (also without spaces around it).
@@ -46,7 +48,7 @@ impl Token {
         let text = &line[self.start..self.end];
         match self.kind {
             Kind::Word | Kind::Sep(_) => text,
-            Kind::Bracket => &text[1..text.len() - 1],
+            Kind::Bracket | Kind::Quoted => &text[1..text.len() - 1],
             Kind::Colon => &text[..text.len() - 1],
         }
     }
@@ -76,6 +78,23 @@ fn bracket_end(b: &[u8], start: usize) -> Option<usize> {
     None
 }
 
+/// End of a `"..."` string starting at `start`, if it is closed and stands alone.
+fn quote_end(b: &[u8], start: usize) -> Option<usize> {
+    let mut escaped = false;
+    for (i, &c) in b.iter().enumerate().skip(start + 1) {
+        match c {
+            _ if escaped => escaped = false,
+            b'\\' => escaped = true,
+            b'"' => {
+                let next = b.get(i + 1);
+                return next.is_none_or(|&n| blank(n) || n == b'|').then_some(i + 1);
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 /// Splits the start of a line into header tokens. Stops after [`MAX_HEADER_TOKENS`].
 pub fn tokenize(line: &str) -> Vec<Token> {
     // A compound timestamp needs up to 7 raw tokens; read a few more than kept.
@@ -92,6 +111,7 @@ pub fn tokenize(line: &str) -> Vec<Token> {
         let (kind, end) = match b[i] {
             b'|' => (Kind::Sep(b'|'), i + 1),
             b'[' if bracket_end(b, i).is_some() => (Kind::Bracket, bracket_end(b, i).unwrap()),
+            b'"' if quote_end(b, i).is_some() => (Kind::Quoted, quote_end(b, i).unwrap()),
             _ => {
                 let end = b[i..]
                     .iter()
@@ -508,6 +528,23 @@ mod tests {
                 (Word, "3579"),
             ]
         );
+    }
+
+    #[test]
+    fn quoted_strings() {
+        assert_eq!(
+            toks(r#"10.0.0.1 "GET /a b HTTP/1.1" 200 "say \"hi\"" x"#),
+            [
+                (Word, "10.0.0.1"),
+                (Quoted, "GET /a b HTTP/1.1"),
+                (Word, "200"),
+                (Quoted, r#"say \"hi\""#),
+                (Word, "x"),
+            ]
+        );
+        // Unclosed or glued quotes are words.
+        assert_eq!(toks(r#""open x"#), [(Word, "\"open"), (Word, "x")]);
+        assert_eq!(toks(r#""a"b c"#), [(Word, "\"a\"b"), (Word, "c")]);
     }
 
     #[test]
