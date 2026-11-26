@@ -28,3 +28,9 @@ pandas artifacts in the ground truth (`20883.0`, lost leading zeros); empty valu
 
 `baseline.tsv` holds the accepted results. When a change improves the numbers, run with `--save`
 and commit the new baseline together with the change.
+
+### Known deviations from the ground truth
+
+- **Proxifier FA ≈ 0.82 by design:** the ground truth treats `chrome.exe *64` as one program
+  name; loglens makes `*64` a separate optional field. Separate fields can be joined downstream,
+  a wrongly merged field cannot be split again.
