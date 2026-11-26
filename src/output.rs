@@ -12,7 +12,8 @@
 //!
 //! `normalized` holds normalized forms of field values where they are understood, keyed like
 //! `fields` (#14): timestamps as `{"value": ISO 8601, "status": "complete" | "partial"}`
-//! (see [`crate::time`]); a partial value contains only what the original has.
+//! (see [`crate::time`]); a partial value contains only what the original has. Levels as one of
+//! `trace`, `debug`, `info`, `notice`, `warning`, `error`, `critical`, `alert`, `emergency` (#15).
 //!
 //! Raw events carry the original line: as `raw` text, or as `raw_hex` when it is not valid
 //! UTF-8. `truncated: true` marks a line over the analysis limit; `raw` then holds only its
@@ -33,7 +34,7 @@ use crate::model::{
     Confidence, DataType, Event, FieldDef, Format, ParserSpec, Structure, TemplateToken,
     TextBoundary, TokenKind, Value,
 };
-use crate::{drain, time};
+use crate::{drain, time, tokens};
 
 /// Version of the schema document as a profile (#49). Reading rejects other versions.
 pub const PROFILE_VERSION: u64 = 1;
@@ -115,6 +116,11 @@ fn normalized(fields: &[FieldDef], values: &[Option<Value>]) -> Map<String, J> {
         {
             let status = if n.complete { "complete" } else { "partial" };
             out.insert(f.name.clone(), json!({"value": n.value, "status": status}));
+        }
+        if f.data_type == DataType::Level
+            && let Some(level) = tokens::level(s)
+        {
+            out.insert(f.name.clone(), json!(level));
         }
     }
     out

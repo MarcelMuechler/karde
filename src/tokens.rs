@@ -65,15 +65,46 @@ fn is_float(t: &str) -> bool {
     mantissa_ok && exp.is_none_or(digits)
 }
 
-/// Upper or lower case only: `Error` at a sentence start is more likely a word.
-fn is_level(t: &str) -> bool {
-    const LEVELS: [&str; 13] = [
-        "TRACE", "DEBUG", "INFO", "NOTICE", "WARN", "WARNING", "ERROR", "ERR", "CRIT", "CRITICAL",
-        "FATAL", "EMERG", "SEVERE",
-    ];
+/// Severity names and their normalized level (#15), on the syslog scale plus `trace`.
+/// Three-letter codes are Serilog's (`[INF]`, `[WRN]`).
+const LEVELS: [(&str, &str); 19] = [
+    ("TRACE", "trace"),
+    ("VRB", "trace"),
+    ("DEBUG", "debug"),
+    ("DBG", "debug"),
+    ("INFO", "info"),
+    ("INF", "info"),
+    ("NOTICE", "notice"),
+    ("WARN", "warning"),
+    ("WARNING", "warning"),
+    ("WRN", "warning"),
+    ("ERROR", "error"),
+    ("ERR", "error"),
+    ("SEVERE", "error"),
+    ("CRIT", "critical"),
+    ("CRITICAL", "critical"),
+    ("FATAL", "critical"),
+    ("FTL", "critical"),
+    ("ALERT", "alert"),
+    ("EMERG", "emergency"),
+];
+
+/// Names that are words or values in lower case (`inf`, `alert`) count in upper case only.
+const UPPER_ONLY: [&str; 6] = ["VRB", "DBG", "INF", "WRN", "FTL", "ALERT"];
+
+/// Normalized level of a severity token: upper or lower case only, since `Error` at a sentence
+/// start is more likely a word.
+pub fn level(t: &str) -> Option<&'static str> {
     LEVELS
         .iter()
-        .any(|l| t == *l || t == l.to_ascii_lowercase())
+        .find(|(name, _)| {
+            t == *name || (!UPPER_ONLY.contains(name) && t == name.to_ascii_lowercase())
+        })
+        .map(|(_, level)| *level)
+}
+
+fn is_level(t: &str) -> bool {
+    level(t).is_some()
 }
 
 fn hex(s: &str) -> bool {
@@ -497,6 +528,24 @@ mod tests {
             "",
         ] {
             assert_eq!(n(s), 0, "{s}");
+        }
+    }
+
+    #[test]
+    fn levels_normalize_to_the_syslog_scale() {
+        for (t, l) in [
+            ("WARN", "warning"),
+            ("warning", "warning"),
+            ("INF", "info"),
+            ("FATAL", "critical"),
+            ("SEVERE", "error"),
+            ("EMERG", "emergency"),
+            ("trace", "trace"),
+        ] {
+            assert_eq!(level(t), Some(l), "{t}");
+        }
+        for t in ["Warning", "inf", "alert", "Info", "verbose"] {
+            assert_eq!(level(t), None, "{t}");
         }
     }
 }
