@@ -65,15 +65,46 @@ fn is_float(t: &str) -> bool {
     mantissa_ok && exp.is_none_or(digits)
 }
 
-/// Upper or lower case only: `Error` at a sentence start is more likely a word.
-fn is_level(t: &str) -> bool {
-    const LEVELS: [&str; 13] = [
-        "TRACE", "DEBUG", "INFO", "NOTICE", "WARN", "WARNING", "ERROR", "ERR", "CRIT", "CRITICAL",
-        "FATAL", "EMERG", "SEVERE",
-    ];
+/// Severity names and their normalized level (#15), on the syslog scale plus `trace`.
+/// Three-letter codes are Serilog's (`[INF]`, `[WRN]`).
+const LEVELS: [(&str, &str); 19] = [
+    ("TRACE", "trace"),
+    ("VRB", "trace"),
+    ("DEBUG", "debug"),
+    ("DBG", "debug"),
+    ("INFO", "info"),
+    ("INF", "info"),
+    ("NOTICE", "notice"),
+    ("WARN", "warning"),
+    ("WARNING", "warning"),
+    ("WRN", "warning"),
+    ("ERROR", "error"),
+    ("ERR", "error"),
+    ("SEVERE", "error"),
+    ("CRIT", "critical"),
+    ("CRITICAL", "critical"),
+    ("FATAL", "critical"),
+    ("FTL", "critical"),
+    ("ALERT", "alert"),
+    ("EMERG", "emergency"),
+];
+
+/// Names that are words or values in lower case (`inf`, `alert`) count in upper case only.
+const UPPER_ONLY: [&str; 6] = ["VRB", "DBG", "INF", "WRN", "FTL", "ALERT"];
+
+/// Normalized level of a severity token: upper or lower case only, since `Error` at a sentence
+/// start is more likely a word.
+pub fn level(t: &str) -> Option<&'static str> {
     LEVELS
         .iter()
-        .any(|l| t == *l || t == l.to_ascii_lowercase())
+        .find(|(name, _)| {
+            t == *name || (!UPPER_ONLY.contains(name) && t == name.to_ascii_lowercase())
+        })
+        .map(|(_, level)| *level)
+}
+
+fn is_level(t: &str) -> bool {
+    level(t).is_some()
 }
 
 fn hex(s: &str) -> bool {
@@ -195,10 +226,10 @@ fn num(s: &str, len: usize, max: u32) -> bool {
 
 /// `2026-11-24`, `2026/11/24`, `2005.06.03`, `10/Oct/2000` (Apache). Returns the rest after the
 /// date.
-const MONTHS: [&str; 12] = [
+pub(crate) const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
-const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+pub(crate) const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 fn date(t: &str) -> Option<&str> {
     let parts = |len: usize, sep: char| -> Option<Vec<&str>> {
@@ -301,12 +332,24 @@ pub fn compound_timestamp(tokens: &[&str]) -> usize {
         let p: Vec<&str> = t.split(['/', '.']).collect();
         (2..=3).contains(&p.len()) && p.iter().all(|x| x.len() == 2 && digits(x))
     };
+    // Date and time in one token, then a zone: `10/Oct/2000:13:55:36 -0700` (CLF).
+    let joined = date(at(i))
+        .and_then(|r| r.strip_prefix(['T', ':']))
+        .and_then(time)
+        .is_some_and(|z| z.is_empty());
+    if joined && !at(i + 1).is_empty() && zone(at(i + 1)) {
+        return i + 2;
+    }
+    // A trailing year only completes a date without one (#127).
+    let year_missing;
     if MONTHS.contains(&at(i))
         && (1..=2).contains(&at(i + 1).len())
         && num(at(i + 1), at(i + 1).len(), 31)
     {
         i += 2;
+        year_missing = true;
     } else if date(at(i)) == Some("") || short_date(at(i)) {
+        year_missing = short_date(at(i)) && at(i).len() == 5;
         i += 1;
     } else {
         return 0;
@@ -315,7 +358,7 @@ pub fn compound_timestamp(tokens: &[&str]) -> usize {
         return 0;
     }
     i += 1;
-    if num(at(i), 4, 9999) {
+    if year_missing && num(at(i), 4, 9999) {
         i += 1;
     }
     if !at(i).is_empty() && (zone(at(i)) || matches!(at(i), "UTC" | "GMT")) {
@@ -475,6 +518,9 @@ mod tests {
         assert_eq!(n("Sun Dec 04 04:47:44 2005 rest"), 5);
         assert_eq!(n("2015-10-18 18:01:47,978 INFO"), 2);
         assert_eq!(n("2015-10-18 18:01:47 +0100 INFO"), 3);
+        assert_eq!(n("10/Oct/2000:13:55:36 -0700 x"), 2);
+        // A date with year takes no trailing number as year (#127).
+        assert_eq!(n("2017-05-16 00:00:04.500 2931 INFO"), 2);
         assert_eq!(n("2015-10-18 18:01:47 UTC"), 3);
         assert_eq!(n("17/06/09 20:10:40 INFO"), 2);
         assert_eq!(n("10.30 16:49:06"), 2);
@@ -491,6 +537,24 @@ mod tests {
             "",
         ] {
             assert_eq!(n(s), 0, "{s}");
+        }
+    }
+
+    #[test]
+    fn levels_normalize_to_the_syslog_scale() {
+        for (t, l) in [
+            ("WARN", "warning"),
+            ("warning", "warning"),
+            ("INF", "info"),
+            ("FATAL", "critical"),
+            ("SEVERE", "error"),
+            ("EMERG", "emergency"),
+            ("trace", "trace"),
+        ] {
+            assert_eq!(level(t), Some(l), "{t}");
+        }
+        for t in ["Warning", "inf", "alert", "Info", "verbose"] {
+            assert_eq!(level(t), None, "{t}");
         }
     }
 }

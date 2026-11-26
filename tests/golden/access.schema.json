@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "source": {
+    "name": "access.log",
+    "encoding": "UTF-8"
+  },
+  "schemas": [
+    {
+      "format": "access",
+      "confidence": 0.0,
+      "validation": {
+        "lines": 1,
+        "fit": 0.0
+      },
+      "message": null,
+      "fields": [
+        {
+          "name": "remote_host",
+          "type": "ipv4",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "user",
+          "type": "string",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "time",
+          "type": "timestamp",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "request",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "method",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "path",
+          "type": "path",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "protocol",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "status",
+          "type": "int",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "bytes",
+          "type": "int",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "referer",
+          "type": "url",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "user_agent",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        }
+      ],
+      "parser": null
+    }
+  ],
+  "templates": []
+}

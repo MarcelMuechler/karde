@@ -4,6 +4,7 @@
 //! A parser only splits a line into named values ([`Record`]). Field definitions, types and
 //! optionality are derived here, the same way for every format.
 
+pub mod access;
 pub mod csv;
 pub mod json;
 pub mod logfmt;
@@ -67,6 +68,7 @@ pub const PARSERS: &[&dyn FormatParser] = &[
     &logfmt::Logfmt,
     &syslog::Syslog5424,
     &syslog::Syslog3164,
+    &access::AccessLog,
 ];
 
 /// Minimum share of non-blank sample lines a format must parse.
