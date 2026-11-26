@@ -1,4 +1,5 @@
-//! Quality benchmark against the Loghub-2.0 2k datasets.
+//! Quality benchmark against the hard corpus in `benchmarks/corpus` (see [`CORPUS_METRICS`])
+//! and the Loghub-2.0 2k datasets.
 //!
 //! ```text
 //! benchmarks/fetch-loghub.sh
@@ -31,11 +32,10 @@ use loglens::discover::discover;
 use loglens::drain;
 use loglens::input::Input;
 use loglens::lines::{DEFAULT_MAX_LINE_LEN, Lines};
-use loglens::model::{Event, Value};
+use loglens::model::{Event, Structure, Value};
 use loglens::output;
 
 const METRICS: [&str; 7] = ["MA", "GA", "FGA", "PA", "FTA", "FA", "TA"];
-type Scores = [f64; 7];
 
 /// Expected type per ground-truth column, where it is unambiguous. Per dataset, because Loghub
 /// column names are not consistent: Linux `Level` holds the host, HDFS `Date`/`Time` are
@@ -173,39 +173,50 @@ fn norm_field(s: &str) -> String {
     }
 }
 
-/// The system under test: the engine on the joined lines. The message is the detected message
-/// field (raw events: the whole line), the template the mined template text.
-fn predict(lines: &[String]) -> Vec<Prediction> {
-    let data = lines.join("\n").into_bytes();
+/// Message (detected message field, `None` for raw events) and header field values
+/// (normalized, with type name) of one event.
+fn parts(structure: &Structure, event: &Event) -> (Option<String>, Vec<(String, &'static str)>) {
+    let Some(schema) = event.schema.map(|id| &structure.schemas[id]) else {
+        return (None, Vec::new());
+    };
+    let message = schema.message.and_then(|i| match &event.values[i] {
+        Some(Value::Str(s)) => Some(s.clone()),
+        _ => None,
+    });
+    let mut fields = Vec::new();
+    for (i, value) in event.values.iter().enumerate() {
+        let Some(Value::Str(v)) = value else { continue };
+        if Some(i) == schema.message {
+            continue;
+        }
+        let ty = output::type_name(&schema.fields[i].data_type);
+        fields.push((norm_field(v), ty));
+        if ty == "timestamp" {
+            fields.extend(v.split_whitespace().map(|p| (norm_field(p), ty)));
+        }
+    }
+    (message, fields)
+}
+
+/// Runs the engine on `data`: structure, events, mined template texts.
+fn run(data: Vec<u8>) -> (Structure, Vec<Event>, Vec<String>) {
     let input = Input::from_reader("benchmark", std::io::Cursor::new(data)).unwrap();
     let (structure, mut events) = discover(input).unwrap();
     let all: Vec<Event> = (&mut events).map(|e| e.unwrap().1).collect();
-    let templates: Vec<String> = events.templates().iter().map(drain::text).collect();
-    all.into_iter()
+    let templates = events.templates().iter().map(drain::text).collect();
+    (structure, all, templates)
+}
+
+/// The system under test: the engine on the joined lines. The message is the detected message
+/// field (raw events: the whole line), the template the mined template text.
+fn predict(lines: &[String]) -> Vec<Prediction> {
+    let (structure, events, templates) = run(lines.join("\n").into_bytes());
+    events
+        .into_iter()
         .zip(lines)
         .map(|(event, line)| {
-            let schema = event.schema.map(|id| &structure.schemas[id]);
-            let message = schema
-                .and_then(|s| s.message)
-                .and_then(|i| match &event.values[i] {
-                    Some(Value::Str(s)) => Some(s.clone()),
-                    _ => None,
-                })
-                .unwrap_or_else(|| line.clone());
-            let mut fields = Vec::new();
-            for (i, value) in event.values.iter().enumerate() {
-                let (Some(schema), Some(Value::Str(v))) = (schema, value) else {
-                    continue;
-                };
-                if Some(i) == schema.message {
-                    continue;
-                }
-                let ty = output::type_name(&schema.fields[i].data_type);
-                fields.push((norm_field(v), ty));
-                if ty == "timestamp" {
-                    fields.extend(v.split_whitespace().map(|p| (norm_field(p), ty)));
-                }
-            }
+            let (message, fields) = parts(&structure, &event);
+            let message = message.unwrap_or_else(|| line.clone());
             Prediction {
                 // Without a template (raw event or limit reached) the message is its own.
                 template: event
@@ -366,74 +377,140 @@ fn load(dir: &Path) -> Result<Dataset, String> {
     Ok((lines, truth, expected))
 }
 
-fn parse_baseline(text: &str) -> HashMap<String, Scores> {
+/// Metrics of the hard corpus (`benchmarks/corpus`), per ground-truth event:
+/// - **EA** event accuracy: an event with exactly the same line span exists (multiline accuracy)
+/// - **RA** raw accuracy: EA and the raw/structured decision agrees
+/// - **XA** exact accuracy: RA and, for structured events, every expected field value is among
+///   the detected header fields and the message equals
+const CORPUS_METRICS: [&str; 3] = ["EA", "RA", "XA"];
+
+/// One ground-truth event of the corpus, or one predicted event in the same shape.
+#[derive(Debug, PartialEq)]
+struct CorpusEvent {
+    /// First and last line, 1-based, inclusive.
+    lines: [u64; 2],
+    raw: bool,
+    fields: Vec<String>,
+    message: String,
+}
+
+fn corpus_truth(text: &str) -> Result<Vec<CorpusEvent>, String> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let v: serde_json::Value = serde_json::from_str(line).map_err(|e| e.to_string())?;
+        let Some(lines) = v.get("lines") else {
+            continue; // description
+        };
+        let num = |i: usize| lines[i].as_u64().ok_or(format!("bad lines: {line}"));
+        let str_of = |v: &serde_json::Value| v.as_str().unwrap_or_default().to_string();
+        out.push(CorpusEvent {
+            lines: [num(0)?, num(1)?],
+            raw: v["raw"].as_bool().ok_or(format!("no raw: {line}"))?,
+            fields: v["fields"]
+                .as_array()
+                .map(|a| a.iter().map(|f| norm_field(&str_of(f))).collect())
+                .unwrap_or_default(),
+            message: norm(&str_of(&v["message"])),
+        });
+    }
+    Ok(out)
+}
+
+fn corpus_predict(data: Vec<u8>) -> Vec<CorpusEvent> {
+    let (structure, events, _) = run(data.clone());
+    events
+        .iter()
+        .map(|e| {
+            let span = &data[e.span.offset as usize..][..e.span.len as usize];
+            let newlines = span.iter().filter(|&&b| b == b'\n').count() as u64;
+            let (message, fields) = parts(&structure, e);
+            CorpusEvent {
+                lines: [e.span.line, e.span.line + newlines],
+                raw: e.schema.is_none(),
+                fields: fields.into_iter().map(|(v, _)| v).collect(),
+                message: norm(&message.unwrap_or_default()),
+            }
+        })
+        .collect()
+}
+
+fn corpus_scores(pred: &[CorpusEvent], truth: &[CorpusEvent]) -> Vec<f64> {
+    let (mut ea, mut ra, mut xa) = (0, 0, 0);
+    for t in truth {
+        let Some(p) = pred.iter().find(|p| p.lines == t.lines) else {
+            continue;
+        };
+        ea += 1;
+        if p.raw != t.raw {
+            continue;
+        }
+        ra += 1;
+        xa += usize::from(
+            t.raw || (p.message == t.message && t.fields.iter().all(|f| p.fields.contains(f))),
+        );
+    }
+    let n = truth.len().max(1) as f64;
+    vec![ea as f64 / n, ra as f64 / n, xa as f64 / n]
+}
+
+fn corpus_results(dir: &Path) -> Result<Vec<(String, Vec<f64>)>, String> {
+    let mut logs: Vec<PathBuf> = fs::read_dir(dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))?
+        .filter_map(|e| Some(e.ok()?.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "log"))
+        .collect();
+    logs.sort();
+    let mut out = Vec::new();
+    for log in logs {
+        let truth_path = log.with_extension("truth.jsonl");
+        let truth = fs::read_to_string(&truth_path)
+            .map_err(|e| format!("{}: {e}", truth_path.display()))
+            .and_then(|t| corpus_truth(&t))?;
+        let data = fs::read(&log).map_err(|e| format!("{}: {e}", log.display()))?;
+        let name = log.file_stem().unwrap().to_string_lossy().into_owned();
+        out.push((name, corpus_scores(&corpus_predict(data), &truth)));
+    }
+    Ok(out)
+}
+
+fn parse_baseline(text: &str, columns: usize) -> HashMap<String, Vec<f64>> {
     text.lines()
         .skip(1)
         .filter_map(|l| {
             let mut cols = l.split('\t');
             let name = cols.next()?.to_string();
             let v: Vec<f64> = cols.filter_map(|c| c.parse().ok()).collect();
-            Some((name, v.try_into().ok()?))
+            (v.len() == columns).then_some((name, v))
         })
         .collect()
 }
 
-fn round4(x: f64) -> f64 {
-    (x * 10_000.0).round() / 10_000.0
-}
-
-fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let (save, check) = (
-        args.iter().any(|a| a == "--save"),
-        args.iter().any(|a| a == "--check"),
-    );
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("benchmarks");
-    let data = root.join("data/loghub-2k");
-    let baseline_path = root.join("baseline.tsv");
-
-    let mut dirs: Vec<PathBuf> = match fs::read_dir(&data) {
-        Ok(rd) => rd
-            .filter_map(|e| Some(e.ok()?.path()))
-            .filter(|p| p.is_dir())
-            .collect(),
-        Err(e) => {
-            eprintln!(
-                "{}: {e}\nRun benchmarks/fetch-loghub.sh first.",
-                data.display()
-            );
-            return ExitCode::FAILURE;
-        }
-    };
-    dirs.sort();
-
-    let mut results: Vec<(String, Scores)> = Vec::new();
-    for dir in &dirs {
-        let (lines, truth, expected) = match load(dir) {
-            Ok(x) => x,
-            Err(e) => {
-                eprintln!("{e}");
-                return ExitCode::FAILURE;
-            }
-        };
-        let name = dir.file_name().unwrap().to_string_lossy().into_owned();
-        let pred = predict(&lines);
-        let [ma, ga, fga, pa, fta] = evaluate(&pred, &truth);
-        let [fa, ta] = field_metrics(&pred, &truth, &expected);
-        results.push((name, [ma, ga, fga, pa, fta, fa, ta].map(round4)));
-    }
-    let mut avg = [0.0; 7];
+/// Adds the average row, prints the table with deltas to the baseline, saves it on `save`.
+/// Returns whether any metric regressed.
+fn report(
+    metrics: &[&str],
+    mut results: Vec<(String, Vec<f64>)>,
+    baseline_path: &Path,
+    save: bool,
+) -> bool {
+    let mut avg = vec![0.0; metrics.len()];
     for (_, r) in &results {
         for (a, v) in avg.iter_mut().zip(r) {
             *a += v / results.len() as f64;
         }
     }
-    results.push(("Average".into(), avg.map(round4)));
+    results.push(("Average".into(), avg));
+    for (_, r) in &mut results {
+        r.iter_mut().for_each(|v| *v = round4(*v));
+    }
 
-    let baseline = parse_baseline(&fs::read_to_string(&baseline_path).unwrap_or_default());
+    let baseline = parse_baseline(
+        &fs::read_to_string(baseline_path).unwrap_or_default(),
+        metrics.len(),
+    );
     let mut regressed = false;
     print!("{:<12}", "Dataset");
-    for m in METRICS {
+    for m in metrics {
         print!("{m:>18}");
     }
     println!();
@@ -451,16 +528,82 @@ fn main() -> ExitCode {
     }
 
     if save {
-        let mut out = format!("dataset\t{}\n", METRICS.join("\t"));
+        let mut out = format!("dataset\t{}\n", metrics.join("\t"));
         for (name, r) in &results {
             let cols: Vec<String> = r.iter().map(|v| format!("{v:.4}")).collect();
             writeln!(out, "{name}\t{}", cols.join("\t")).unwrap();
         }
-        fs::write(&baseline_path, out).unwrap();
+        fs::write(baseline_path, out).unwrap();
         println!("Saved {}", baseline_path.display());
     }
-    if check && regressed {
+    if regressed {
         eprintln!("Regression against {}", baseline_path.display());
+    }
+    regressed
+}
+
+fn round4(x: f64) -> f64 {
+    (x * 10_000.0).round() / 10_000.0
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let (save, check) = (
+        args.iter().any(|a| a == "--save"),
+        args.iter().any(|a| a == "--check"),
+    );
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("benchmarks");
+
+    println!("Hard corpus (benchmarks/corpus)");
+    let corpus = match corpus_results(&root.join("corpus")) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let mut regressed = report(
+        &CORPUS_METRICS,
+        corpus,
+        &root.join("corpus-baseline.tsv"),
+        save,
+    );
+
+    let data = root.join("data/loghub-2k");
+    let mut dirs: Vec<PathBuf> = match fs::read_dir(&data) {
+        Ok(rd) => rd
+            .filter_map(|e| Some(e.ok()?.path()))
+            .filter(|p| p.is_dir())
+            .collect(),
+        Err(e) => {
+            eprintln!(
+                "{}: {e}\nRun benchmarks/fetch-loghub.sh first.",
+                data.display()
+            );
+            return ExitCode::FAILURE;
+        }
+    };
+    dirs.sort();
+
+    let mut results = Vec::new();
+    for dir in &dirs {
+        let (lines, truth, expected) = match load(dir) {
+            Ok(x) => x,
+            Err(e) => {
+                eprintln!("{e}");
+                return ExitCode::FAILURE;
+            }
+        };
+        let name = dir.file_name().unwrap().to_string_lossy().into_owned();
+        let pred = predict(&lines);
+        let [ma, ga, fga, pa, fta] = evaluate(&pred, &truth);
+        let [fa, ta] = field_metrics(&pred, &truth, &expected);
+        results.push((name, vec![ma, ga, fga, pa, fta, fa, ta]));
+    }
+    println!("\nLoghub-2.0");
+    regressed |= report(&METRICS, results, &root.join("baseline.tsv"), save);
+
+    if check && regressed {
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
@@ -542,9 +685,10 @@ mod tests {
     fn baseline_roundtrip() {
         let b = parse_baseline(
             "dataset\tMA\tGA\tFGA\tPA\tFTA\tFA\tTA\nHDFS\t0.1\t0.2\t0.3\t0.4\t0.5\t0.6\t0.7\nold\t1\t1\t1\t1\t1\n",
+            7,
         );
         assert_eq!(b.len(), 1, "rows with a different column count are ignored");
-        assert_eq!(b["HDFS"], [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7]);
+        assert_eq!(b["HDFS"], vec![0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7]);
     }
 
     #[test]
@@ -586,5 +730,31 @@ mod tests {
         ];
         // FA: 5 of 6 non-empty values found. TA: 2 of 4 typed values have the right type.
         assert_eq!(field_metrics(&p, &t, &expected), [5.0 / 6.0, 0.5]);
+    }
+
+    #[test]
+    fn corpus_metrics() {
+        let ev = |lines: [u64; 2], raw: bool, msg: &str| CorpusEvent {
+            lines,
+            raw,
+            fields: if raw { vec![] } else { vec!["INFO".into()] },
+            message: msg.into(),
+        };
+        let truth = corpus_truth(
+            "{\"description\": \"x\"}\n\
+             {\"lines\": [1, 3], \"raw\": false, \"fields\": [\"INFO\"], \"message\": \"a  b\"}\n\
+             {\"lines\": [4, 4], \"raw\": true}\n\
+             {\"lines\": [5, 5], \"raw\": false, \"fields\": [\"INFO\"], \"message\": \"c\"}\n\
+             {\"lines\": [6, 6], \"raw\": false, \"fields\": [\"INFO\"], \"message\": \"d\"}",
+        )
+        .unwrap();
+        assert_eq!(truth[0], ev([1, 3], false, "a b"));
+        let pred = [
+            ev([1, 3], false, "a b"), // exact
+            ev([4, 4], false, "x"),   // span ok, should be raw
+            ev([5, 5], false, "x"),   // span and raw ok, wrong message
+            ev([6, 7], false, "d"),   // wrong span
+        ];
+        assert_eq!(corpus_scores(&pred, &truth), vec![0.75, 0.5, 0.25]);
     }
 }
