@@ -8,11 +8,16 @@ Give loglens a log file. It detects format, fields, data types and recurring mes
 emits structured events together with a schema. Every detection carries a confidence; anything not
 reliably recognized is preserved unchanged as raw text.
 
+Available so far (JSON Lines and logfmt; other text logs are passed through as raw events):
+
+```
+loglens inspect app.log                         # What is in this file?
+loglens parse app.log --schema schema.json      # Structured events as JSON Lines on stdout
+```
+
 Planned:
 
 ```
-loglens inspect app.log                 # What is in this file?
-loglens parse app.log --output jsonl    # Structured events
 loglens schema generate app.log         # Save the detected schema as a reusable parser
 loglens schema export schema.json --format grok|regex|vrl
 ```

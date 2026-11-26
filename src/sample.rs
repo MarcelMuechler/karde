@@ -1,0 +1,193 @@
+//! Bounded sample for structure discovery, without loading the whole input.
+//!
+//! The head always comes from the input stream itself and is buffered, so it is still delivered
+//! by [`Sampled::lines`]; this works for stdin and pipes, which can only be sampled from the
+//! start. Regular files are additionally sampled from the middle and the end through a second
+//! file handle. Regions never overlap.
+
+use std::fs::File;
+use std::io::{self, BufRead, BufReader, Seek, SeekFrom};
+use std::path::Path;
+
+use crate::input::Input;
+use crate::lines::{DEFAULT_MAX_LINE_LEN, Lines, RawLine};
+use crate::model::Source;
+
+/// Upper bound of sampled lines.
+pub const SAMPLE_LINES: usize = 10_000;
+/// Upper bound of sampled bytes (each line counts with at most the analysis limit).
+pub const SAMPLE_BYTES: usize = 16 * 1024 * 1024;
+/// Regions of a regular file: start, middle, end.
+const REGIONS: usize = 3;
+
+pub struct Sampled {
+    pub source: Source,
+    /// Sampled lines as text. Invalid UTF-8 is replaced; that only affects analysis, events
+    /// for those lines are raw anyway.
+    pub sample: Vec<String>,
+    head: Vec<RawLine>,
+    rest: Lines<Box<dyn BufRead>>,
+}
+
+/// Budget per region: lines and bytes.
+#[derive(Clone, Copy)]
+struct Budget(usize, usize);
+
+/// Reads lines until the budget is used up. `true` if the input ended first.
+fn fill(
+    lines: &mut impl Iterator<Item = io::Result<RawLine>>,
+    Budget(max_lines, max_bytes): Budget,
+    out: &mut Vec<RawLine>,
+) -> io::Result<bool> {
+    let mut bytes = 0;
+    for _ in 0..max_lines {
+        if bytes >= max_bytes {
+            return Ok(false);
+        }
+        let Some(line) = lines.next() else {
+            return Ok(true);
+        };
+        let line = line?;
+        bytes += line.bytes.len();
+        out.push(line);
+    }
+    Ok(false)
+}
+
+fn text(line: &RawLine) -> String {
+    String::from_utf8_lossy(&line.bytes).into_owned()
+}
+
+impl Sampled {
+    pub fn take(input: Input) -> io::Result<Self> {
+        let source = input.source.clone();
+        let path = input.path.clone();
+        let regions = if path.is_some() { REGIONS } else { 1 };
+        let budget = Budget(SAMPLE_LINES / regions, SAMPLE_BYTES / regions);
+
+        let mut rest = Lines::new(input.into_reader(), DEFAULT_MAX_LINE_LEN);
+        let mut head = Vec::new();
+        let ended = fill(&mut rest, budget, &mut head)?;
+        let mut sample: Vec<String> = head.iter().map(text).collect();
+
+        if let (false, Some(path), Some(size)) = (ended, &path, source.capabilities.size) {
+            // The head's byte length estimates how long a region is, so the last region can
+            // end at the end of the file.
+            let mut start = head.last().map_or(0, |l| l.span.offset + l.span.len);
+            let last_start = size.saturating_sub(start);
+            for k in 1..regions as u64 {
+                start = start.max(last_start * k / (regions as u64 - 1));
+                start = sample_region(path, start, budget, &mut sample)?;
+            }
+        }
+        Ok(Self {
+            source,
+            sample,
+            head,
+            rest,
+        })
+    }
+
+    /// All lines of the input in order, including the buffered head.
+    pub fn lines(self) -> impl Iterator<Item = io::Result<RawLine>> {
+        self.head.into_iter().map(Ok).chain(self.rest)
+    }
+}
+
+/// Samples lines starting at byte `start`. The first line is skipped because `start` usually
+/// falls inside it. Returns the offset where the region ended.
+fn sample_region(
+    path: &Path,
+    start: u64,
+    budget: Budget,
+    out: &mut Vec<String>,
+) -> io::Result<u64> {
+    let mut file = File::open(path)?;
+    file.seek(SeekFrom::Start(start))?;
+    let mut lines = Lines::new(BufReader::new(file), DEFAULT_MAX_LINE_LEN).skip(1);
+    let mut region = Vec::new();
+    fill(&mut lines, budget, &mut region)?;
+    out.extend(region.iter().map(text));
+    Ok(region
+        .last()
+        .map_or(start, |l| start + l.span.offset + l.span.len))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    fn numbered(n: usize) -> String {
+        (0..n).map(|i| format!("line {i}\n")).collect()
+    }
+
+    fn index(line: &str) -> usize {
+        line.strip_prefix("line ").unwrap().parse().unwrap()
+    }
+
+    #[test]
+    fn stream_is_sampled_from_the_head_and_fully_replayed() {
+        let data = numbered(SAMPLE_LINES + 500);
+        let sampled =
+            Sampled::take(Input::from_reader("pipe", std::io::Cursor::new(data.clone())).unwrap())
+                .unwrap();
+        assert_eq!(sampled.sample.len(), SAMPLE_LINES);
+        assert_eq!(index(sampled.sample.last().unwrap()), SAMPLE_LINES - 1);
+        let lines: Vec<RawLine> = sampled.lines().collect::<io::Result<_>>().unwrap();
+        assert_eq!(lines.len(), SAMPLE_LINES + 500);
+        assert!(
+            lines
+                .iter()
+                .enumerate()
+                .all(|(i, l)| l.span.line == i as u64 + 1)
+        );
+        assert_eq!(lines.last().unwrap().span.offset as usize + 11, data.len());
+    }
+
+    #[test]
+    fn small_input_is_sampled_completely() {
+        let sampled = Sampled::take(Input::from_reader("pipe", &b"a\nb"[..]).unwrap()).unwrap();
+        assert_eq!(sampled.sample, ["a", "b"]);
+    }
+
+    #[test]
+    fn regular_file_is_sampled_from_start_middle_and_end() {
+        let n = 3 * SAMPLE_LINES;
+        let path = std::env::temp_dir().join(format!("loglens-sample-{}.log", std::process::id()));
+        File::create(&path)
+            .unwrap()
+            .write_all(numbered(n).as_bytes())
+            .unwrap();
+        let sampled = Sampled::take(Input::open(&path).unwrap()).unwrap();
+        let lines = sampled.lines().count();
+        let sampled = Sampled::take(Input::open(&path).unwrap()).unwrap();
+        std::fs::remove_file(&path).unwrap();
+
+        assert_eq!(lines, n);
+        let idx: Vec<usize> = sampled.sample.iter().map(|l| index(l)).collect();
+        // The end region is estimated from the head; later lines are longer here.
+        assert!(idx.len() <= SAMPLE_LINES && idx.len() > SAMPLE_LINES * 9 / 10);
+        assert!(
+            idx.windows(2).all(|w| w[0] < w[1]),
+            "no duplicates, in order"
+        );
+        assert_eq!(idx[0], 0);
+        assert!(idx.iter().any(|&i| (n / 3..n / 2).contains(&i)), "middle");
+        assert!(*idx.last().unwrap() >= n - 2, "end");
+    }
+
+    #[test]
+    fn short_regular_file_has_no_overlapping_regions() {
+        // Fewer lines than the head budget: the head reaches the end, nothing is sampled twice.
+        let path =
+            std::env::temp_dir().join(format!("loglens-sample-short-{}.log", std::process::id()));
+        File::create(&path)
+            .unwrap()
+            .write_all(numbered(100).as_bytes())
+            .unwrap();
+        let sampled = Sampled::take(Input::open(&path).unwrap()).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(sampled.sample.len(), 100);
+    }
+}

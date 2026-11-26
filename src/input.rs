@@ -2,13 +2,15 @@
 
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::model::{Capabilities, Compression, Source};
 
 /// An opened source. Reads original bytes; decoding sits on top.
 pub struct Input {
     pub source: Source,
+    /// Set for regular files, which can be opened again for sampling.
+    pub(crate) path: Option<PathBuf>,
     reader: Box<dyn BufRead>,
 }
 
@@ -32,7 +34,9 @@ impl Input {
             size: meta.is_file().then_some(meta.len()),
         };
         let reader = Box::new(BufReader::with_capacity(64 * 1024, file));
-        Self::new(path.display().to_string(), caps, reader)
+        let mut input = Self::new(path.display().to_string(), caps, reader)?;
+        input.path = caps.rereadable.then(|| path.to_path_buf());
+        Ok(input)
     }
 
     /// For tests and embedding: a source from any reader.
@@ -64,7 +68,11 @@ impl Input {
             compression,
             capabilities,
         };
-        Ok(Self { source, reader })
+        Ok(Self {
+            source,
+            path: None,
+            reader,
+        })
     }
 
     pub fn into_reader(self) -> Box<dyn BufRead> {

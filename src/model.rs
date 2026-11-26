@@ -95,6 +95,8 @@ pub struct Schema {
     pub fields: Vec<FieldDef>,
     /// Index of the field holding the free-text message (input for template mining).
     pub message: Option<usize>,
+    /// How certain is it that the lines follow this schema (e.g. the format detection score)?
+    pub confidence: Confidence,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -327,6 +329,7 @@ mod tests {
                 field("message", DataType::String, false),
             ],
             message: Some(2),
+            confidence: Confidence::CERTAIN,
         };
         let text_b = Schema {
             format: Format::Text,
@@ -336,6 +339,7 @@ mod tests {
                 field("message", DataType::String, false),
             ],
             message: Some(2),
+            confidence: Confidence::CERTAIN,
         };
         let json = Schema {
             format: Format::JsonLines,
@@ -352,6 +356,7 @@ mod tests {
                 ),
             ],
             message: None,
+            confidence: Confidence::CERTAIN,
         };
         Structure {
             source: Source {
