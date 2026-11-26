@@ -31,41 +31,6 @@
           "type_confidence": 1.0
         },
         {
-          "name": "addr",
-          "type": "ipv4",
-          "optional": true,
-          "extraction": 1.0,
-          "type_confidence": 1.0
-        },
-        {
-          "name": "port",
-          "type": "int",
-          "optional": true,
-          "extraction": 1.0,
-          "type_confidence": 1.0
-        },
-        {
-          "name": "took",
-          "type": "duration",
-          "optional": true,
-          "extraction": 1.0,
-          "type_confidence": 0.9091
-        },
-        {
-          "name": "path",
-          "type": "path",
-          "optional": true,
-          "extraction": 1.0,
-          "type_confidence": 1.0
-        },
-        {
-          "name": "err",
-          "type": "string",
-          "optional": true,
-          "extraction": 1.0,
-          "type_confidence": 1.0
-        },
-        {
           "name": "empty",
           "type": "string",
           "optional": true,
@@ -80,8 +45,43 @@
           "type_confidence": 1.0
         },
         {
+          "name": "err",
+          "type": "string",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "took",
+          "type": "duration",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 0.9091
+        },
+        {
           "name": "mac",
           "type": "mac",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "path",
+          "type": "path",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "addr",
+          "type": "ipv4",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "port",
+          "type": "int",
           "optional": true,
           "extraction": 1.0,
           "type_confidence": 1.0

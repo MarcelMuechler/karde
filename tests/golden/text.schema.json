@@ -31,6 +31,13 @@
           "type_confidence": 1.0
         },
         {
+          "name": "field_4",
+          "type": "int",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
           "name": "message",
           "type": "string",
           "optional": false,

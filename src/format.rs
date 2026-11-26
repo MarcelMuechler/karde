@@ -102,8 +102,8 @@ pub fn detect(sample: &[&str]) -> Option<Detection> {
     })
 }
 
-/// Schema from the records of a sample; `confidence` comes from format detection. Fields appear
-/// in the order they were first seen. The message field is set by the caller from
+/// Schema from the records of a sample; `confidence` comes from format detection. Fields keep
+/// the order they have in the records. The message field is set by the caller from
 /// [`FormatParser::message_field`].
 pub fn infer_schema(format: Format, confidence: Confidence, records: &[Record]) -> Schema {
     let records: Vec<&[(String, Value)]> = records.iter().map(Vec::as_slice).collect();
@@ -128,11 +128,25 @@ fn infer_fields(records: &[&[(String, Value)]]) -> Vec<FieldDef> {
     let mut order: Vec<&str> = Vec::new();
     let mut seen: HashMap<&str, Vec<&Value>> = HashMap::new();
     for record in records {
-        for (key, _) in record.iter() {
+        // A key seen for the first time goes right after its predecessor in this record, so an
+        // optional field keeps its place instead of moving to the end.
+        // Without a predecessor it goes before the next known key, or to the end.
+        let mut after: Option<usize> = None;
+        for (i, (key, _)) in record.iter().enumerate() {
             if !seen.contains_key(key.as_str()) {
+                let next_known = || {
+                    record[i + 1..]
+                        .iter()
+                        .find_map(|(k, _)| order.iter().position(|o| o == k))
+                };
+                let at = after
+                    .map(|a| a + 1)
+                    .or_else(next_known)
+                    .unwrap_or(order.len());
                 seen.insert(key, Vec::new());
-                order.push(key);
+                order.insert(at, key);
             }
+            after = order.iter().position(|k| *k == key.as_str());
         }
         for (key, value) in last_wins(record) {
             seen.get_mut(key.as_str()).unwrap().push(value);
@@ -315,6 +329,22 @@ mod tests {
             ]
         );
         assert_eq!(schema.message, None);
+    }
+
+    #[test]
+    fn optional_fields_keep_their_place() {
+        let records = [
+            rec(&[("a", Value::Int(1)), ("c", Value::Int(1))]),
+            rec(&[
+                ("a", Value::Int(1)),
+                ("b", Value::Int(1)),
+                ("c", Value::Int(1)),
+            ]),
+            rec(&[("z", Value::Int(1)), ("a", Value::Int(1))]),
+        ];
+        let schema = infer_schema(Format::JsonLines, Confidence::CERTAIN, &records);
+        let names: Vec<&str> = schema.fields.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["z", "a", "b", "c"]);
     }
 
     #[test]
