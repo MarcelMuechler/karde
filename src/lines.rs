@@ -17,12 +17,51 @@ use crate::model::{Event, Span};
 /// Large enough for bulky JSON lines, small enough to survive a file without line breaks.
 pub const DEFAULT_MAX_LINE_LEN: usize = 1024 * 1024;
 
+/// Character encoding of a source. Lines are split on the encoded `\n`; spans and
+/// [`RawLine::bytes`] stay in the original encoding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Encoding {
+    #[default]
+    Utf8,
+    Utf16Le,
+    Utf16Be,
+    Latin1,
+}
+
+impl Encoding {
+    /// Name as written to [`crate::model::Source::encoding`].
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Utf8 => "UTF-8",
+            Self::Utf16Le => "UTF-16LE",
+            Self::Utf16Be => "UTF-16BE",
+            Self::Latin1 => "ISO-8859-1",
+        }
+    }
+
+    /// Code unit of a UTF-16 encoding.
+    fn unit(self, pair: [u8; 2]) -> u16 {
+        match self {
+            Self::Utf16Be => u16::from_be_bytes(pair),
+            _ => u16::from_le_bytes(pair),
+        }
+    }
+
+    pub(crate) fn is_utf16(self) -> bool {
+        matches!(self, Self::Utf16Le | Self::Utf16Be)
+    }
+}
+
 /// One line of original bytes, without its line ending.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RawLine {
     pub span: Span,
-    /// At most `max_line_len` bytes of the line.
+    /// At most `max_line_len` bytes of the line, in the source encoding.
     pub bytes: Vec<u8>,
+    /// Text of a non-UTF-8 line; `None` if it does not decode. Unused for UTF-8, where the bytes
+    /// are the text.
+    decoded: Option<String>,
+    encoding: Encoding,
 }
 
 impl RawLine {
@@ -31,16 +70,24 @@ impl RawLine {
         (self.bytes.len() as u64) < self.span.len
     }
 
-    /// Content as UTF-8. `None` for invalid bytes: such lines are not interpreted but passed on
+    /// Content as text. `None` for invalid bytes: such lines are not interpreted but passed on
     /// as raw events. A character cut off at the end by truncation does not count as invalid.
+    /// A byte order mark at the start of the source is not content.
     pub fn text(&self) -> Option<&str> {
-        match str::from_utf8(&self.bytes) {
-            Ok(s) => Some(s),
-            Err(e) if self.truncated() && e.error_len().is_none() => {
-                Some(str::from_utf8(&self.bytes[..e.valid_up_to()]).unwrap())
-            }
-            Err(_) => None,
-        }
+        let text = match self.encoding {
+            Encoding::Utf8 => match str::from_utf8(&self.bytes) {
+                Ok(s) => s,
+                Err(e) if self.truncated() && e.error_len().is_none() => {
+                    str::from_utf8(&self.bytes[..e.valid_up_to()]).unwrap()
+                }
+                Err(_) => return None,
+            },
+            _ => self.decoded.as_deref()?,
+        };
+        Some(match self.span.offset {
+            0 => text.strip_prefix('\u{feff}').unwrap_or(text),
+            _ => text,
+        })
     }
 
     /// Event without detected structure; content only via the span.
@@ -54,6 +101,23 @@ impl RawLine {
     }
 }
 
+/// Text of a line in a non-UTF-8 encoding.
+fn decode(bytes: &[u8], encoding: Encoding, truncated: bool) -> Option<String> {
+    if !encoding.is_utf16() {
+        return Some(bytes.iter().map(|&b| char::from(b)).collect());
+    }
+    let (pairs, rest) = bytes.as_chunks::<2>();
+    if !rest.is_empty() {
+        return None;
+    }
+    let mut units: Vec<u16> = pairs.iter().map(|&p| encoding.unit(p)).collect();
+    // A surrogate pair cut off by truncation.
+    if truncated && units.last().is_some_and(|u| (0xD800..0xDC00).contains(u)) {
+        units.pop();
+    }
+    char::decode_utf16(units).collect::<Result<_, _>>().ok()
+}
+
 /// Iterator over the lines of a [`BufRead`].
 pub struct Lines<R> {
     reader: R,
@@ -61,6 +125,7 @@ pub struct Lines<R> {
     offset: u64,
     line: u64,
     done: bool,
+    encoding: Encoding,
 }
 
 impl<R: BufRead> Lines<R> {
@@ -71,14 +136,23 @@ impl<R: BufRead> Lines<R> {
             offset: 0,
             line: 0,
             done: false,
+            encoding: Encoding::Utf8,
         }
+    }
+
+    /// Lines of a source in `encoding` instead of UTF-8.
+    pub fn with_encoding(mut self, encoding: Encoding) -> Self {
+        self.encoding = encoding;
+        self
     }
 
     fn read_line(&mut self) -> io::Result<Option<RawLine>> {
         let mut bytes = Vec::new();
         let mut consumed: u64 = 0;
         let mut newline = false;
-        let mut last = None;
+        let mut last: Option<u16> = None;
+        let mut pending: Option<u8> = None;
+        let unit = if self.encoding.is_utf16() { 2 } else { 1 };
         while !newline {
             let buf = match self.reader.fill_buf() {
                 Ok(buf) => buf,
@@ -88,28 +162,57 @@ impl<R: BufRead> Lines<R> {
             if buf.is_empty() {
                 break;
             }
-            // ponytail: linear scan; memchr crate if benchmarks (#60) demand it.
-            let (chunk, used) = match buf.iter().position(|&b| b == b'\n') {
-                Some(i) => {
-                    newline = true;
-                    (&buf[..i], i + 1)
-                }
-                None => (buf, buf.len()),
-            };
-            if let Some(&b) = chunk.last() {
-                last = Some(b);
-            }
             let room = self.max_line_len.saturating_sub(bytes.len());
-            bytes.extend_from_slice(&chunk[..chunk.len().min(room)]);
+            let used = if self.encoding.is_utf16() {
+                // Code units may straddle buffer boundaries; a line always starts on one.
+                let mut used = buf.len();
+                for (i, &b) in buf.iter().enumerate() {
+                    let Some(a) = pending.take() else {
+                        pending = Some(b);
+                        continue;
+                    };
+                    let unit = self.encoding.unit([a, b]);
+                    if unit == u16::from(b'\n') {
+                        newline = true;
+                        used = i + 1;
+                        break;
+                    }
+                    last = Some(unit);
+                    if bytes.len() + 2 <= self.max_line_len {
+                        bytes.extend_from_slice(&[a, b]);
+                    }
+                }
+                used
+            } else {
+                // ponytail: linear scan; memchr crate if benchmarks (#60) demand it.
+                let (chunk, used) = match buf.iter().position(|&b| b == b'\n') {
+                    Some(i) => {
+                        newline = true;
+                        (&buf[..i], i + 1)
+                    }
+                    None => (buf, buf.len()),
+                };
+                if let Some(&b) = chunk.last() {
+                    last = Some(u16::from(b));
+                }
+                bytes.extend_from_slice(&chunk[..chunk.len().min(room)]);
+                used
+            };
             self.reader.consume(used);
             consumed += used as u64;
+        }
+        // An odd trailing byte at the end of a UTF-16 source belongs to the last line.
+        if let Some(b) = pending
+            && bytes.len() < self.max_line_len
+        {
+            bytes.push(b);
         }
         if consumed == 0 {
             return Ok(None);
         }
-        let mut len = consumed - newline as u64;
-        if newline && last == Some(b'\r') {
-            len -= 1;
+        let mut len = consumed - newline as u64 * unit;
+        if newline && last == Some(u16::from(b'\r')) {
+            len -= unit;
         }
         bytes.truncate(len as usize);
         self.line += 1;
@@ -119,7 +222,15 @@ impl<R: BufRead> Lines<R> {
             line: self.line,
         };
         self.offset += consumed;
-        Ok(Some(RawLine { span, bytes }))
+        let decoded = (self.encoding != Encoding::Utf8)
+            .then(|| decode(&bytes, self.encoding, (bytes.len() as u64) < len))
+            .flatten();
+        Ok(Some(RawLine {
+            span,
+            bytes,
+            decoded,
+            encoding: self.encoding,
+        }))
     }
 }
 
@@ -257,6 +368,71 @@ mod tests {
         assert_eq!(l[0].text(), Some("€"));
         // Invalid stays invalid, even when truncated.
         assert_eq!(lines(b"\xffabcdef", 4)[0].text(), None);
+    }
+
+    fn utf16(text: &str, encoding: Encoding) -> Vec<u8> {
+        text.encode_utf16()
+            .flat_map(|u| match encoding {
+                Encoding::Utf16Be => u.to_be_bytes(),
+                _ => u.to_le_bytes(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn utf16_lines_split_on_code_units() {
+        for encoding in [Encoding::Utf16Le, Encoding::Utf16Be] {
+            // U+0A0A (Gurmukhi) contains 0x0A bytes that are no line break; 𝄞 is a surrogate pair.
+            let data = utf16("\u{feff}a\u{a0a}\r\n𝄞 b\n\nlast", encoding);
+            for capacity in [1, 3, 64] {
+                let l: Vec<RawLine> =
+                    Lines::new(BufReader::with_capacity(capacity, &data[..]), 100)
+                        .with_encoding(encoding)
+                        .collect::<io::Result<_>>()
+                        .unwrap();
+                let text: Vec<_> = l.iter().map(|l| l.text().unwrap()).collect();
+                assert_eq!(text, ["a\u{a0a}", "𝄞 b", "", "last"], "{encoding:?}");
+                // Spans are in original bytes: BOM + 2 units, CRLF = 4 bytes.
+                let spans: Vec<_> = l.iter().map(|l| (l.span.offset, l.span.len)).collect();
+                assert_eq!(spans, [(0, 6), (10, 8), (20, 0), (22, 8)]);
+            }
+        }
+    }
+
+    #[test]
+    fn utf16_truncation_and_invalid_units() {
+        let enc = Encoding::Utf16Le;
+        let read = |data: &[u8], max| -> Vec<RawLine> {
+            Lines::new(data, max)
+                .with_encoding(enc)
+                .collect::<io::Result<_>>()
+                .unwrap()
+        };
+        // Limit 6 cuts the surrogate pair of 𝄞 after "ab".
+        let l = read(&utf16("ab𝄞\n", enc), 6);
+        assert!(l[0].truncated());
+        assert_eq!((l[0].text(), l[0].span.len), (Some("ab"), 8));
+        // Lone surrogate and odd trailing byte are invalid, the bytes stay.
+        let mut data = utf16("x\n", enc);
+        data.extend([0x00, 0xd8, b'\n', 0, b'y']);
+        let l = read(&data, 100);
+        assert_eq!(l[0].text(), Some("x"));
+        assert_eq!((l[1].text(), &l[1].bytes[..]), (None, &[0x00, 0xd8][..]));
+        assert_eq!((l[2].text(), &l[2].bytes[..]), (None, &b"y"[..]));
+    }
+
+    #[test]
+    fn latin1_and_utf8_bom() {
+        let l: Vec<RawLine> = Lines::new(&b"caf\xe9\n"[..], 100)
+            .with_encoding(Encoding::Latin1)
+            .collect::<io::Result<_>>()
+            .unwrap();
+        assert_eq!(l[0].text(), Some("café"));
+        assert_eq!(l[0].bytes, b"caf\xe9");
+        let l = lines(b"\xef\xbb\xbfa\n\xef\xbb\xbfb", 100);
+        // Only the BOM at the start of the source is dropped.
+        assert_eq!(l[0].text(), Some("a"));
+        assert_eq!(l[1].text(), Some("\u{feff}b"));
     }
 
     #[test]

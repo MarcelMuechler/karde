@@ -1,0 +1,63 @@
+{
+  "source": {
+    "name": "utf16.log",
+    "encoding": "UTF-16LE"
+  },
+  "schemas": [
+    {
+      "format": "text",
+      "confidence": 1.0,
+      "message": "message",
+      "fields": [
+        {
+          "name": "field_1",
+          "type": "timestamp",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "field_2",
+          "type": "level",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "message",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        }
+      ]
+    }
+  ],
+  "templates": [
+    {
+      "id": 0,
+      "template": "Dienst gestartet: Größe <*> MB",
+      "params": [
+        "int"
+      ],
+      "events": 1,
+      "fingerprint": "77f07425e0873134"
+    },
+    {
+      "id": 1,
+      "template": "Datenträger fast voll: <*> %",
+      "params": [
+        "int"
+      ],
+      "events": 1,
+      "fingerprint": "18152ead1a84e781"
+    },
+    {
+      "id": 2,
+      "template": "Dienst läuft",
+      "params": [],
+      "events": 1,
+      "fingerprint": "245a3f860ee06468"
+    }
+  ]
+}

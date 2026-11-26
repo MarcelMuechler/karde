@@ -1,0 +1,3 @@
+{"line":1,"offset":0,"len":108,"schema":0,"fields":{"field_1":"2026-11-24 10:00:00","field_2":"INFO","message":"Dienst gestartet: Größe 4 MB"},"template":0}
+{"line":2,"offset":112,"len":104,"schema":0,"fields":{"field_1":"2026-11-24 10:00:01","field_2":"WARN","message":"Datenträger fast voll: 97 %"},"template":1}
+{"line":3,"offset":220,"len":74,"schema":0,"fields":{"field_1":"2026-11-24 10:00:02","field_2":"INFO","message":"Dienst läuft"},"template":2}

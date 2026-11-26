@@ -10,7 +10,7 @@ use std::io::{self, BufRead, BufReader, Seek, SeekFrom};
 use std::path::Path;
 
 use crate::input::Input;
-use crate::lines::{DEFAULT_MAX_LINE_LEN, Lines, RawLine};
+use crate::lines::{DEFAULT_MAX_LINE_LEN, Encoding, Lines, RawLine};
 use crate::model::Source;
 
 /// Upper bound of sampled lines.
@@ -55,17 +55,22 @@ fn fill(
 }
 
 fn text(line: &RawLine) -> String {
-    String::from_utf8_lossy(&line.bytes).into_owned()
+    match line.text() {
+        Some(t) => t.to_string(),
+        None => String::from_utf8_lossy(&line.bytes).into_owned(),
+    }
 }
 
 impl Sampled {
     pub fn take(input: Input) -> io::Result<Self> {
         let source = input.source.clone();
         let path = input.path.clone();
+        let encoding = input.encoding;
         let regions = if path.is_some() { REGIONS } else { 1 };
         let budget = Budget(SAMPLE_LINES / regions, SAMPLE_BYTES / regions);
 
-        let mut rest = Lines::new(input.into_reader(), DEFAULT_MAX_LINE_LEN);
+        let mut rest =
+            Lines::new(input.into_reader(), DEFAULT_MAX_LINE_LEN).with_encoding(encoding);
         let mut head = Vec::new();
         let ended = fill(&mut rest, budget, &mut head)?;
         let mut sample: Vec<String> = head.iter().map(text).collect();
@@ -77,7 +82,10 @@ impl Sampled {
             let last_start = size.saturating_sub(start);
             for k in 1..regions as u64 {
                 start = start.max(last_start * k / (regions as u64 - 1));
-                start = sample_region(path, start, budget, &mut sample)?;
+                if encoding.is_utf16() {
+                    start &= !1; // regions start on a code unit
+                }
+                start = sample_region(path, start, budget, encoding, &mut sample)?;
             }
         }
         Ok(Self {
@@ -100,11 +108,14 @@ fn sample_region(
     path: &Path,
     start: u64,
     budget: Budget,
+    encoding: Encoding,
     out: &mut Vec<String>,
 ) -> io::Result<u64> {
     let mut file = File::open(path)?;
     file.seek(SeekFrom::Start(start))?;
-    let mut lines = Lines::new(BufReader::new(file), DEFAULT_MAX_LINE_LEN).skip(1);
+    let mut lines = Lines::new(BufReader::new(file), DEFAULT_MAX_LINE_LEN)
+        .with_encoding(encoding)
+        .skip(1);
     let mut region = Vec::new();
     fill(&mut lines, budget, &mut region)?;
     out.extend(region.iter().map(text));

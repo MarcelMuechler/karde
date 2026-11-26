@@ -1,0 +1,59 @@
+{
+  "source": {
+    "name": "latin1.log",
+    "encoding": "ISO-8859-1"
+  },
+  "schemas": [
+    {
+      "format": "text",
+      "confidence": 1.0,
+      "message": "message",
+      "fields": [
+        {
+          "name": "field_1",
+          "type": "timestamp",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "field_2",
+          "type": "level",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "message",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        }
+      ]
+    }
+  ],
+  "templates": [
+    {
+      "id": 0,
+      "template": "Benutzer müller angemeldet",
+      "params": [],
+      "events": 1,
+      "fingerprint": "341df823bfc79781"
+    },
+    {
+      "id": 1,
+      "template": "Benutzer jürgen angemeldet",
+      "params": [],
+      "events": 1,
+      "fingerprint": "4d67b42bbd82de47"
+    },
+    {
+      "id": 2,
+      "template": "Größe überschritten",
+      "params": [],
+      "events": 1,
+      "fingerprint": "3ec6f67d5a04203c"
+    }
+  ]
+}
