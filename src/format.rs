@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::mem::discriminant;
 
 use crate::model::{Confidence, DataType, Event, FieldDef, Format, Schema, SchemaId, Span, Value};
-use crate::tokens;
+use crate::{text, tokens};
 
 /// Named values of one line, in line order. A key may repeat; the last value wins.
 pub type Record = Vec<(String, Value)>;
@@ -19,6 +19,11 @@ pub type Record = Vec<(String, Value)>;
 /// A text format whose lines can be split into named values.
 pub trait FormatParser {
     fn format(&self) -> Format;
+
+    /// Name of the record key holding the free-text message, if the format has one.
+    fn message_field(&self) -> Option<&str> {
+        None
+    }
 
     /// Splits one line. `None`: the line is not in this format, including when it misses the
     /// format's minimum requirements.
@@ -41,15 +46,34 @@ const MIN_MARGIN: f32 = 0.1;
 
 /// Detected format of a sample.
 pub struct Detection {
-    pub parser: &'static dyn FormatParser,
+    pub parser: Box<dyn FormatParser>,
     /// Share of non-blank sample lines the parser accepted.
     pub confidence: Confidence,
 }
 
+impl<T: FormatParser + ?Sized> FormatParser for &T {
+    fn format(&self) -> Format {
+        (**self).format()
+    }
+    fn message_field(&self) -> Option<&str> {
+        (**self).message_field()
+    }
+    fn parse(&self, line: &str) -> Option<Record> {
+        (**self).parse(line)
+    }
+}
+
+/// Share of non-blank lines the parser accepts.
+fn score(parser: &dyn FormatParser, lines: &[&str]) -> f32 {
+    let parsed = lines.iter().filter(|l| parser.parse(l).is_some()).count();
+    parsed as f32 / lines.len() as f32
+}
+
 /// Picks the format by content, never by file name. Blank lines are ignored.
 ///
-/// `None`: no format is convincing, because the best score is too low or the runner-up too
-/// close. The caller then falls back to text structure discovery (#7) or raw events.
+/// The known formats ([`PARSERS`]) are tried first. If none is convincing, because the best
+/// score is too low or the runner-up too close, the header structure of an unknown text log is
+/// discovered ([`text::TextParser`], #7). `None`: nothing convincing, all lines stay raw.
 pub fn detect(sample: &[&str]) -> Option<Detection> {
     let lines: Vec<&str> = sample
         .iter()
@@ -59,24 +83,28 @@ pub fn detect(sample: &[&str]) -> Option<Detection> {
     if lines.is_empty() {
         return None;
     }
-    let mut scores: Vec<(&'static dyn FormatParser, f32)> = PARSERS
-        .iter()
-        .map(|&p| {
-            let parsed = lines.iter().filter(|l| p.parse(l).is_some()).count();
-            (p, parsed as f32 / lines.len() as f32)
-        })
-        .collect();
+    let mut scores: Vec<(&'static dyn FormatParser, f32)> =
+        PARSERS.iter().map(|&p| (p, score(p, &lines))).collect();
     scores.sort_by(|a, b| b.1.total_cmp(&a.1));
-    let (parser, score) = scores[0];
+    let (parser, best) = scores[0];
     let runner_up = scores.get(1).map_or(0.0, |s| s.1);
-    (score >= MIN_SCORE && score - runner_up >= MIN_MARGIN).then(|| Detection {
+    let (parser, best): (Box<dyn FormatParser>, f32) =
+        if best - runner_up >= MIN_MARGIN && best >= MIN_SCORE {
+            (Box::new(parser), best)
+        } else {
+            let text = text::TextParser::discover(&lines)?;
+            let s = score(&text, &lines);
+            (Box::new(text), s)
+        };
+    (best >= MIN_SCORE).then(|| Detection {
         parser,
-        confidence: Confidence::new(score).unwrap(),
+        confidence: Confidence::new(best).unwrap(),
     })
 }
 
-/// Schema from the records of a sample; `confidence` comes from format detection. Fields appear in the order they were first seen.
-/// No field is declared the message: that needs semantics (#25) the format does not give.
+/// Schema from the records of a sample; `confidence` comes from format detection. Fields appear
+/// in the order they were first seen. The message field is set by the caller from
+/// [`FormatParser::message_field`].
 pub fn infer_schema(format: Format, confidence: Confidence, records: &[Record]) -> Schema {
     let records: Vec<&[(String, Value)]> = records.iter().map(Vec::as_slice).collect();
     Schema {
@@ -417,14 +445,16 @@ mod tests {
     }
 
     #[test]
-    fn no_format_for_text_or_empty_samples() {
+    fn text_logs_fall_back_to_structure_discovery() {
         assert_eq!(detected(&[]), None);
         assert_eq!(detected(&["", " "]), None);
+        // Embedded pairs are not logfmt; the header structure is discovered instead.
         let text = [
             "2026-11-24 20:01:01 INFO user=bob action=login",
             "2026-11-24 20:01:02 WARN retry=3 cause=timeout",
         ];
-        assert_eq!(detected(&text), None);
+        assert_eq!(detected(&text), Some((Format::Text, 1.0)));
+        assert_eq!(detected(&["just words", "nothing else here"]), None);
     }
 
     /// The whole path: detect, parse, infer the schema, build events that fit it.

@@ -3,5 +3,41 @@
     "name": "text.log",
     "encoding": "UTF-8"
   },
-  "schemas": []
+  "schemas": [
+    {
+      "format": "text",
+      "confidence": 1.0,
+      "message": "message",
+      "fields": [
+        {
+          "name": "field_1",
+          "type": "timestamp",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "field_2",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "field_3",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "message",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        }
+      ]
+    }
+  ]
 }

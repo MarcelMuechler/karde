@@ -24,11 +24,13 @@ pub fn discover(
     let schemas = match &detection {
         Some(d) => {
             let records: Vec<Record> = texts.iter().filter_map(|t| d.parser.parse(t)).collect();
-            vec![format::infer_schema(
-                d.parser.format(),
-                d.confidence,
-                &records,
-            )]
+            let mut schema = format::infer_schema(d.parser.format(), d.confidence, &records);
+            let message = d.parser.message_field();
+            schema.message = schema
+                .fields
+                .iter()
+                .position(|f| Some(f.name.as_str()) == message);
+            vec![schema]
         }
         None => Vec::new(),
     };
@@ -42,7 +44,7 @@ pub fn discover(
     let schema = structure.schemas.first().cloned();
     let events = sampled.lines().map(move |line| {
         let line = line?;
-        let event = match (parser, &schema) {
+        let event = match (&parser, &schema) {
             (Some(parser), Some(schema)) => {
                 let text = line.text().filter(|_| !line.truncated());
                 format::to_event(schema, 0, text.and_then(|t| parser.parse(t)), line.span)

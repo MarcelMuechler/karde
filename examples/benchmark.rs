@@ -22,7 +22,10 @@ use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use loglens::discover::discover;
+use loglens::input::Input;
 use loglens::lines::{DEFAULT_MAX_LINE_LEN, Lines};
+use loglens::model::Value;
 
 const METRICS: [&str; 5] = ["MA", "GA", "FGA", "PA", "FTA"];
 
@@ -38,14 +41,29 @@ struct Truth {
     template: String,
 }
 
-/// The system under test.
-// ponytail: identity baseline until loglens extracts messages (#7) and templates (#9).
+/// The system under test: the engine on the joined lines. The message is the detected message
+/// field; raw events count as the whole line.
+// ponytail: template = message until template mining (#9).
 fn predict(lines: &[String]) -> Vec<Prediction> {
-    lines
-        .iter()
-        .map(|l| Prediction {
-            message: l.clone(),
-            template: l.clone(),
+    let data = lines.join("\n").into_bytes();
+    let input = Input::from_reader("benchmark", std::io::Cursor::new(data)).unwrap();
+    let (structure, events) = discover(input).unwrap();
+    events
+        .zip(lines)
+        .map(|(event, line)| {
+            let (_, event) = event.unwrap();
+            let message = event
+                .schema
+                .and_then(|id| structure.schemas[id].message)
+                .and_then(|i| match &event.values[i] {
+                    Some(Value::Str(s)) => Some(s.clone()),
+                    _ => None,
+                })
+                .unwrap_or_else(|| line.clone());
+            Prediction {
+                template: message.clone(),
+                message,
+            }
         })
         .collect()
 }
