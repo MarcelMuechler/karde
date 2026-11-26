@@ -312,6 +312,7 @@ fn compact_date_time(t: &str) -> bool {
         return false;
     };
     d.len() == 8
+        && d.is_ascii()
         && num(&d[..4], 4, 9999)
         && num(&d[4..6], 2, 12)
         && num(&d[6..], 2, 31)
@@ -538,6 +539,12 @@ mod tests {
         ] {
             assert_eq!(n(s), 0, "{s}");
         }
+    }
+
+    #[test]
+    fn non_ascii_where_digits_are_expected_is_no_panic() {
+        // Found by the property tests (#51): byte slicing inside a multi-byte character.
+        assert_eq!(classify("20\u{fffd}171-22:15:29:606"), DataType::String);
     }
 
     #[test]

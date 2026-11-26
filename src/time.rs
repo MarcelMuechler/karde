@@ -127,7 +127,7 @@ fn parse(ts: &str) -> Option<Parts> {
             "" => time_text = rest.first().copied().inspect(|_| rest = &rest[1..]),
             a => time_text = Some(a.strip_prefix(['T', ':', '-'])?),
         }
-    } else if first.as_bytes().get(2) == Some(&b'/') && first.len() > 11 {
+    } else if first.as_bytes().get(2) == Some(&b'/') && first.len() > 11 && first.is_ascii() {
         // Apache: `10/Oct/2000:13:55:36`.
         let (d, after) = first.split_at(11);
         let p: Vec<&str> = d.split('/').collect();
@@ -145,7 +145,7 @@ fn parse(ts: &str) -> Option<Parts> {
     if let Some(t) = time_text {
         // Compact `20171223-22:15:29:606` (HealthApp).
         let t = match t.split_once('-') {
-            Some((d, after)) if parts.date.is_none() && d.len() == 8 => {
+            Some((d, after)) if parts.date.is_none() && d.len() == 8 && d.is_ascii() => {
                 let (y, m, day) = (
                     &d[..4],
                     number(&d[4..6], 2..=2, 12)?,
@@ -270,6 +270,8 @@ mod tests {
             "25:00:00",
             "hello",
             "",
+            "20\u{fffd}171-22:15:29:606", // not ASCII where digits are expected
+            "10/Oct/200\u{fffd}:13:55:36",
         ] {
             assert_eq!(n(ts), None, "{ts}");
         }

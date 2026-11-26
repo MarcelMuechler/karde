@@ -1,0 +1,188 @@
+//! Property tests (#51) on generated input: real log lines from the golden files and the hard
+//! corpus, mutated, mixed with random bytes, line endings and encodings. Deterministic (fixed
+//! seed), no extra dependency.
+//!
+//! Properties, for every input:
+//! - discovery and parsing never panic and never fail on content (only I/O errors may occur);
+//! - lossless: event spans plus line endings cover the input exactly, in order;
+//! - every event fits the structure (`Structure::check`);
+//! - the schema document is a profile that reproduces the same events (#13).
+
+use std::fs;
+use std::io::Cursor;
+use std::path::Path;
+
+use loglens::discover::{discover, with_schema};
+use loglens::input::Input;
+use loglens::model::Event;
+use loglens::{output, profile};
+
+/// xorshift64*, enough for test input.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        self.0.wrapping_mul(0x2545_f491_4f6c_dd1d)
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n.max(1) as u64) as usize
+    }
+
+    fn chance(&mut self, percent: u64) -> bool {
+        self.next() % 100 < percent
+    }
+}
+
+fn seed_lines() -> Vec<Vec<u8>> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut lines = Vec::new();
+    for dir in ["tests/golden", "benchmarks/corpus"] {
+        for entry in fs::read_dir(root.join(dir)).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_some_and(|e| e == "log") {
+                let data = fs::read(&path).unwrap();
+                lines.extend(data.split(|&b| b == b'\n').map(<[u8]>::to_vec));
+            }
+        }
+    }
+    lines
+}
+
+const SPECIAL: &[&[u8]] = &[
+    b"",
+    b" ",
+    b"\t",
+    b"\r",
+    b"\"",
+    b"[",
+    b"]",
+    b"|",
+    b"-",
+    b":",
+    b"=",
+    b"\\",
+    b"\0",
+    b"\xff",
+    b"\xc3",
+    b"\xef\xbb\xbf",
+    b"\xff\xfe",
+    b"{",
+    b"}",
+    b"<13>",
+    b",",
+    b"\xe2\x82\xac",
+];
+
+/// A line from the seeds, possibly mutated, or garbage.
+fn line(rng: &mut Rng, seeds: &[Vec<u8>]) -> Vec<u8> {
+    if rng.chance(5) {
+        return (0..rng.below(40)).map(|_| rng.next() as u8).collect();
+    }
+    let mut l = seeds[rng.below(seeds.len())].clone();
+    for _ in 0..rng.below(3) {
+        let at = rng.below(l.len() + 1);
+        match rng.below(3) {
+            0 => {
+                let s = SPECIAL[rng.below(SPECIAL.len())];
+                l.splice(at..at, s.iter().copied());
+            }
+            1 if at < l.len() => {
+                l.remove(at);
+            }
+            _ => l.truncate(at),
+        }
+    }
+    l
+}
+
+/// A file: lines of one seed file style or a mix, with `\n` or `\r\n`, maybe without final
+/// newline.
+fn file(rng: &mut Rng, seeds: &[Vec<u8>]) -> Vec<u8> {
+    let start = rng.below(seeds.len());
+    let mut out = Vec::new();
+    let crlf = rng.chance(20);
+    for i in 0..rng.below(60) {
+        let l = match rng.chance(70) {
+            // Neighbouring seed lines keep a file's own format.
+            true => seeds[(start + i) % seeds.len()].clone(),
+            false => line(rng, seeds),
+        };
+        out.extend(l);
+        out.extend_from_slice(if crlf { b"\r\n" } else { b"\n" });
+    }
+    if rng.chance(30) {
+        out.pop();
+    }
+    out
+}
+
+/// Spans plus line endings reconstruct the input without gaps or overlaps.
+fn assert_lossless(data: &[u8], events: &[Event], encoding: &str) {
+    let terms: [&[u8]; 2] = match encoding {
+        "UTF-16LE" => [b"\r\0\n\0", b"\n\0"],
+        "UTF-16BE" => [b"\0\r\0\n", b"\0\n"],
+        _ => [b"\r\n", b"\n"],
+    };
+    let mut pos = 0usize;
+    for e in events {
+        assert_eq!(e.span.offset as usize, pos, "gap or overlap before {e:?}");
+        pos += e.span.len as usize;
+        for term in terms {
+            if data[pos..].starts_with(term) {
+                pos += term.len();
+                break;
+            }
+        }
+    }
+    assert_eq!(pos, data.len(), "input not covered");
+}
+
+fn check(data: Vec<u8>) {
+    let input = Input::from_reader("prop", Cursor::new(data.clone())).unwrap();
+    let (mut structure, mut events) = discover(input).unwrap();
+    let mut jsonl = Vec::new();
+    let mut all = Vec::new();
+    for item in &mut events {
+        let (lines, event) = item.unwrap();
+        jsonl.push(output::event(&structure, &lines, &event));
+        all.push(event);
+    }
+    assert_lossless(&data, &all, &structure.source.encoding);
+    structure.templates = events.templates();
+    for event in &all {
+        assert_eq!(structure.check(event), Ok(()), "{event:?}");
+    }
+    let doc = output::schema(&structure);
+    if structure.schemas.len() == 1 {
+        let schema = profile::read(&doc).unwrap();
+        let input = Input::from_reader("prop", Cursor::new(data)).unwrap();
+        let (structure, events) = with_schema(input, schema).unwrap();
+        let again: Vec<_> = events
+            .map(|r| {
+                let (lines, e) = r.unwrap();
+                output::event(&structure, &lines, &e)
+            })
+            .collect();
+        assert_eq!(again, jsonl);
+    }
+}
+
+#[test]
+fn generated_inputs_keep_the_invariants() {
+    let seeds = seed_lines();
+    let mut rng = Rng(0x900_0000_0000_0091);
+    for case in 0..3000 {
+        let data = file(&mut rng, &seeds);
+        let result = std::panic::catch_unwind(|| check(data.clone()));
+        if result.is_err() {
+            panic!(
+                "case {case} failed on input {:?}",
+                String::from_utf8_lossy(&data)
+            );
+        }
+    }
+}

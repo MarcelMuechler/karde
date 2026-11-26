@@ -15,6 +15,10 @@
 //! (see [`crate::time`]); a partial value contains only what the original has. Levels as one of
 //! `trace`, `debug`, `info`, `notice`, `warning`, `error`, `critical`, `alert`, `emergency` (#15).
 //!
+//! `pairs` holds `key=value` pairs found in the message (#18, see
+//! [`crate::format::logfmt::pairs`]); the message itself stays verbatim. A repeated key keeps
+//! its last value.
+//!
 //! Raw events carry the original line: as `raw` text, or as `raw_hex` when it is not valid
 //! UTF-8. `truncated: true` marks a line over the analysis limit; `raw` then holds only its
 //! prefix and `offset`/`len` locate the whole line in the source. For a multiline event (e.g. a
@@ -29,6 +33,7 @@ use std::io::{self, Write};
 
 use serde_json::{Map, Value as J, json};
 
+use crate::format::logfmt;
 use crate::lines::RawLine;
 use crate::model::{
     Confidence, DataType, Event, FieldDef, Format, ParserSpec, Structure, TemplateToken,
@@ -76,6 +81,18 @@ pub fn event(structure: &Structure, lines: &[RawLine], event: &Event) -> J {
                 .collect();
             out.insert("schema".into(), json!(id));
             out.insert("fields".into(), J::Object(values));
+            let message = structure.schemas[id]
+                .message
+                .and_then(|i| event.values[i].as_ref());
+            if let Some(Value::Str(m)) = message {
+                let pairs: Map<String, J> = logfmt::pairs(m)
+                    .into_iter()
+                    .map(|(k, v)| (k, J::String(v)))
+                    .collect();
+                if !pairs.is_empty() {
+                    out.insert("pairs".into(), J::Object(pairs));
+                }
+            }
             let normalized = normalized(fields, &event.values);
             if !normalized.is_empty() {
                 out.insert("normalized".into(), J::Object(normalized));
