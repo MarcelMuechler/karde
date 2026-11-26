@@ -40,6 +40,7 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
             let records: Vec<Record> = texts.iter().filter_map(|t| d.parser.parse(t)).collect();
             let mut schema = format::infer_schema(d.parser.format(), d.confidence, &records);
             format::validate(&texts, &mut schema);
+            schema.parser = d.parser.spec();
             let message = d.parser.message_field();
             schema.message = schema
                 .fields

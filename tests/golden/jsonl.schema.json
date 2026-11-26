@@ -1,4 +1,5 @@
 {
+  "version": 1,
   "source": {
     "name": "jsonl.log",
     "encoding": "UTF-8"
@@ -109,7 +110,8 @@
           "extraction": 1.0,
           "type_confidence": 1.0
         }
-      ]
+      ],
+      "parser": null
     }
   ],
   "templates": []

@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::mem::{Discriminant, discriminant};
 
 use crate::format::{FormatParser, Record};
-use crate::model::{DataType, Format, Value};
+use crate::model::{DataType, Format, ParserSpec, TextBoundary, TextColumn, TokenKind, Value};
 use crate::tokens;
 
 /// Header tokens looked at per line. Longer headers are not detected.
@@ -438,9 +438,100 @@ impl TextParser {
     }
 }
 
+impl Kind {
+    fn spec(self) -> TokenKind {
+        match self {
+            Kind::Word => TokenKind::Word,
+            Kind::Bracket => TokenKind::Bracket,
+            Kind::Quoted => TokenKind::Quoted,
+            Kind::Colon => TokenKind::Colon,
+            Kind::Sep(b'-') => TokenKind::Dash,
+            Kind::Sep(_) => TokenKind::Pipe,
+        }
+    }
+
+    fn from_spec(kind: TokenKind) -> Self {
+        match kind {
+            TokenKind::Word => Kind::Word,
+            TokenKind::Bracket => Kind::Bracket,
+            TokenKind::Quoted => Kind::Quoted,
+            TokenKind::Colon => Kind::Colon,
+            TokenKind::Dash => Kind::Sep(b'-'),
+            TokenKind::Pipe => Kind::Sep(b'|'),
+        }
+    }
+}
+
+impl TextParser {
+    /// The parser a [`ParserSpec::Text`] describes.
+    pub fn from_spec(spec: &ParserSpec) -> Option<Self> {
+        let ParserSpec::Text {
+            boundary,
+            columns,
+            extras_after,
+        } = spec
+        else {
+            return None;
+        };
+        let boundary = match *boundary {
+            TextBoundary::After { kind, k } if k > 0 => Boundary::Marker {
+                kind: Kind::from_spec(kind),
+                k,
+            },
+            TextBoundary::Count(n) if n > 0 => Boundary::Count(n),
+            _ => return None,
+        };
+        let layout = Layout {
+            base: columns
+                .iter()
+                .map(|c| (Kind::from_spec(c.token), discriminant(&c.value)))
+                .collect(),
+            extras: columns
+                .iter()
+                .map(|c| c.extras_before)
+                .chain([*extras_after])
+                .collect(),
+            split: columns.iter().map(|c| c.split).collect(),
+            optional: columns.iter().map(|c| c.optional).collect(),
+        };
+        Some(Self { boundary, layout })
+    }
+}
+
 impl FormatParser for TextParser {
     fn format(&self) -> Format {
         Format::Text
+    }
+
+    fn spec(&self) -> ParserSpec {
+        let boundary = match self.boundary {
+            Boundary::Marker { kind, k } => TextBoundary::After {
+                kind: kind.spec(),
+                k,
+            },
+            Boundary::Count(n) => TextBoundary::Count(n),
+        };
+        let l = &self.layout;
+        let columns = (0..l.base.len())
+            .map(|i| {
+                let (kind, ty) = l.base[i];
+                TextColumn {
+                    token: kind.spec(),
+                    value: DataType::SIMPLE
+                        .into_iter()
+                        .find(|t| discriminant(t) == ty)
+                        .unwrap_or(DataType::String),
+                    optional: l.optional[i],
+                    split: l.split[i],
+                    extras_before: l.extras[i],
+                }
+            })
+            .collect();
+        ParserSpec::Text {
+            boundary,
+            columns,
+            extras_after: l.extras[l.base.len()],
+        }
     }
 
     fn message_field(&self) -> Option<&str> {

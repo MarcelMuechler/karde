@@ -1,4 +1,5 @@
 {
+  "version": 1,
   "source": {
     "name": "latin1.log",
     "encoding": "ISO-8859-1"
@@ -34,7 +35,29 @@
           "extraction": 1.0,
           "type_confidence": 1.0
         }
-      ]
+      ],
+      "parser": {
+        "boundary": {
+          "count": 2
+        },
+        "columns": [
+          {
+            "token": "word",
+            "type": "timestamp",
+            "optional": false,
+            "split": false,
+            "extras_before": 0
+          },
+          {
+            "token": "word",
+            "type": "level",
+            "optional": false,
+            "split": false,
+            "extras_before": 0
+          }
+        ],
+        "extras_after": 0
+      }
     }
   ],
   "templates": [

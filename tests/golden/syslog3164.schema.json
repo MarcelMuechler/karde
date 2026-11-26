@@ -1,4 +1,5 @@
 {
+  "version": 1,
   "source": {
     "name": "syslog3164.log",
     "encoding": "UTF-8"
@@ -55,7 +56,8 @@
           "extraction": 1.0,
           "type_confidence": 1.0
         }
-      ]
+      ],
+      "parser": null
     }
   ],
   "templates": [

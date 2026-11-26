@@ -1,4 +1,5 @@
 {
+  "version": 1,
   "source": {
     "name": "text.log",
     "encoding": "UTF-8"
@@ -48,7 +49,37 @@
           "extraction": 1.0,
           "type_confidence": 1.0
         }
-      ]
+      ],
+      "parser": {
+        "boundary": {
+          "after": "colon",
+          "k": 1
+        },
+        "columns": [
+          {
+            "token": "word",
+            "type": "timestamp",
+            "optional": false,
+            "split": false,
+            "extras_before": 0
+          },
+          {
+            "token": "word",
+            "type": "string",
+            "optional": false,
+            "split": false,
+            "extras_before": 0
+          },
+          {
+            "token": "colon",
+            "type": "string",
+            "optional": false,
+            "split": true,
+            "extras_before": 0
+          }
+        ],
+        "extras_after": 0
+      }
     }
   ],
   "templates": [

@@ -27,8 +27,12 @@ use serde_json::{Map, Value as J, json};
 use crate::drain;
 use crate::lines::RawLine;
 use crate::model::{
-    Confidence, DataType, Event, FieldDef, Format, Structure, TemplateToken, Value,
+    Confidence, DataType, Event, FieldDef, Format, ParserSpec, Structure, TemplateToken,
+    TextBoundary, TokenKind, Value,
 };
+
+/// Version of the schema document as a profile (#49). Reading rejects other versions.
+pub const PROFILE_VERSION: u64 = 1;
 
 /// Confidences rounded to 4 digits, so f32 noise does not show up as `0.8999999761581421`.
 fn confidence(c: Confidence) -> J {
@@ -173,7 +177,56 @@ fn field(f: &FieldDef) -> J {
     J::Object(out)
 }
 
-/// The structure as one JSON document, including the mined templates.
+pub fn token_kind_name(kind: TokenKind) -> &'static str {
+    match kind {
+        TokenKind::Word => "word",
+        TokenKind::Bracket => "bracket",
+        TokenKind::Quoted => "quoted",
+        TokenKind::Colon => "colon",
+        TokenKind::Dash => "dash",
+        TokenKind::Pipe => "pipe",
+    }
+}
+
+/// The declarative parser description (#56); `null` for formats whose syntax defines the fields.
+fn parser(spec: &ParserSpec) -> J {
+    match spec {
+        ParserSpec::Fixed => J::Null,
+        ParserSpec::Csv {
+            delimiter,
+            names,
+            header,
+        } => json!({"delimiter": delimiter.to_string(), "names": names, "header": header}),
+        ParserSpec::Text {
+            boundary,
+            columns,
+            extras_after,
+        } => {
+            let boundary = match boundary {
+                TextBoundary::After { kind, k } => {
+                    json!({"after": token_kind_name(*kind), "k": k})
+                }
+                TextBoundary::Count(n) => json!({"count": n}),
+            };
+            let columns: Vec<J> = columns
+                .iter()
+                .map(|c| {
+                    json!({
+                        "token": token_kind_name(c.token),
+                        "type": c.value.name(),
+                        "optional": c.optional,
+                        "split": c.split,
+                        "extras_before": c.extras_before,
+                    })
+                })
+                .collect();
+            json!({"boundary": boundary, "columns": columns, "extras_after": extras_after})
+        }
+    }
+}
+
+/// The structure as one JSON document, including the mined templates. It is also a profile:
+/// `parser` and `fields` are enough to parse new input without discovery (#13).
 pub fn schema(structure: &Structure) -> J {
     let schemas: Vec<J> = structure
         .schemas
@@ -185,6 +238,7 @@ pub fn schema(structure: &Structure) -> J {
                 "validation": s.validation.map(|v| json!({"lines": v.lines, "fit": confidence(v.fit)})),
                 "message": s.message.map(|i| &s.fields[i].name),
                 "fields": s.fields.iter().map(field).collect::<Vec<_>>(),
+                "parser": parser(&s.parser),
             })
         })
         .collect();
@@ -212,6 +266,7 @@ pub fn schema(structure: &Structure) -> J {
         })
         .collect();
     json!({
+        "version": PROFILE_VERSION,
         "source": {"name": structure.source.name, "encoding": structure.source.encoding},
         "schemas": schemas,
         "templates": templates,
