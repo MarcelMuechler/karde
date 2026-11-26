@@ -1,5 +1,12 @@
 //! The engine end to end: input → [`Structure`] from a sample, then events for every line.
+//!
+//! Multiline events: lines that do not parse are appended to the preceding structured event only
+//! with positive evidence (#8). A block of such lines is merged as a whole if every line is
+//! [`Evidence::Strong`] or [`Evidence::Weak`] and at least one is strong; otherwise every line of
+//! the block becomes a raw event. The message stays the first line's; continuation lines are
+//! covered by the event's span.
 
+use std::collections::VecDeque;
 use std::io;
 
 use crate::drain::Drain;
@@ -16,7 +23,17 @@ use crate::sample::Sampled;
 /// Templates are mined while streaming; take them from [`Events::templates`] at the end.
 pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
     let sampled = Sampled::take(input)?;
-    let texts: Vec<&str> = sampled.sample.iter().map(String::as_str).collect();
+    let mut texts: Vec<&str> = sampled.sample.iter().map(String::as_str).collect();
+    // Continuation lines would lower the format score; they are only analyzed when nothing
+    // else is left (e.g. a file of indented lines).
+    let headers: Vec<&str> = texts
+        .iter()
+        .copied()
+        .filter(|t| evidence(t) == Evidence::None)
+        .collect();
+    if headers.iter().any(|t| !t.trim().is_empty()) {
+        texts = headers;
+    }
     let detection = format::detect(&texts);
     let schemas = match &detection {
         Some(d) => {
@@ -41,16 +58,70 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
         schema: structure.schemas.first().cloned(),
         lines: Box::new(sampled.lines()),
         drain: Drain::default(),
+        last: None,
+        block: Vec::new(),
+        ready: VecDeque::new(),
     };
     Ok((structure, events))
 }
 
-/// All lines of the input as events, in order.
+/// All lines of the input as events, in order. A multiline event is yielded with its first line;
+/// its span covers the continuation lines.
 pub struct Events {
     lines: Box<dyn Iterator<Item = io::Result<RawLine>>>,
     parser: Option<Box<dyn FormatParser>>,
     schema: Option<Schema>,
     drain: Drain,
+    /// Last structured event; continuation lines may still extend it.
+    last: Option<(RawLine, Event)>,
+    /// Unparsed lines after `last` that may continue it.
+    block: Vec<RawLine>,
+    ready: VecDeque<(RawLine, Event)>,
+}
+
+/// Upper bound of continuation lines (and their analyzed bytes) per event; lines beyond it
+/// become raw events.
+/// ponytail: fixed caps keep the buffer bounded, make them configurable if real traces exceed them.
+const MAX_CONTINUATION: usize = 1000;
+const MAX_CONTINUATION_BYTES: usize = 1024 * 1024;
+
+/// How strongly a line that does not parse indicates the continuation of the previous event.
+#[derive(Debug, PartialEq)]
+enum Evidence {
+    None,
+    /// Only plausible next to strong lines: an exception name (`java.lang.NullPointerException`,
+    /// `ZeroDivisionError: division by zero`).
+    Weak,
+    /// Indented, or a known stack trace line (`Caused by:`, `Traceback`, `... 12 more`).
+    Strong,
+}
+
+fn evidence(line: &str) -> Evidence {
+    let trimmed = line.trim_start();
+    if trimmed.is_empty() {
+        return Evidence::None;
+    }
+    if trimmed.len() < line.len()
+        || ["Caused by: ", "Traceback (most recent call last):"]
+            .iter()
+            .any(|p| trimmed.starts_with(p))
+        || (trimmed.starts_with("... ") && trimmed.ends_with(" more"))
+    {
+        return Evidence::Strong;
+    }
+    let name = trimmed.split(':').next().unwrap_or_default();
+    let exception = ["Exception", "Error"].iter().any(|suffix| {
+        name.strip_suffix(suffix).is_some_and(|prefix| {
+            !prefix.is_empty()
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._$".contains(&b))
+        })
+    });
+    match exception {
+        true => Evidence::Weak,
+        false => Evidence::None,
+    }
 }
 
 impl Events {
@@ -61,26 +132,72 @@ impl Events {
     }
 }
 
+impl Events {
+    /// Resolves the pending block: merged into `last` with enough evidence, else raw events.
+    fn flush(&mut self) {
+        // Only lines with evidence enter the block; it merges if one of them is strong.
+        let strong = self
+            .block
+            .iter()
+            .any(|l| l.text().map(evidence) == Some(Evidence::Strong));
+        if let Some((line, mut event)) = self.last.take() {
+            if let (true, Some(end)) = (strong, self.block.last()) {
+                event.span.len = end.span.offset + end.span.len - event.span.offset;
+                self.block.clear();
+            }
+            self.ready.push_back((line, event));
+        }
+        for line in self.block.drain(..) {
+            let event = line.raw_event();
+            self.ready.push_back((line, event));
+        }
+    }
+}
+
 impl Iterator for Events {
     type Item = io::Result<(RawLine, Event)>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        let line = match self.lines.next()? {
-            Ok(line) => line,
-            Err(e) => return Some(Err(e)),
-        };
-        let (Some(parser), Some(schema)) = (&self.parser, &self.schema) else {
-            let event = line.raw_event();
-            return Some(Ok((line, event)));
-        };
-        let text = line.text().filter(|_| !line.truncated());
-        let mut event = format::to_event(schema, 0, text.and_then(|t| parser.parse(t)), line.span);
-        if let (Some(_), Some(i)) = (event.schema, schema.message)
-            && let Some(Value::Str(message)) = &event.values[i]
-        {
-            event.template = self.drain.add(message);
+        while self.ready.is_empty() {
+            let line = match self.lines.next() {
+                Some(Ok(line)) => line,
+                Some(Err(e)) => return Some(Err(e)),
+                None => {
+                    self.flush();
+                    break;
+                }
+            };
+            let (Some(parser), Some(schema)) = (&self.parser, &self.schema) else {
+                let event = line.raw_event();
+                return Some(Ok((line, event)));
+            };
+            let text = line.text().filter(|_| !line.truncated());
+            let mut event =
+                format::to_event(schema, 0, text.and_then(|t| parser.parse(t)), line.span);
+            if event.schema.is_none() {
+                let room = self.block.len() < MAX_CONTINUATION
+                    && self.block.iter().map(|l| l.bytes.len()).sum::<usize>()
+                        < MAX_CONTINUATION_BYTES;
+                if self.last.is_some()
+                    && room
+                    && text.is_some_and(|t| evidence(t) != Evidence::None)
+                {
+                    self.block.push(line);
+                } else {
+                    self.flush();
+                    self.ready.push_back((line, event));
+                }
+                continue;
+            }
+            if let Some(i) = schema.message
+                && let Some(Value::Str(message)) = &event.values[i]
+            {
+                event.template = self.drain.add(message);
+            }
+            self.flush();
+            self.last = Some((line, event));
         }
-        Some(Ok((line, event)))
+        self.ready.pop_front().map(Ok)
     }
 }
 
@@ -112,5 +229,74 @@ mod tests {
         for e in &events {
             assert_eq!(st.check(e), Ok(()));
         }
+    }
+
+    /// Text log with `n` header lines, `extra` inserted after the first one.
+    fn text_log(extra: &str) -> Vec<u8> {
+        let mut out = String::from("2026-11-24 10:00:00 ERROR app: failed\n");
+        out += extra;
+        for i in 1..10 {
+            out += &format!("2026-11-24 10:00:0{i} INFO app: tick {i}\n");
+        }
+        out.into_bytes()
+    }
+
+    fn lines_of(events: &[Event]) -> Vec<(u64, bool)> {
+        events
+            .iter()
+            .map(|e| (e.span.line, e.schema.is_some()))
+            .collect()
+    }
+
+    #[test]
+    fn stack_trace_joins_previous_event() {
+        let extra = "java.lang.IllegalStateException: boom\n\tat a.B.c(B.java:1)\nCaused by: x.YError\n\t... 3 more\n";
+        let data = text_log(extra);
+        let (_, events) = run(data.clone().leak());
+        assert_eq!(events.len(), 10);
+        let first = events[0].span;
+        assert_eq!((first.line, first.offset), (1, 0));
+        assert!(data[..first.len as usize].ends_with(b"... 3 more"));
+        assert!(events.iter().all(|e| e.schema.is_some()));
+        assert_eq!(events[1].span.line, 6);
+    }
+
+    #[test]
+    fn continuation_without_strong_evidence_stays_raw() {
+        // Exception name alone, unindented look-alikes, a blank line: no merge.
+        for extra in [
+            "java.lang.NullPointerException\n",
+            "at least one worker is idle\n",
+            "\n\tat a.B.c(B.java:1)\n",
+        ] {
+            let (_, events) = run(text_log(extra).leak());
+            let n = extra.lines().count() as u64;
+            let mut expected = vec![(1, true)];
+            expected.extend((2..2 + n).map(|l| (l, false)));
+            expected.extend((2 + n..11 + n).map(|l| (l, true)));
+            // A blank line breaks the block, the indented line after it has no event to join.
+            assert_eq!(lines_of(&events), expected, "{extra:?}");
+            assert_eq!(events[0].span.len, 37, "{extra:?}");
+        }
+    }
+
+    #[test]
+    fn evidence_levels() {
+        assert_eq!(evidence("\tat a.B.c(B.java:1)"), Evidence::Strong);
+        assert_eq!(evidence("Caused by: java.io.IOException"), Evidence::Strong);
+        assert_eq!(
+            evidence("Traceback (most recent call last):"),
+            Evidence::Strong
+        );
+        assert_eq!(evidence("... 12 more"), Evidence::Strong);
+        assert_eq!(
+            evidence("ZeroDivisionError: division by zero"),
+            Evidence::Weak
+        );
+        assert_eq!(evidence("System.InvalidOperationException"), Evidence::Weak);
+        assert_eq!(evidence("Error: odd"), Evidence::None);
+        assert_eq!(evidence("at least one"), Evidence::None);
+        assert_eq!(evidence("   "), Evidence::None);
+        assert_eq!(evidence("my Error: x"), Evidence::None);
     }
 }
