@@ -1,0 +1,51 @@
+{
+  "source": {
+    "name": "csv.log",
+    "encoding": "UTF-8"
+  },
+  "schemas": [
+    {
+      "format": "csv",
+      "confidence": 1.0,
+      "message": null,
+      "fields": [
+        {
+          "name": "time",
+          "type": "timestamp",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "level",
+          "type": "level",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "user",
+          "type": "string",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "ip",
+          "type": "ipv4",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "message",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        }
+      ]
+    }
+  ],
+  "templates": []
+}

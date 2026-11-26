@@ -1,0 +1,4 @@
+time,level,user,ip,message
+2026-11-24T10:00:00Z,INFO,bob,10.0.0.7,"login ok, session 17 opened"
+2026-11-24T10:00:01Z,WARN,,10.0.0.8,disk 97 percent full
+2026-11-24T10:00:02Z,INFO,alice,10.0.0.9,"say ""hi"""

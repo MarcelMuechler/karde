@@ -4,6 +4,7 @@
 //! A parser only splits a line into named values ([`Record`]). Field definitions, types and
 //! optionality are derived here, the same way for every format.
 
+pub mod csv;
 pub mod json;
 pub mod logfmt;
 pub mod syslog;
@@ -89,14 +90,21 @@ pub fn detect(sample: &[&str]) -> Option<Detection> {
     if lines.is_empty() {
         return None;
     }
-    let mut scores: Vec<(&'static dyn FormatParser, f32)> =
-        PARSERS.iter().map(|&p| (p, score(p, &lines))).collect();
+    let mut scores: Vec<(Box<dyn FormatParser>, f32)> = PARSERS
+        .iter()
+        .map(|&p| (Box::new(p) as Box<dyn FormatParser>, score(p, &lines)))
+        .collect();
+    if let Some(csv) = csv::Csv::discover(&lines) {
+        // The header row is no record.
+        let s = score(&csv, &csv.records(&lines));
+        scores.push((Box::new(csv), s));
+    }
     scores.sort_by(|a, b| b.1.total_cmp(&a.1));
-    let (parser, best) = scores[0];
     let runner_up = scores.get(1).map_or(0.0, |s| s.1);
+    let (parser, best) = scores.swap_remove(0);
     let (parser, best): (Box<dyn FormatParser>, f32) =
         if best - runner_up >= MIN_MARGIN && best >= MIN_SCORE {
-            (Box::new(parser), best)
+            (parser, best)
         } else {
             let text = text::TextParser::discover(&lines)?;
             let s = score(&text, &lines);
