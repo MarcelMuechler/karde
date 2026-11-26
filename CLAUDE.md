@@ -67,6 +67,7 @@ One crate with `lib` (engine) and `bin` (CLI). A workspace only once a second cr
 - `src/main.rs` – CLI (`inspect`, `parse`)
 - `tests/golden/` – golden tests of the output; accept changes with `UPDATE_GOLDEN=1 cargo test --test golden`
 - `examples/benchmark.rs` – quality benchmark against Loghub-2.0 (see `benchmarks/README.md`)
+- `examples/perf.rs` – throughput, time to first event, peak RSS, order stability
 
 ## Commands
 

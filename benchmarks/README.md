@@ -54,3 +54,17 @@ and commit the new baseline together with the change.
 - **Proxifier FA ≈ 0.82 by design:** the ground truth treats `chrome.exe *64` as one program
   name; loglens makes `*64` a separate optional field. Separate fields can be joined downstream,
   a wrongly merged field cannot be split again.
+
+## Performance
+
+```
+cargo run --release --example perf      # needs benchmarks/data (fetch-loghub.sh)
+```
+
+Per Loghub-2.0 dataset, the 2k file repeated 25 times (≈ 50k lines) runs through the engine like
+`loglens parse` (JSON Lines into a sink): throughput (MB/s, thousand events/s), time until the
+first event (sampling + discovery), and order stability: the 2k file and a deterministically
+shuffled copy must give the same format and fields (`stable`); `tpl` is the share of template
+texts both runs have in common. Peak RSS is printed for the whole run (Linux). Each run is
+compared with the previous one on the same machine (`target/perf-last.tsv`); timings are not
+checked in CI because shared runners are too noisy.
