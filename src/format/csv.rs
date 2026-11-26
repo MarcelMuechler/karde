@@ -1,0 +1,239 @@
+//! CSV and TSV: delimiter, quoting (RFC 4180) and an optional header row, discovered from the
+//! sample.
+//!
+//! Only `,`, `;` and tab count as delimiters; `|`-separated headers in front of a free-text
+//! message are text logs (#7). A line is a record only with exactly the discovered column count,
+//! so text that merely contains commas does not pass. Quoted fields spanning several lines are not
+//! joined: their lines stay raw.
+
+use super::{FormatParser, Record};
+use crate::model::{DataType, Format, Value};
+use crate::tokens;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Csv {
+    delimiter: char,
+    /// Column names: from the header row, else `field_1`, `field_2`, ….
+    names: Vec<String>,
+    /// The header row itself; it is no event and stays raw.
+    header: Option<String>,
+}
+
+/// Fewer columns are too common in text (`10:00:00,001 INFO ...`).
+const MIN_COLUMNS: usize = 3;
+/// Share of sample lines that must have the most common column count.
+// ponytail: fixed threshold like format::MIN_SCORE; calibration belongs to #63.
+const MIN_CONSISTENT: f32 = 0.9;
+
+/// Splits a line into cells. `None` for broken quoting: a quote inside an unquoted cell, text
+/// after a closing quote, an unclosed quote. Unquoted cells are trimmed of spaces.
+fn split(line: &str, delimiter: char) -> Option<Vec<String>> {
+    let mut cells = Vec::new();
+    let mut rest = line;
+    loop {
+        let trimmed = rest.trim_start_matches(' ');
+        let (cell, after) = match trimmed.strip_prefix('"') {
+            Some(quoted) => {
+                let (cell, after) = unquote(quoted)?;
+                let after = after.trim_start_matches(' ');
+                (cell, after)
+            }
+            None => {
+                let end = rest.find(delimiter).unwrap_or(rest.len());
+                let cell = rest[..end].trim_matches(' ');
+                if cell.contains('"') {
+                    return None;
+                }
+                (cell.to_string(), &rest[end..])
+            }
+        };
+        cells.push(cell);
+        match after.strip_prefix(delimiter) {
+            Some(next) => rest = next,
+            None if after.is_empty() => return Some(cells),
+            None => return None,
+        }
+    }
+}
+
+/// Content of a quoted cell after its opening `"` (`""` is a quote) and the rest of the line.
+fn unquote(s: &str) -> Option<(String, &str)> {
+    let mut cell = String::new();
+    let mut chars = s.char_indices();
+    while let Some((i, c)) = chars.next() {
+        if c != '"' {
+            cell.push(c);
+        } else if s[i + 1..].starts_with('"') {
+            cell.push('"');
+            chars.next();
+        } else {
+            return Some((cell, &s[i + 1..]));
+        }
+    }
+    None
+}
+
+impl Csv {
+    /// Delimiter with the most columns that splits nearly all lines into the same count; the
+    /// first line is the header if it looks like one ([`is_header`]).
+    pub fn discover(sample: &[&str]) -> Option<Self> {
+        let (delimiter, columns) = [',', '\t', ';']
+            .into_iter()
+            .filter_map(|d| Some((d, consistent_columns(sample, d)?)))
+            .max_by_key(|&(_, n)| n)?;
+        let rows: Vec<Vec<String>> = sample
+            .iter()
+            .filter_map(|l| split(l, delimiter))
+            .filter(|c| c.len() == columns)
+            .collect();
+        let first = split(sample[0], delimiter).filter(|_| sample.len() > 1);
+        let (names, header) = match first {
+            Some(first) if is_header(&first, &rows[1..]) => (first, Some(sample[0].to_string())),
+            _ => ((1..=columns).map(|i| format!("field_{i}")).collect(), None),
+        };
+        Some(Self {
+            delimiter,
+            names,
+            header,
+        })
+    }
+
+    /// Lines of the sample that are records, i.e. without the header row.
+    pub fn records<'a>(&self, sample: &[&'a str]) -> Vec<&'a str> {
+        let skip = usize::from(self.header.is_some());
+        sample.iter().skip(skip).copied().collect()
+    }
+}
+
+/// Most common column count, if it is at least [`MIN_COLUMNS`] and shared by nearly all lines.
+fn consistent_columns(sample: &[&str], delimiter: char) -> Option<usize> {
+    let counts: Vec<usize> = sample
+        .iter()
+        .map(|l| split(l, delimiter).map_or(0, |c| c.len()))
+        .collect();
+    let share = |n: usize| counts.iter().filter(|&&c| c == n).count();
+    let n = counts.iter().copied().max_by_key(|&n| (share(n), n))?;
+    (n >= MIN_COLUMNS && share(n) as f32 >= MIN_CONSISTENT * counts.len() as f32).then_some(n)
+}
+
+/// The first row is a header if its cells are distinct, non-empty names, and at least one
+/// column has a typed value (number, timestamp, …) in every other row: then the first row
+/// differs in kind from the data. With only text columns it cannot be told apart, and the row
+/// stays data.
+fn is_header(first: &[String], data: &[Vec<String>]) -> bool {
+    if first.len() != data.first().map_or(0, Vec::len) {
+        return false;
+    }
+    let name = |c: &String| !c.is_empty() && tokens::classify(c) == DataType::String;
+    let distinct = first
+        .iter()
+        .enumerate()
+        .all(|(i, c)| !first[..i].contains(c));
+    let typed_column = (0..first.len()).any(|i| {
+        data.iter()
+            .all(|r| !r[i].is_empty() && !matches!(tokens::classify(&r[i]), DataType::String))
+    });
+    first.iter().all(name) && distinct && typed_column
+}
+
+impl FormatParser for Csv {
+    fn format(&self) -> Format {
+        Format::Csv
+    }
+
+    /// Empty cells are missing fields; all values are text, their type is inferred later.
+    fn parse(&self, line: &str) -> Option<Record> {
+        if self.header.as_deref() == Some(line) {
+            return None;
+        }
+        let cells = split(line, self.delimiter)?;
+        if cells.len() != self.names.len() {
+            return None;
+        }
+        Some(
+            self.names
+                .iter()
+                .zip(cells)
+                .filter(|(_, c)| !c.is_empty())
+                .map(|(n, c)| (n.clone(), Value::Str(c)))
+                .collect(),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cells(line: &str, d: char) -> Option<Vec<String>> {
+        split(line, d)
+    }
+
+    #[test]
+    fn quoting() {
+        assert_eq!(
+            cells(r#"a, "b,c" ,"say ""hi""",,"""#, ','),
+            Some(vec![
+                "a".into(),
+                "b,c".into(),
+                r#"say "hi""#.into(),
+                "".into(),
+                "".into()
+            ])
+        );
+        for bad in [r#"a,b"c,d"#, r#"a,"b"c,d"#, r#"a,"b,c"#] {
+            assert_eq!(cells(bad, ','), None, "{bad}");
+        }
+        assert_eq!(
+            cells("x\ty z\t", '\t'),
+            Some(vec!["x".into(), "y z".into(), "".into()])
+        );
+    }
+
+    #[test]
+    fn header_and_delimiter() {
+        let sample = [
+            "time,level,user,message",
+            "2026-11-24T10:00:00Z,INFO,bob,\"login ok, welcome\"",
+            "2026-11-24T10:00:01Z,WARN,,disk full",
+        ];
+        let csv = Csv::discover(&sample).unwrap();
+        assert_eq!(csv.delimiter, ',');
+        assert_eq!(csv.names, ["time", "level", "user", "message"]);
+        assert_eq!(csv.parse(sample[0]), None);
+        assert_eq!(csv.records(&sample), sample[1..]);
+        let r = csv.parse(sample[2]).unwrap();
+        let keys: Vec<&str> = r.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(keys, ["time", "level", "message"]);
+        assert_eq!(csv.parse("a,b"), None);
+    }
+
+    #[test]
+    fn without_header() {
+        // Only text columns: the first row cannot be told apart, so it is data.
+        let sample = ["alice;berlin;red", "bob;paris;blue"];
+        let csv = Csv::discover(&sample).unwrap();
+        assert_eq!((csv.delimiter, csv.header.as_deref()), (';', None));
+        assert_eq!(csv.names, ["field_1", "field_2", "field_3"]);
+        assert!(csv.parse(sample[0]).is_some());
+        let tsv = ["1\t2\t3", "4\t5\t6"];
+        assert_eq!(Csv::discover(&tsv).unwrap().delimiter, '\t');
+    }
+
+    #[test]
+    fn text_logs_are_not_csv() {
+        for sample in [
+            // One comma: two columns only.
+            &[
+                "2026-11-24 10:00:00,001 INFO a: x",
+                "2026-11-24 10:00:01,002 INFO a: y",
+            ][..],
+            // Varying comma counts.
+            &["a, b, c happened", "d happened", "e, f", "g, h, i, j"],
+            // JSON: quotes in unquoted cells.
+            &[r#"{"a":1,"b":2,"c":3}"#, r#"{"a":4,"b":5,"c":6}"#],
+        ] {
+            assert_eq!(Csv::discover(sample), None, "{sample:?}");
+        }
+    }
+}

@@ -1,0 +1,85 @@
+{
+  "source": {
+    "name": "syslog3164.log",
+    "encoding": "UTF-8"
+  },
+  "schemas": [
+    {
+      "format": "syslog3164",
+      "confidence": 1.0,
+      "message": "message",
+      "fields": [
+        {
+          "name": "priority",
+          "type": "int",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "timestamp",
+          "type": "timestamp",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "hostname",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "app_name",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "procid",
+          "type": "int",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "message",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        }
+      ]
+    }
+  ],
+  "templates": [
+    {
+      "id": 0,
+      "template": "'su root' failed for lonvick on <*>",
+      "params": [
+        "path"
+      ],
+      "events": 1,
+      "fingerprint": "800ad7418e9cde49"
+    },
+    {
+      "id": 1,
+      "template": "Accepted publickey for bob from <*> port <*>",
+      "params": [
+        "ipv4",
+        "int"
+      ],
+      "events": 1,
+      "fingerprint": "3900e7c95423a1cb"
+    },
+    {
+      "id": 2,
+      "template": "eth0: link up",
+      "params": [],
+      "events": 1,
+      "fingerprint": "a8fda6ed85632faf"
+    }
+  ]
+}

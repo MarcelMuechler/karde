@@ -1,0 +1,3 @@
+{"line":1,"offset":0,"len":37,"schema":0,"fields":{"field_1":"2026-11-24 10:00:00","field_2":"INFO","field_3":"app","message":"started"},"template":0}
+{"line":2,"offset":38,"len":115,"schema":0,"fields":{"field_1":"2026-11-24 10:00:01","field_2":"ERROR","field_3":"app","message":"request failed"},"template":1,"continuation":["java.lang.IllegalStateException: boom","\tat a.B.c(B.java:1)","\t... 3 more"]}
+{"line":6,"offset":154,"len":42,"schema":0,"fields":{"field_1":"2026-11-24 10:00:02","field_2":"INFO","field_3":"app","message":"request done"},"template":2}

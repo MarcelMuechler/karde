@@ -1,0 +1,66 @@
+{
+  "source": {
+    "name": "multiline.log",
+    "encoding": "UTF-8"
+  },
+  "schemas": [
+    {
+      "format": "text",
+      "confidence": 1.0,
+      "message": "message",
+      "fields": [
+        {
+          "name": "field_1",
+          "type": "timestamp",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "field_2",
+          "type": "level",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "field_3",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "message",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        }
+      ]
+    }
+  ],
+  "templates": [
+    {
+      "id": 0,
+      "template": "started",
+      "params": [],
+      "events": 1,
+      "fingerprint": "858f8bea09067780"
+    },
+    {
+      "id": 1,
+      "template": "request failed",
+      "params": [],
+      "events": 1,
+      "fingerprint": "ab56809d6c95f0c3"
+    },
+    {
+      "id": 2,
+      "template": "request done",
+      "params": [],
+      "events": 1,
+      "fingerprint": "5317043ff2266454"
+    }
+  ]
+}
