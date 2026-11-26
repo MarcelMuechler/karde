@@ -301,12 +301,16 @@ pub fn compound_timestamp(tokens: &[&str]) -> usize {
         let p: Vec<&str> = t.split(['/', '.']).collect();
         (2..=3).contains(&p.len()) && p.iter().all(|x| x.len() == 2 && digits(x))
     };
+    // A trailing year only completes a date without one (#127).
+    let year_missing;
     if MONTHS.contains(&at(i))
         && (1..=2).contains(&at(i + 1).len())
         && num(at(i + 1), at(i + 1).len(), 31)
     {
         i += 2;
+        year_missing = true;
     } else if date(at(i)) == Some("") || short_date(at(i)) {
+        year_missing = short_date(at(i)) && at(i).len() == 5;
         i += 1;
     } else {
         return 0;
@@ -315,7 +319,7 @@ pub fn compound_timestamp(tokens: &[&str]) -> usize {
         return 0;
     }
     i += 1;
-    if num(at(i), 4, 9999) {
+    if year_missing && num(at(i), 4, 9999) {
         i += 1;
     }
     if !at(i).is_empty() && (zone(at(i)) || matches!(at(i), "UTC" | "GMT")) {
@@ -475,6 +479,8 @@ mod tests {
         assert_eq!(n("Sun Dec 04 04:47:44 2005 rest"), 5);
         assert_eq!(n("2015-10-18 18:01:47,978 INFO"), 2);
         assert_eq!(n("2015-10-18 18:01:47 +0100 INFO"), 3);
+        // A date with year takes no trailing number as year (#127).
+        assert_eq!(n("2017-05-16 00:00:04.500 2931 INFO"), 2);
         assert_eq!(n("2015-10-18 18:01:47 UTC"), 3);
         assert_eq!(n("17/06/09 20:10:40 INFO"), 2);
         assert_eq!(n("10.30 16:49:06"), 2);
