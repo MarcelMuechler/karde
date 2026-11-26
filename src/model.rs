@@ -20,6 +20,10 @@ impl Confidence {
     pub fn get(self) -> f32 {
         self.0
     }
+
+    pub fn min(self, other: Self) -> Self {
+        Self(self.0.min(other.0))
+    }
 }
 
 /// Origin of the data.
@@ -95,8 +99,20 @@ pub struct Schema {
     pub fields: Vec<FieldDef>,
     /// Index of the field holding the free-text message (input for template mining).
     pub message: Option<usize>,
-    /// How certain is it that the lines follow this schema (e.g. the format detection score)?
+    /// How certain is it that the lines follow this schema: the format detection score, lowered
+    /// by [`Schema::validation`].
     pub confidence: Confidence,
+    /// Check on sample lines the schema was not derived from; `None` if the sample was too small.
+    pub validation: Option<Validation>,
+}
+
+/// How a format and schema derived from one part of the sample fit the other part (#59).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Validation {
+    /// Non-blank validation lines.
+    pub lines: usize,
+    /// Share of them that parse and fit the schema derived from the other part.
+    pub fit: Confidence,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -361,6 +377,7 @@ mod tests {
             ],
             message: Some(2),
             confidence: Confidence::CERTAIN,
+            validation: None,
         };
         let text_b = Schema {
             format: Format::Text,
@@ -371,6 +388,7 @@ mod tests {
             ],
             message: Some(2),
             confidence: Confidence::CERTAIN,
+            validation: None,
         };
         let json = Schema {
             format: Format::JsonLines,
@@ -388,6 +406,7 @@ mod tests {
             ],
             message: None,
             confidence: Confidence::CERTAIN,
+            validation: None,
         };
         Structure {
             source: Source {

@@ -182,6 +182,7 @@ pub fn schema(structure: &Structure) -> J {
             json!({
                 "format": format_name(s.format),
                 "confidence": confidence(s.confidence),
+                "validation": s.validation.map(|v| json!({"lines": v.lines, "fit": confidence(v.fit)})),
                 "message": s.message.map(|i| &s.fields[i].name),
                 "fields": s.fields.iter().map(field).collect::<Vec<_>>(),
             })

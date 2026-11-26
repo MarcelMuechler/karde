@@ -129,10 +129,34 @@ fn sniff_encoding(head: &[u8]) -> Encoding {
         invalid |= !chunk.invalid().is_empty();
     }
     let c1_or_nul = head.iter().any(|&b| b == 0 || (0x80..0xa0).contains(&b));
-    match invalid && !c1_or_nul {
+    match invalid && !c1_or_nul && latin1_words(&head[..end]) {
         true => Encoding::Latin1,
         false => Encoding::Utf8,
     }
+}
+
+/// Every run of high bytes is short and touches an ASCII letter, as accented letters in words
+/// do (`café`, `Größe`, `Über`); binary garbage does not (#121).
+fn latin1_words(head: &[u8]) -> bool {
+    let letter = |i: Option<usize>| {
+        i.and_then(|i| head.get(i))
+            .is_some_and(u8::is_ascii_alphabetic)
+    };
+    let mut i = 0;
+    while i < head.len() {
+        if head[i].is_ascii() {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < head.len() && !head[i].is_ascii() {
+            i += 1;
+        }
+        if i - start > 3 || !(letter(start.checked_sub(1)) || letter(Some(i))) {
+            return false;
+        }
+    }
+    true
 }
 
 #[cfg(test)]
@@ -184,6 +208,10 @@ mod tests {
             (b"caf\xc3\xa9 \xe9\n", Encoding::Utf8),
             // 0x80..0xA0 differs between Latin-1 and Windows-1252: no guess.
             (b"\x93quoted\x94 caf\xe9\n", Encoding::Utf8),
+            (b"Gr\xf6\xdfe \xdcber caf\xe9\n", Encoding::Latin1),
+            // Binary garbage in ASCII text is no Latin-1 (#121).
+            (b"ok\n\xff\xfe garbage\n", Encoding::Utf8),
+            (b"ab\xe9\xe9\xe9\xe9cd\n", Encoding::Utf8),
             // Multi-byte character cut off by the buffer end.
             (b"abc \xc3", Encoding::Utf8),
         ] {

@@ -6,7 +6,11 @@
   "schemas": [
     {
       "format": "logfmt",
-      "confidence": 0.9231,
+      "confidence": 0.6667,
+      "validation": {
+        "lines": 6,
+        "fit": 0.6667
+      },
       "message": null,
       "fields": [
         {
@@ -56,7 +60,7 @@
           "type": "duration",
           "optional": true,
           "extraction": 1.0,
-          "type_confidence": 0.9091
+          "type_confidence": 0.8333
         },
         {
           "name": "mac",

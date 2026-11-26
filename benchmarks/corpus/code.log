@@ -1,0 +1,40 @@
+import os
+import sys
+from collections import defaultdict
+
+DEFAULT_LIMIT = 100
+
+
+def read_entries(path, limit=DEFAULT_LIMIT):
+    entries = []
+    with open(path, encoding="utf-8") as handle:
+        for number, line in enumerate(handle, start=1):
+            if number > limit:
+                break
+            entries.append(line.rstrip("\n"))
+    return entries
+
+
+def group_by_prefix(entries):
+    groups = defaultdict(list)
+    for entry in entries:
+        prefix = entry.split(":", 1)[0]
+        groups[prefix].append(entry)
+    return groups
+
+
+class Report:
+    def __init__(self, groups):
+        self.groups = groups
+
+    def render(self):
+        lines = []
+        for prefix, items in sorted(self.groups.items()):
+            lines.append(f"{prefix}: {len(items)} entries")
+        return "\n".join(lines)
+
+
+if __name__ == "__main__":
+    report = Report(group_by_prefix(read_entries(sys.argv[1])))
+    print(report.render())
+    sys.exit(0 if os.environ.get("STRICT") is None else 1)
