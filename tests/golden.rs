@@ -52,3 +52,23 @@ fn golden() {
         "output differs from {failed:?}; if intended, run UPDATE_GOLDEN=1 cargo test --test golden"
     );
 }
+
+/// The schema document is a profile: parsing with it gives the same events as discovery (#13).
+#[test]
+fn schema_is_a_profile() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
+    for entry in fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|e| e != "log") {
+            continue;
+        }
+        let (jsonl, schema) = render(&path);
+        let doc: serde_json::Value = serde_json::from_str(&schema).unwrap();
+        let schema = loglens::profile::read(&doc).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+        let input = Input::from_reader("x", File::open(&path).unwrap()).unwrap();
+        let (structure, mut events) = loglens::discover::with_schema(input, schema).unwrap();
+        let mut again = Vec::new();
+        output::write_events(&mut again, &structure, &mut events).unwrap();
+        assert_eq!(String::from_utf8(again).unwrap(), jsonl, "{path:?}");
+    }
+}

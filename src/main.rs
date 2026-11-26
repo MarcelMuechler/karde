@@ -1,38 +1,68 @@
 use std::fs::File;
-use std::io::{self, BufWriter, Write};
+use std::io::{self, BufReader, BufWriter, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
-use loglens::discover::discover;
+use loglens::discover::{Events, discover, with_schema};
 use loglens::input::Input;
 use loglens::model::Structure;
 use loglens::output::{self, Counts};
+use loglens::profile;
 
 /// Templates listed by `inspect`.
 const TOP_TEMPLATES: usize = 10;
 
 const USAGE: &str = "\
-usage: loglens inspect <file>
-       loglens parse <file> [--schema <out.json>]
+usage: loglens inspect <file> [--profile <profile.json>]
+       loglens parse <file> [--schema <out.json>] [--profile <profile.json>]
 
 <file> may be `-` for stdin.
-  inspect   summary of the detected format and fields
-  parse     structured events as JSON Lines on stdout;
-            --schema writes the detected schema as JSON";
+  inspect    summary of the detected format and fields
+  parse      structured events as JSON Lines on stdout
+  --schema   write the detected schema as JSON; it is also a profile
+  --profile  parse with a saved schema instead of discovering one";
+
+/// Parsed command line.
+struct Args<'a> {
+    command: &'a str,
+    file: &'a str,
+    schema: Option<&'a str>,
+    profile: Option<&'a str>,
+}
+
+fn args(args: &[String]) -> Option<Args<'_>> {
+    let (command, rest) = args.split_first()?;
+    let (mut file, mut schema, mut profile) = (None, None, None);
+    let mut it = rest.iter().map(String::as_str);
+    while let Some(arg) = it.next() {
+        let slot = match arg {
+            "--schema" if command == "parse" => &mut schema,
+            "--profile" => &mut profile,
+            a if a.starts_with("--") => return None,
+            a => {
+                file.replace(a).is_none().then_some(())?;
+                continue;
+            }
+        };
+        slot.replace(it.next()?).is_none().then_some(())?;
+    }
+    matches!(command.as_str(), "inspect" | "parse").then_some(Args {
+        command,
+        file: file?,
+        schema,
+        profile,
+    })
+}
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let result = match args[..] {
-        ["inspect", file] => inspect(file),
-        ["parse", file] => parse(file, None),
-        ["parse", file, "--schema", schema] | ["parse", "--schema", schema, file] => {
-            parse(file, Some(schema))
-        }
-        _ => {
-            eprintln!("{USAGE}");
-            return ExitCode::from(2);
-        }
+    let raw: Vec<String> = std::env::args().skip(1).collect();
+    let Some(args) = args(&raw) else {
+        eprintln!("{USAGE}");
+        return ExitCode::from(2);
+    };
+    let result = match args.command {
+        "inspect" => inspect(&args),
+        _ => parse(&args),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -45,13 +75,26 @@ fn main() -> ExitCode {
     }
 }
 
-fn parse(file: &str, schema: Option<&str>) -> io::Result<()> {
-    let (mut structure, mut events) = discover(Input::open(Path::new(file))?)?;
+/// Discovers the structure, or takes it from the profile.
+fn open(args: &Args) -> io::Result<(Structure, Events)> {
+    let input = Input::open(Path::new(args.file))?;
+    let Some(path) = args.profile else {
+        return discover(input);
+    };
+    let invalid = |e: String| io::Error::new(io::ErrorKind::InvalidData, format!("{path}: {e}"));
+    let doc: serde_json::Value = serde_json::from_reader(BufReader::new(File::open(path)?))
+        .map_err(|e| invalid(e.to_string()))?;
+    let schema = profile::read(&doc).map_err(invalid)?;
+    with_schema(input, schema)
+}
+
+fn parse(args: &Args) -> io::Result<()> {
+    let (mut structure, mut events) = open(args)?;
     let mut out = BufWriter::new(io::stdout().lock());
     output::write_events(&mut out, &structure, &mut events)?;
     out.flush()?;
     // Templates are complete only after the last event, so the schema is written last.
-    if let Some(path) = schema {
+    if let Some(path) = args.schema {
         structure.templates = events.templates();
         let mut w = BufWriter::new(File::create(path)?);
         serde_json::to_writer_pretty(&mut w, &output::schema(&structure))?;
@@ -61,8 +104,8 @@ fn parse(file: &str, schema: Option<&str>) -> io::Result<()> {
     Ok(())
 }
 
-fn inspect(file: &str) -> io::Result<()> {
-    let (mut structure, mut events) = discover(Input::open(Path::new(file))?)?;
+fn inspect(args: &Args) -> io::Result<()> {
+    let (mut structure, mut events) = open(args)?;
     let counts = output::write_events(&mut io::sink(), &structure, &mut events)?;
     structure.templates = events.templates();
     let mut out = io::stdout().lock();

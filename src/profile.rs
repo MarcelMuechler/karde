@@ -1,0 +1,287 @@
+//! A schema document ([`crate::output::schema`]) read back as a profile (#13): parse new input
+//! of the same format without discovery.
+//!
+//! Only what parsing needs is read: format, fields, message field and the declarative parser
+//! description (#56). Templates, validation and the source are run results and ignored.
+
+use serde_json::Value as J;
+
+use crate::model::{
+    Confidence, DataType, FieldDef, Format, ParserSpec, Schema, Semantic, TextBoundary, TextColumn,
+    TokenKind,
+};
+use crate::output::{PROFILE_VERSION, format_name, token_kind_name};
+
+type Result<T> = std::result::Result<T, String>;
+
+/// The schema of a profile document. Errors name what is missing or invalid.
+pub fn read(doc: &J) -> Result<Schema> {
+    match doc.get("version").and_then(J::as_u64) {
+        Some(PROFILE_VERSION) => {}
+        Some(v) => {
+            return Err(format!(
+                "unsupported profile version {v}, expected {PROFILE_VERSION}"
+            ));
+        }
+        None => return Err("not a profile: missing \"version\"".into()),
+    }
+    let schemas = doc
+        .get("schemas")
+        .and_then(J::as_array)
+        .ok_or("missing \"schemas\"")?;
+    let [schema] = schemas.as_slice() else {
+        return Err(format!(
+            "a profile needs exactly one schema, found {}",
+            schemas.len()
+        ));
+    };
+    let format = str_of(schema, "format")?;
+    let format = [
+        Format::JsonLines,
+        Format::Logfmt,
+        Format::Csv,
+        Format::Syslog3164,
+        Format::Syslog5424,
+        Format::Text,
+    ]
+    .into_iter()
+    .find(|f| format_name(*f) == format)
+    .ok_or_else(|| format!("unknown format {format:?}"))?;
+    let fields = fields(schema.get("fields"))?;
+    let message = match schema.get("message") {
+        None | Some(J::Null) => None,
+        Some(m) => {
+            let m = m.as_str().ok_or("\"message\" must be a field name")?;
+            Some(
+                fields
+                    .iter()
+                    .position(|f| f.name == m)
+                    .ok_or_else(|| format!("message field {m:?} is not a field"))?,
+            )
+        }
+    };
+    Ok(Schema {
+        format,
+        fields,
+        message,
+        confidence: confidence(schema, "confidence")?,
+        validation: None,
+        parser: parser(schema.get("parser").unwrap_or(&J::Null))?,
+    })
+}
+
+fn str_of<'a>(j: &'a J, key: &str) -> Result<&'a str> {
+    j.get(key)
+        .and_then(J::as_str)
+        .ok_or_else(|| format!("missing string {key:?}"))
+}
+
+fn usize_of(j: &J, key: &str) -> Result<usize> {
+    j.get(key)
+        .and_then(J::as_u64)
+        .map(|n| n as usize)
+        .ok_or_else(|| format!("missing number {key:?}"))
+}
+
+fn bool_of(j: &J, key: &str) -> Result<bool> {
+    j.get(key)
+        .and_then(J::as_bool)
+        .ok_or_else(|| format!("missing bool {key:?}"))
+}
+
+fn confidence(j: &J, key: &str) -> Result<Confidence> {
+    j.get(key)
+        .and_then(J::as_f64)
+        .and_then(|c| Confidence::new(c as f32))
+        .ok_or_else(|| format!("{key:?} must be a number in 0..=1"))
+}
+
+fn fields(j: Option<&J>) -> Result<Vec<FieldDef>> {
+    let list = j.and_then(J::as_array).ok_or("missing \"fields\"")?;
+    let fields = list.iter().map(field).collect::<Result<Vec<_>>>()?;
+    match fields
+        .iter()
+        .enumerate()
+        .find(|(i, f)| fields[..*i].iter().any(|o| o.name == f.name))
+    {
+        Some((_, f)) => Err(format!("duplicate field {:?}", f.name)),
+        None => Ok(fields),
+    }
+}
+
+fn field(j: &J) -> Result<FieldDef> {
+    let name = str_of(j, "name")?;
+    let semantic = match j.get("semantic") {
+        None | Some(J::Null) => None,
+        Some(s) => Some(Semantic {
+            meaning: str_of(s, "meaning")?.into(),
+            confidence: confidence(s, "confidence")?,
+        }),
+    };
+    Ok(FieldDef {
+        name: name.into(),
+        data_type: data_type(j).map_err(|e| format!("field {name:?}: {e}"))?,
+        optional: bool_of(j, "optional")?,
+        extraction: confidence(j, "extraction")?,
+        type_confidence: confidence(j, "type_confidence")?,
+        semantic,
+    })
+}
+
+fn data_type(j: &J) -> Result<DataType> {
+    match str_of(j, "type")? {
+        "object" => Ok(DataType::Object(fields(j.get("fields"))?)),
+        "array" => Ok(DataType::Array(Box::new(data_type(
+            j.get("items").ok_or("missing \"items\"")?,
+        )?))),
+        name => simple_type(name),
+    }
+}
+
+fn simple_type(name: &str) -> Result<DataType> {
+    DataType::SIMPLE
+        .into_iter()
+        .find(|t| t.name() == name)
+        .ok_or_else(|| format!("unknown type {name:?}"))
+}
+
+fn token_kind(name: &str) -> Result<TokenKind> {
+    use TokenKind::*;
+    [Word, Bracket, Quoted, Colon, Dash, Pipe]
+        .into_iter()
+        .find(|k| token_kind_name(*k) == name)
+        .ok_or_else(|| format!("unknown token kind {name:?}"))
+}
+
+fn parser(j: &J) -> Result<ParserSpec> {
+    if j.is_null() {
+        return Ok(ParserSpec::Fixed);
+    }
+    if let Some(d) = j.get("delimiter") {
+        let mut chars = d.as_str().unwrap_or_default().chars();
+        let (Some(delimiter), None) = (chars.next(), chars.next()) else {
+            return Err("\"delimiter\" must be one character".into());
+        };
+        let names = j
+            .get("names")
+            .and_then(J::as_array)
+            .and_then(|n| n.iter().map(|v| v.as_str().map(String::from)).collect())
+            .ok_or("missing \"names\"")?;
+        let header = j.get("header").and_then(J::as_str).map(String::from);
+        return Ok(ParserSpec::Csv {
+            delimiter,
+            names,
+            header,
+        });
+    }
+    let b = j.get("boundary").ok_or("missing parser \"boundary\"")?;
+    let boundary = match b.get("count") {
+        Some(_) => TextBoundary::Count(usize_of(b, "count")?),
+        None => TextBoundary::After {
+            kind: token_kind(str_of(b, "after")?)?,
+            k: usize_of(b, "k")?,
+        },
+    };
+    let columns = j
+        .get("columns")
+        .and_then(J::as_array)
+        .ok_or("missing \"columns\"")?
+        .iter()
+        .map(|c| {
+            Ok(TextColumn {
+                token: token_kind(str_of(c, "token")?)?,
+                value: simple_type(str_of(c, "type")?)?,
+                optional: bool_of(c, "optional")?,
+                split: bool_of(c, "split")?,
+                extras_before: usize_of(c, "extras_before")?,
+            })
+        })
+        .collect::<Result<_>>()?;
+    Ok(ParserSpec::Text {
+        boundary,
+        columns,
+        extras_after: usize_of(j, "extras_after")?,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn doc(schema: J) -> J {
+        json!({"version": PROFILE_VERSION, "schemas": [schema]})
+    }
+
+    fn field(name: &str, ty: &str) -> J {
+        json!({"name": name, "type": ty, "optional": false, "extraction": 1.0, "type_confidence": 1.0})
+    }
+
+    #[test]
+    fn reads_nested_fields_and_fixed_parser() {
+        let mut obj = field("client", "object");
+        obj["fields"] = json!([field("ip", "ipv4")]);
+        let mut arr = field("tags", "array");
+        arr["items"] = json!({"type": "string"});
+        let schema = read(&doc(json!({
+            "format": "jsonl", "confidence": 0.5, "message": "msg",
+            "fields": [field("msg", "string"), obj, arr], "parser": null,
+        })))
+        .unwrap();
+        assert_eq!(schema.format, Format::JsonLines);
+        assert_eq!(schema.message, Some(0));
+        assert_eq!(schema.parser, ParserSpec::Fixed);
+        assert_eq!(schema.confidence.get(), 0.5);
+        assert!(
+            matches!(&schema.fields[1].data_type, DataType::Object(f) if f[0].data_type == DataType::Ipv4)
+        );
+        assert_eq!(
+            schema.fields[2].data_type,
+            DataType::Array(Box::new(DataType::String))
+        );
+    }
+
+    #[test]
+    fn rejects_what_it_cannot_parse_with() {
+        let ok = json!({"format": "logfmt", "confidence": 1.0, "fields": [field("a", "int")]});
+        assert!(read(&doc(ok.clone())).is_ok());
+        let cases = [
+            (json!({"schemas": [ok.clone()]}), "missing \"version\""),
+            (
+                json!({"version": 2, "schemas": [ok.clone()]}),
+                "unsupported profile version 2",
+            ),
+            (json!({"version": 1, "schemas": []}), "exactly one schema"),
+            (
+                doc(json!({"format": "xml", "confidence": 1.0, "fields": []})),
+                "unknown format",
+            ),
+            (
+                doc(
+                    json!({"format": "logfmt", "confidence": 1.0, "fields": [field("a", "int"), field("a", "int")]}),
+                ),
+                "duplicate field",
+            ),
+            (
+                doc(json!({"format": "logfmt", "confidence": 1.0, "fields": [field("a", "nope")]})),
+                "unknown type",
+            ),
+            (
+                doc(
+                    json!({"format": "logfmt", "confidence": 1.0, "message": "b", "fields": [field("a", "int")]}),
+                ),
+                "not a field",
+            ),
+            (
+                doc(
+                    json!({"format": "text", "confidence": 1.0, "fields": [], "parser": {"boundary": {"after": "comma", "k": 1}, "columns": [], "extras_after": 0}}),
+                ),
+                "unknown token kind",
+            ),
+        ];
+        for (d, expected) in cases {
+            let err = read(&d).unwrap_err();
+            assert!(err.contains(expected), "{err} / {expected}");
+        }
+    }
+}
