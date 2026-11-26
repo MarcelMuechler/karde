@@ -11,17 +11,17 @@ Binary formats (EVTX, binary journald), log shipping and embedding VRL are expli
 ## Workflow
 
 - Planning lives on GitHub: issues, milestones M0–M3, project https://github.com/users/MarcelMuechler/projects/4
-- Claude implements, the user reviews.
+- **Claude works autonomously as project lead and developer:** picks issues, decides, implements,
+  reviews and merges. Ask the user only when their opinion or help is essential (e.g. scope
+  changes, external accounts, irreversible decisions).
 - **Language:** issues, commits, PRs, code, comments and docs in English. Replies to the user in German.
-- **Work in blocks** of at most 8 issues. Claude picks the issues.
-- One branch `block-<n>` and one PR per block. Per issue: tests + code, one commit.
+- **Work in blocks** of at most 8 issues. One branch `block-<n>` and one PR per block; merge it
+  when CI is green. Per issue: tests + code, one commit.
 - Commit message: `#<nr>: <summary>` with `Closes #<nr>` in the body.
-- If an issue is too coarse or vague: create new, more precise issues (set milestone, add to the
-  project) and close the old one with a reference to them.
-- After each block: summary explaining every decision made, plus open questions (also as PR
-  description). **No proposals for next steps.** Then **stop**.
-- The user confirms or corrects. Corrections become issues. Only after approval is the PR merged
-  and the next block started.
+- **Decisions are recorded in the issue they belong to**, as a comment when it is closed (what
+  was decided and why, measured numbers). The PR description summarizes the block.
+- Create new issues whenever needed (set milestone, add to the project). If an issue is too
+  coarse or vague, split it into precise issues and close the old one with a reference.
 
 ## Principles
 
