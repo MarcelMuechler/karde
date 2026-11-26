@@ -1,0 +1,30 @@
+2026-11-24 10:00:00 INFO scheduler: Tick 0
+2026-11-24 10:00:01 INFO scheduler: Tick 1
+2026-11-24 10:00:02 INFO scheduler: Tick 2
+at least one worker is idle
+2026-11-24 10:00:03 INFO scheduler: Tick 3
+2026-11-24 10:00:04 INFO scheduler: Tick 4
+2026-11-24 10:00:05 INFO scheduler: Tick 5
+2026-11-24 10:00:06 INFO scheduler: Tick 6
+2026-11-24 10:00:07 INFO scheduler: Tick 7
+2026-11-24 10:00:08 INFO scheduler: Tick 8
+Error: something odd written by a script
+2026-11-24 10:00:09 INFO scheduler: Tick 9
+2026-11-24 10:00:10 INFO scheduler: Tick 10
+2026-11-24 10:00:11 INFO scheduler: Tick 11
+2026-11-24 10:00:12 INFO scheduler: Tick 12
+2026-11-24 10:00:13 INFO scheduler: Tick 13
+2026-11-24 10:00:14 INFO scheduler: Tick 14
+2026-11-24 10:00:15 INFO scheduler: Tick 15
+2026-11-24 10:00:16 INFO scheduler: Tick 16
+2026-11-24 10:00:17 INFO scheduler: Tick 17
+----
+2026-11-24 10:00:18 INFO scheduler: Tick 18
+2026-11-24 10:00:19 INFO scheduler: Tick 19
+2026-11-24 10:00:20 INFO scheduler: Tick 20
+2026-11-24 10:00:21 INFO scheduler: Tick 21
+2026-11-24 10:00:22 INFO scheduler: Tick 22
+2026-11-24 10:00:23 INFO scheduler: Tick 23
+2026-11-24 10:00:24 INFO scheduler: Tick 24
+2026-11-24 10:00:25 INFO scheduler: Tick 25
+2026-11-24 10:00:26 INFO scheduler: Tick 26

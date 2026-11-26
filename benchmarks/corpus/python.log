@@ -1,0 +1,12 @@
+2026-11-24 10:00:00,001 - app.worker - INFO - Job 17 started
+2026-11-24 10:00:00,250 - app.worker - ERROR - Job 17 failed
+Traceback (most recent call last):
+  File "/srv/app/worker.py", line 42, in run
+    result = compute(data)
+  File "/srv/app/calc.py", line 7, in compute
+    return 1 / value
+ZeroDivisionError: division by zero
+2026-11-24 10:00:01,000 - app.worker - INFO - Job 18 started
+2026-11-24 10:00:01,900 - app.worker - INFO - Job 18 finished in 0.9s
+2026-11-24 10:00:02,000 - app.api - WARNING - Retrying request 3/5
+2026-11-24 10:00:03,000 - app.api - INFO - Request ok

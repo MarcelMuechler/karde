@@ -1,0 +1,7 @@
+{"description": "Python logging: traceback with indented frames and a final exception line"}
+{"lines": [1, 1], "raw": false, "fields": ["2026-11-24 10:00:00,001", "app.worker", "INFO"], "message": "Job 17 started"}
+{"lines": [2, 8], "raw": false, "fields": ["2026-11-24 10:00:00,250", "app.worker", "ERROR"], "message": "Job 17 failed"}
+{"lines": [9, 9], "raw": false, "fields": ["2026-11-24 10:00:01,000", "app.worker", "INFO"], "message": "Job 18 started"}
+{"lines": [10, 10], "raw": false, "fields": ["2026-11-24 10:00:01,900", "app.worker", "INFO"], "message": "Job 18 finished in 0.9s"}
+{"lines": [11, 11], "raw": false, "fields": ["2026-11-24 10:00:02,000", "app.api", "WARNING"], "message": "Retrying request 3/5"}
+{"lines": [12, 12], "raw": false, "fields": ["2026-11-24 10:00:03,000", "app.api", "INFO"], "message": "Request ok"}

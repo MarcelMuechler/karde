@@ -1,0 +1,14 @@
+{"description": "CRLF, invalid UTF-8, blank line, truncated last line without newline"}
+{"lines": [1, 1], "raw": false, "fields": ["2026-11-24 10:00:00", "INFO", "net"], "message": "link check 0 ok"}
+{"lines": [2, 2], "raw": false, "fields": ["2026-11-24 10:00:01", "INFO", "net"], "message": "link check 1 ok"}
+{"lines": [3, 3], "raw": true}
+{"lines": [4, 4], "raw": false, "fields": ["2026-11-24 10:00:02", "INFO", "net"], "message": "link check 2 ok"}
+{"lines": [5, 5], "raw": false, "fields": ["2026-11-24 10:00:03", "INFO", "net"], "message": "link check 3 ok"}
+{"lines": [6, 6], "raw": false, "fields": ["2026-11-24 10:00:04", "INFO", "net"], "message": "link check 4 ok"}
+{"lines": [7, 7], "raw": true}
+{"lines": [8, 8], "raw": false, "fields": ["2026-11-24 10:00:05", "INFO", "net"], "message": "link check 5 ok"}
+{"lines": [9, 9], "raw": false, "fields": ["2026-11-24 10:00:06", "INFO", "net"], "message": "link check 6 ok"}
+{"lines": [10, 10], "raw": false, "fields": ["2026-11-24 10:00:07", "INFO", "net"], "message": "link check 7 ok"}
+{"lines": [11, 11], "raw": false, "fields": ["2026-11-24 10:00:08", "INFO", "net"], "message": "link check 8 ok"}
+{"lines": [12, 12], "raw": false, "fields": ["2026-11-24 10:00:09", "INFO", "net"], "message": "link check 9 ok"}
+{"lines": [13, 13], "raw": false, "fields": ["2026-11-24 10:00:10", "INFO", "net"], "message": "shutting do"}

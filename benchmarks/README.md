@@ -1,5 +1,24 @@
 # Benchmarks
 
+## Quality: hard corpus
+
+`benchmarks/corpus/` holds small synthetic files that Loghub lacks: stack traces (Java, Python,
+.NET), lines that only look like continuations, broken input (CRLF, invalid UTF-8, blank line,
+truncated last line), optional header fields and mixed formats. Each `<name>.log` has a
+`<name>.truth.jsonl` with one ground-truth event per line: `lines` (first and last line,
+inclusive), `raw`, and for structured events the header `fields` and the `message`. The files are
+`-text` in `.gitattributes`, so line endings stay as committed.
+
+The benchmark runs them first (no download needed) and compares with `corpus-baseline.tsv`:
+
+| Metric | Meaning |
+|---|---|
+| EA | Event accuracy: share of ground-truth events reproduced with exactly the same line span (multiline accuracy) |
+| RA | Raw accuracy: EA and the raw/structured decision agrees |
+| XA | Exact accuracy: RA and, for structured events, every expected field value is among the detected header fields and the message equals |
+
+`mixed` describes the ideal result (#62) and is expected to score low until then.
+
 ## Quality: Loghub-2.0
 
 ```

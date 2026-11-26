@@ -1,0 +1,15 @@
+2026-11-24 10:00:00,001 INFO  [main] com.acme.App: Starting service version 1.4.2
+2026-11-24 10:00:01,120 ERROR [worker-1] com.acme.Service: Request failed
+java.lang.IllegalStateException: connection pool exhausted
+	at com.acme.db.Pool.acquire(Pool.java:88)
+	at com.acme.Service.handle(Service.java:42)
+Caused by: java.net.SocketTimeoutException: connect timed out
+	at java.base/java.net.Socket.connect(Socket.java:633)
+	... 12 more
+2026-11-24 10:00:02,500 WARN  [worker-2] com.acme.Service: Slow response 1200ms
+2026-11-24 10:00:03,000 INFO  [main] com.acme.App: Health check ok
+2026-11-24 10:00:04,010 ERROR [worker-3] com.acme.Service: Unhandled error
+java.lang.NullPointerException
+	at com.acme.Service.parse(Service.java:97)
+2026-11-24 10:00:05,000 INFO  [main] com.acme.App: Cache warmed in 350ms
+2026-11-24 10:00:06,000 INFO  [main] com.acme.App: Shutting down

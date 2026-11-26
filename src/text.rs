@@ -332,11 +332,16 @@ struct Layout {
     extras: Vec<usize>,
     /// Base columns whose `name[x]` / `name@n` values are split into two fields.
     split: Vec<bool>,
+    /// Base columns that may be missing from a header.
+    optional: Vec<bool>,
 }
 
 /// Share of sample lines an optional column needs; rarer layouts make their lines raw.
 // ponytail: fixed threshold; calibration belongs to #63.
 const MIN_OPTIONAL: f32 = 0.01;
+/// Sample lines a base column must be missing from before it counts as optional: a single
+/// outlier (`Error: odd` among timestamped lines) is no evidence (#117).
+const MIN_MISSING: usize = 2;
 
 impl Layout {
     fn discover(headers: &[Vec<Shape>], values: &[Vec<&str>]) -> Self {
@@ -350,10 +355,14 @@ impl Layout {
         let mut extra_lines = vec![0; d + 1];
         let mut extra_max = vec![0; d + 1];
         let mut split_lines = vec![0; d];
+        let mut missing_lines = vec![0; d];
         for (shapes, values) in headers.iter().zip(values) {
             let Some(targets) = align(&base, shapes) else {
                 continue;
             };
+            for (i, n) in missing_lines.iter_mut().enumerate() {
+                *n += usize::from(!targets.contains(&Target::Base(i)));
+            }
             for (t, v) in targets.iter().zip(values) {
                 match *t {
                     Target::Extra { gap, j } => {
@@ -376,6 +385,10 @@ impl Layout {
                 })
                 .collect(),
             split: split_lines.into_iter().map(enough).collect(),
+            optional: missing_lines
+                .into_iter()
+                .map(|n| n >= MIN_MISSING && enough(n))
+                .collect(),
             base,
         }
     }
@@ -440,6 +453,10 @@ impl FormatParser for TextParser {
         let header = header_values(line, &tokens[..n], self.boundary);
         let shapes: Vec<Shape> = header.iter().map(|&t| shape(line, t)).collect();
         let targets = align(&self.layout.base, &shapes)?;
+        let missing = |i: usize| !targets.contains(&Target::Base(i));
+        if (0..self.layout.base.len()).any(|i| missing(i) && !self.layout.optional[i]) {
+            return None;
+        }
         let field = |slot: usize, v: &str| (format!("field_{}", slot + 1), Value::Str(v.into()));
         let mut record = Record::new();
         for (target, token) in targets.into_iter().zip(&header) {
@@ -725,6 +742,7 @@ mod tests {
             "Jul 1 09:00:56 host-b Google Chrome Helper[37]: two",
             "Jul 1 09:00:57 locationd[82]: three",
             "Jul 1 09:00:58 host-a kernel: four",
+            "Jul 1 09:00:59 syslogd[9]: five",
         ];
         assert_eq!(
             fields(&lines),
@@ -756,8 +774,25 @@ mod tests {
                     ("field_2", "host-a"),
                     ("field_5", "kernel")
                 ]),
+                f(&[
+                    ("field_1", "Jul 1 09:00:59"),
+                    ("field_5", "syslogd"),
+                    ("field_6", "9")
+                ]),
             ]
         );
+    }
+
+    #[test]
+    fn single_line_without_base_columns_is_raw() {
+        let mut lines: Vec<String> = (0..9)
+            .map(|i| format!("2026-11-24 10:00:0{i} INFO app: tick {i}"))
+            .collect();
+        lines.insert(4, "Error: odd".into());
+        let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+        let parser = TextParser::discover(&lines).unwrap();
+        assert!(parser.parse(lines[4]).is_none());
+        assert!(parser.parse(lines[5]).is_some());
     }
 
     #[test]

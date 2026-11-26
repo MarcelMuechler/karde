@@ -12,7 +12,8 @@
 //!
 //! Raw events carry the original line: as `raw` text, or as `raw_hex` when it is not valid
 //! UTF-8. `truncated: true` marks a line over the analysis limit; `raw` then holds only its
-//! prefix and `offset`/`len` locate the whole line in the source.
+//! prefix and `offset`/`len` locate the whole line in the source. For a multiline event (e.g. a
+//! message with its stack trace) `offset`/`len` cover all its lines.
 
 use std::io::{self, Write};
 
