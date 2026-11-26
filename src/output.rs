@@ -13,7 +13,12 @@
 //! Raw events carry the original line: as `raw` text, or as `raw_hex` when it is not valid
 //! UTF-8. `truncated: true` marks a line over the analysis limit; `raw` then holds only its
 //! prefix and `offset`/`len` locate the whole line in the source. For a multiline event (e.g. a
-//! message with its stack trace) `offset`/`len` cover all its lines.
+//! message with its stack trace) `offset`/`len` cover all its lines and `continuation` holds the
+//! text of the lines after the first, without line endings:
+//!
+//! ```text
+//! {"line":4,"offset":30,"len":52,"schema":0,"fields":{…},"template":1,"continuation":["\tat a.B.c(B.java:1)"]}
+//! ```
 
 use std::io::{self, Write};
 
@@ -45,8 +50,9 @@ fn value(v: &Value) -> J {
     }
 }
 
-/// One event as a JSON object.
-pub fn event(structure: &Structure, line: &RawLine, event: &Event) -> J {
+/// One event as a JSON object; `lines` are the event's lines (first line, then continuation).
+pub fn event(structure: &Structure, lines: &[RawLine], event: &Event) -> J {
+    let line = &lines[0];
     let mut out = Map::new();
     out.insert("line".into(), json!(event.span.line));
     out.insert("offset".into(), json!(event.span.offset));
@@ -63,6 +69,15 @@ pub fn event(structure: &Structure, line: &RawLine, event: &Event) -> J {
             out.insert("fields".into(), J::Object(values));
             if let Some(t) = event.template {
                 out.insert("template".into(), json!(t));
+            }
+            if lines.len() > 1 {
+                // Continuation lines are valid UTF-8 by construction (#8); hex keeps it lossless
+                // should that ever change.
+                let text = |l: &RawLine| {
+                    l.text()
+                        .map_or_else(|| json!({"hex": hex(&l.bytes)}), |t| json!(t))
+                };
+                out.insert("continuation".into(), lines[1..].iter().map(text).collect());
             }
         }
         None => {
@@ -93,16 +108,16 @@ pub struct Counts {
 pub fn write_events(
     out: &mut impl Write,
     structure: &Structure,
-    events: impl Iterator<Item = io::Result<(RawLine, Event)>>,
+    events: impl Iterator<Item = io::Result<(Vec<RawLine>, Event)>>,
 ) -> io::Result<Counts> {
     let mut counts = Counts::default();
     for item in events {
-        let (line, e) = item?;
+        let (lines, e) = item?;
         match e.schema {
             Some(_) => counts.structured += 1,
             None => counts.raw += 1,
         }
-        serde_json::to_writer(&mut *out, &event(structure, &line, &e))?;
+        serde_json::to_writer(&mut *out, &event(structure, &lines, &e))?;
         out.write_all(b"\n")?;
     }
     Ok(counts)

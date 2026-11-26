@@ -65,18 +65,19 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
     Ok((structure, events))
 }
 
-/// All lines of the input as events, in order. A multiline event is yielded with its first line;
-/// its span covers the continuation lines.
+/// All lines of the input as events, in order, each with its lines: the first line, then the
+/// continuation lines of a multiline event (always complete, valid UTF-8). The span covers all
+/// of them.
 pub struct Events {
     lines: Box<dyn Iterator<Item = io::Result<RawLine>>>,
     parser: Option<Box<dyn FormatParser>>,
     schema: Option<Schema>,
     drain: Drain,
     /// Last structured event; continuation lines may still extend it.
-    last: Option<(RawLine, Event)>,
+    last: Option<(Vec<RawLine>, Event)>,
     /// Unparsed lines after `last` that may continue it.
     block: Vec<RawLine>,
-    ready: VecDeque<(RawLine, Event)>,
+    ready: VecDeque<(Vec<RawLine>, Event)>,
 }
 
 /// Upper bound of continuation lines (and their analyzed bytes) per event; lines beyond it
@@ -140,22 +141,22 @@ impl Events {
             .block
             .iter()
             .any(|l| l.text().map(evidence) == Some(Evidence::Strong));
-        if let Some((line, mut event)) = self.last.take() {
+        if let Some((mut lines, mut event)) = self.last.take() {
             if let (true, Some(end)) = (strong, self.block.last()) {
                 event.span.len = end.span.offset + end.span.len - event.span.offset;
-                self.block.clear();
+                lines.append(&mut self.block);
             }
-            self.ready.push_back((line, event));
+            self.ready.push_back((lines, event));
         }
         for line in self.block.drain(..) {
             let event = line.raw_event();
-            self.ready.push_back((line, event));
+            self.ready.push_back((vec![line], event));
         }
     }
 }
 
 impl Iterator for Events {
-    type Item = io::Result<(RawLine, Event)>;
+    type Item = io::Result<(Vec<RawLine>, Event)>;
 
     fn next(&mut self) -> Option<Self::Item> {
         while self.ready.is_empty() {
@@ -169,7 +170,7 @@ impl Iterator for Events {
             };
             let (Some(parser), Some(schema)) = (&self.parser, &self.schema) else {
                 let event = line.raw_event();
-                return Some(Ok((line, event)));
+                return Some(Ok((vec![line], event)));
             };
             let text = line.text().filter(|_| !line.truncated());
             let mut event =
@@ -185,7 +186,7 @@ impl Iterator for Events {
                     self.block.push(line);
                 } else {
                     self.flush();
-                    self.ready.push_back((line, event));
+                    self.ready.push_back((vec![line], event));
                 }
                 continue;
             }
@@ -195,7 +196,7 @@ impl Iterator for Events {
                 event.template = self.drain.add(message);
             }
             self.flush();
-            self.last = Some((line, event));
+            self.last = Some((vec![line], event));
         }
         self.ready.pop_front().map(Ok)
     }
@@ -259,6 +260,12 @@ mod tests {
         assert!(data[..first.len as usize].ends_with(b"... 3 more"));
         assert!(events.iter().all(|e| e.schema.is_some()));
         assert_eq!(events[1].span.line, 6);
+
+        let (_, events) = discover(Input::from_reader("t", data.leak() as &[u8]).unwrap()).unwrap();
+        let first = events.map(|r| r.unwrap().0).next().unwrap();
+        let texts: Vec<&str> = first.iter().map(|l| l.text().unwrap()).collect();
+        assert_eq!(texts[0], "2026-11-24 10:00:00 ERROR app: failed");
+        assert_eq!(texts[1..], extra.lines().collect::<Vec<_>>());
     }
 
     #[test]
