@@ -13,7 +13,7 @@ Binary formats (EVTX, binary journald), log shipping and embedding VRL are expli
 - Planning lives on GitHub: issues, milestones M0–M3, project https://github.com/users/MarcelMuechler/projects/4
 - Claude implements, the user reviews.
 - **Language:** issues, commits, PRs, code, comments and docs in English. Replies to the user in German.
-- **Work in blocks** of at most 5 issues. Claude picks the issues.
+- **Work in blocks** of at most 8 issues. Claude picks the issues.
 - One branch `block-<n>` and one PR per block. Per issue: tests + code, one commit.
 - Commit message: `#<nr>: <summary>` with `Closes #<nr>` in the body.
 - If an issue is too coarse or vague: create new, more precise issues (set milestone, add to the
