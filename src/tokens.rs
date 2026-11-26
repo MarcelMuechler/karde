@@ -195,10 +195,10 @@ fn num(s: &str, len: usize, max: u32) -> bool {
 
 /// `2026-11-24`, `2026/11/24`, `2005.06.03`, `10/Oct/2000` (Apache). Returns the rest after the
 /// date.
-const MONTHS: [&str; 12] = [
+pub(crate) const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
-const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+pub(crate) const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 fn date(t: &str) -> Option<&str> {
     let parts = |len: usize, sep: char| -> Option<Vec<&str>> {

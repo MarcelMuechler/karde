@@ -9,4 +9,5 @@ pub mod output;
 pub mod profile;
 pub mod sample;
 pub mod text;
+pub mod time;
 pub mod tokens;

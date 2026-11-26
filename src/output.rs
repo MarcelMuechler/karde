@@ -10,6 +10,10 @@
 //! {"line":3,"offset":18,"len":2,"raw_hex":"fffe"}
 //! ```
 //!
+//! `normalized` holds normalized forms of field values where they are understood, keyed like
+//! `fields` (#14): timestamps as `{"value": ISO 8601, "status": "complete" | "partial"}`
+//! (see [`crate::time`]); a partial value contains only what the original has.
+//!
 //! Raw events carry the original line: as `raw` text, or as `raw_hex` when it is not valid
 //! UTF-8. `truncated: true` marks a line over the analysis limit; `raw` then holds only its
 //! prefix and `offset`/`len` locate the whole line in the source. For a multiline event (e.g. a
@@ -24,12 +28,12 @@ use std::io::{self, Write};
 
 use serde_json::{Map, Value as J, json};
 
-use crate::drain;
 use crate::lines::RawLine;
 use crate::model::{
     Confidence, DataType, Event, FieldDef, Format, ParserSpec, Structure, TemplateToken,
     TextBoundary, TokenKind, Value,
 };
+use crate::{drain, time};
 
 /// Version of the schema document as a profile (#49). Reading rejects other versions.
 pub const PROFILE_VERSION: u64 = 1;
@@ -71,6 +75,10 @@ pub fn event(structure: &Structure, lines: &[RawLine], event: &Event) -> J {
                 .collect();
             out.insert("schema".into(), json!(id));
             out.insert("fields".into(), J::Object(values));
+            let normalized = normalized(fields, &event.values);
+            if !normalized.is_empty() {
+                out.insert("normalized".into(), J::Object(normalized));
+            }
             if let Some(t) = event.template {
                 out.insert("template".into(), json!(t));
             }
@@ -95,6 +103,21 @@ pub fn event(structure: &Structure, lines: &[RawLine], event: &Event) -> J {
         }
     }
     J::Object(out)
+}
+
+/// Normalized forms of top-level field values (#14); the original values stay in `fields`.
+fn normalized(fields: &[FieldDef], values: &[Option<Value>]) -> Map<String, J> {
+    let mut out = Map::new();
+    for (f, v) in fields.iter().zip(values) {
+        let Some(Value::Str(s)) = v else { continue };
+        if f.data_type == DataType::Timestamp
+            && let Some(n) = time::normalize(s)
+        {
+            let status = if n.complete { "complete" } else { "partial" };
+            out.insert(f.name.clone(), json!({"value": n.value, "status": status}));
+        }
+    }
+    out
 }
 
 fn hex(bytes: &[u8]) -> String {

@@ -1,4 +1,4 @@
 {"line":1,"offset":0,"len":26,"raw":"time,level,user,ip,message"}
-{"line":2,"offset":27,"len":68,"schema":0,"fields":{"time":"2026-11-24T10:00:00Z","level":"INFO","user":"bob","ip":"10.0.0.7","message":"login ok, session 17 opened"}}
-{"line":3,"offset":96,"len":56,"schema":0,"fields":{"time":"2026-11-24T10:00:01Z","level":"WARN","ip":"10.0.0.8","message":"disk 97 percent full"}}
-{"line":4,"offset":153,"len":53,"schema":0,"fields":{"time":"2026-11-24T10:00:02Z","level":"INFO","user":"alice","ip":"10.0.0.9","message":"say \"hi\""}}
+{"line":2,"offset":27,"len":68,"schema":0,"fields":{"time":"2026-11-24T10:00:00Z","level":"INFO","user":"bob","ip":"10.0.0.7","message":"login ok, session 17 opened"},"normalized":{"time":{"value":"2026-11-24T10:00:00Z","status":"complete"}}}
+{"line":3,"offset":96,"len":56,"schema":0,"fields":{"time":"2026-11-24T10:00:01Z","level":"WARN","ip":"10.0.0.8","message":"disk 97 percent full"},"normalized":{"time":{"value":"2026-11-24T10:00:01Z","status":"complete"}}}
+{"line":4,"offset":153,"len":53,"schema":0,"fields":{"time":"2026-11-24T10:00:02Z","level":"INFO","user":"alice","ip":"10.0.0.9","message":"say \"hi\""},"normalized":{"time":{"value":"2026-11-24T10:00:02Z","status":"complete"}}}
