@@ -89,6 +89,8 @@ pub enum Format {
     Csv,
     Syslog3164,
     Syslog5424,
+    /// Common / Combined Log Format of web servers.
+    AccessLog,
     /// Unknown text format, structure discovered statistically.
     Text,
 }

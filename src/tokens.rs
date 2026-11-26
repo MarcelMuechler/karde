@@ -332,6 +332,14 @@ pub fn compound_timestamp(tokens: &[&str]) -> usize {
         let p: Vec<&str> = t.split(['/', '.']).collect();
         (2..=3).contains(&p.len()) && p.iter().all(|x| x.len() == 2 && digits(x))
     };
+    // Date and time in one token, then a zone: `10/Oct/2000:13:55:36 -0700` (CLF).
+    let joined = date(at(i))
+        .and_then(|r| r.strip_prefix(['T', ':']))
+        .and_then(time)
+        .is_some_and(|z| z.is_empty());
+    if joined && !at(i + 1).is_empty() && zone(at(i + 1)) {
+        return i + 2;
+    }
     // A trailing year only completes a date without one (#127).
     let year_missing;
     if MONTHS.contains(&at(i))
@@ -510,6 +518,7 @@ mod tests {
         assert_eq!(n("Sun Dec 04 04:47:44 2005 rest"), 5);
         assert_eq!(n("2015-10-18 18:01:47,978 INFO"), 2);
         assert_eq!(n("2015-10-18 18:01:47 +0100 INFO"), 3);
+        assert_eq!(n("10/Oct/2000:13:55:36 -0700 x"), 2);
         // A date with year takes no trailing number as year (#127).
         assert_eq!(n("2017-05-16 00:00:04.500 2931 INFO"), 2);
         assert_eq!(n("2015-10-18 18:01:47 UTC"), 3);

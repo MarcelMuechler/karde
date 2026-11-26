@@ -42,6 +42,7 @@ pub fn read(doc: &J) -> Result<Schema> {
         Format::Csv,
         Format::Syslog3164,
         Format::Syslog5424,
+        Format::AccessLog,
         Format::Text,
     ]
     .into_iter()
