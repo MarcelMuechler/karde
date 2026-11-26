@@ -5,6 +5,7 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use loglens::discover::{Events, discover, with_schema};
+use loglens::export::{self, Dialect};
 use loglens::input::Input;
 use loglens::lines::RawLine;
 use loglens::model::{Compression, Event, Structure};
@@ -17,12 +18,15 @@ const TOP_TEMPLATES: usize = 10;
 const USAGE: &str = "\
 usage: loglens inspect <file> [--profile <profile.json>]
        loglens parse <file> [--schema <out.json>] [--profile <profile.json>]
+       loglens export <schema.json> --format regex|grok
 
 <file> may be `-` for stdin.
   inspect    summary of the detected format and fields
   parse      structured events as JSON Lines on stdout
   --schema   write the detected schema as JSON; it is also a profile
-  --profile  parse with a saved schema instead of discovering one";
+  --profile  parse with a saved schema instead of discovering one
+  export     the schema's parser as a regex or Grok pattern on stdout,
+             limitations on stderr";
 
 /// Parsed command line.
 struct Args<'a> {
@@ -30,16 +34,18 @@ struct Args<'a> {
     file: &'a str,
     schema: Option<&'a str>,
     profile: Option<&'a str>,
+    format: Option<&'a str>,
 }
 
 fn args(args: &[String]) -> Option<Args<'_>> {
     let (command, rest) = args.split_first()?;
-    let (mut file, mut schema, mut profile) = (None, None, None);
+    let (mut file, mut schema, mut profile, mut format) = (None, None, None, None);
     let mut it = rest.iter().map(String::as_str);
     while let Some(arg) = it.next() {
         let slot = match arg {
             "--schema" if command == "parse" => &mut schema,
-            "--profile" => &mut profile,
+            "--profile" if command != "export" => &mut profile,
+            "--format" if command == "export" => &mut format,
             a if a.starts_with("--") => return None,
             a => {
                 file.replace(a).is_none().then_some(())?;
@@ -48,11 +54,17 @@ fn args(args: &[String]) -> Option<Args<'_>> {
         };
         slot.replace(it.next()?).is_none().then_some(())?;
     }
-    matches!(command.as_str(), "inspect" | "parse").then_some(Args {
+    let ok = match command.as_str() {
+        "inspect" | "parse" => true,
+        "export" => format.is_some(),
+        _ => false,
+    };
+    ok.then_some(Args {
         command,
         file: file?,
         schema,
         profile,
+        format,
     })
 }
 
@@ -64,6 +76,7 @@ fn main() -> ExitCode {
     };
     let result = match args.command {
         "inspect" => inspect(&args),
+        "export" => export(&args),
         _ => parse(&args),
     };
     match result {
@@ -77,17 +90,39 @@ fn main() -> ExitCode {
     }
 }
 
+fn read_profile(path: &str) -> io::Result<loglens::model::Schema> {
+    let invalid = |e: String| io::Error::new(io::ErrorKind::InvalidData, format!("{path}: {e}"));
+    let doc: serde_json::Value = serde_json::from_reader(BufReader::new(File::open(path)?))
+        .map_err(|e| invalid(e.to_string()))?;
+    profile::read(&doc).map_err(invalid)
+}
+
+fn export(args: &Args) -> io::Result<()> {
+    let dialect = match args.format {
+        Some("regex") => Dialect::Regex,
+        Some("grok") => Dialect::Grok,
+        other => {
+            let msg = format!("unknown export format {other:?}, expected regex or grok");
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, msg));
+        }
+    };
+    let schema = read_profile(args.file)?;
+    let e = export::export(&schema, dialect)
+        .map_err(|e| io::Error::new(io::ErrorKind::Unsupported, e))?;
+    for note in &e.limitations {
+        eprintln!("note: {note}");
+    }
+    println!("{}", e.pattern);
+    Ok(())
+}
+
 /// Discovers the structure, or takes it from the profile.
 fn open(args: &Args) -> io::Result<(Structure, Events)> {
     let input = Input::open(Path::new(args.file))?;
     let Some(path) = args.profile else {
         return discover(input);
     };
-    let invalid = |e: String| io::Error::new(io::ErrorKind::InvalidData, format!("{path}: {e}"));
-    let doc: serde_json::Value = serde_json::from_reader(BufReader::new(File::open(path)?))
-        .map_err(|e| invalid(e.to_string()))?;
-    let schema = profile::read(&doc).map_err(invalid)?;
-    with_schema(input, schema)
+    with_schema(input, read_profile(path)?)
 }
 
 fn parse(args: &Args) -> io::Result<()> {
