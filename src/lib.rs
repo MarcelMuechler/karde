@@ -6,4 +6,5 @@ pub mod lines;
 pub mod model;
 pub mod output;
 pub mod sample;
+pub mod text;
 pub mod tokens;

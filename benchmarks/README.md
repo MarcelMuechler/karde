@@ -20,8 +20,17 @@ Loghub datasets are free for research and academic work; see https://github.com/
 | FGA | F1 over groups: a predicted group counts if it equals a ground-truth group |
 | PA | Parsing accuracy: share of lines whose template string equals the ground truth |
 | FTA | F1 over templates: group correct *and* template string correct |
+| FA | Field accuracy: per ground-truth header column, share of lines whose value is among the detected header fields (a detected timestamp also offers its parts, so `Jun 14 15:16:01` covers `Month`, `Date`, `Time`) |
+| TA | Type accuracy: for columns with an unambiguous expected type (`EXPECTED_TYPES` in `examples/benchmark.rs`), share of lines where the matching field has that type |
 
-Strings are compared after collapsing whitespace.
+Strings are compared after collapsing whitespace. Header values are additionally normalized for
+pandas artifacts in the ground truth (`20883.0`, lost leading zeros); empty values are skipped.
 
 `baseline.tsv` holds the accepted results. When a change improves the numbers, run with `--save`
 and commit the new baseline together with the change.
+
+### Known deviations from the ground truth
+
+- **Proxifier FA ≈ 0.82 by design:** the ground truth treats `chrome.exe *64` as one program
+  name; loglens makes `*64` a separate optional field. Separate fields can be joined downstream,
+  a wrongly merged field cannot be split again.

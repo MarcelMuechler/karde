@@ -14,6 +14,11 @@
 //! - **FGA** F1 over groups: a predicted group is correct if it equals a ground-truth group
 //! - **PA** parsing accuracy: share of lines whose template string equals the ground truth
 //! - **FTA** F1 over templates: group correct *and* template string correct
+//! - **FA** field accuracy: per ground-truth header column, share of lines where its value is
+//!   among the detected header field values (a detected timestamp also offers its
+//!   whitespace-separated parts, so `Jun 14 15:16:01` covers `Month`, `Date` and `Time`)
+//! - **TA** type accuracy: for the columns in [`EXPECTED_TYPES`], share of lines where the field
+//!   matching the value has the expected type
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -22,30 +27,189 @@ use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use loglens::discover::discover;
+use loglens::input::Input;
 use loglens::lines::{DEFAULT_MAX_LINE_LEN, Lines};
+use loglens::model::Value;
+use loglens::output;
 
-const METRICS: [&str; 5] = ["MA", "GA", "FGA", "PA", "FTA"];
+const METRICS: [&str; 7] = ["MA", "GA", "FGA", "PA", "FTA", "FA", "TA"];
+type Scores = [f64; 7];
+
+/// Expected type per ground-truth column, where it is unambiguous. Per dataset, because Loghub
+/// column names are not consistent: Linux `Level` holds the host, HDFS `Date`/`Time` are
+/// `YYMMDD`/`HHMMSS` numbers, HPC `Time` is epoch seconds.
+const EXPECTED_TYPES: &[(&str, &[(&str, &str)])] = &[
+    ("Apache", &[("Time", "timestamp"), ("Level", "level")]),
+    (
+        "BGL",
+        &[
+            ("Timestamp", "int"),
+            ("Date", "timestamp"),
+            ("Time", "timestamp"),
+            ("Level", "level"),
+        ],
+    ),
+    (
+        "HDFS",
+        &[
+            ("Date", "int"),
+            ("Time", "int"),
+            ("Pid", "int"),
+            ("Level", "level"),
+        ],
+    ),
+    ("HPC", &[("LogId", "int"), ("Time", "int"), ("Flag", "int")]),
+    (
+        "Hadoop",
+        &[
+            ("Date", "timestamp"),
+            ("Time", "timestamp"),
+            ("Level", "level"),
+        ],
+    ),
+    ("HealthApp", &[("Time", "timestamp"), ("Pid", "int")]),
+    (
+        "Linux",
+        &[
+            ("Month", "timestamp"),
+            ("Date", "timestamp"),
+            ("Time", "timestamp"),
+            ("PID", "int"),
+        ],
+    ),
+    (
+        "Mac",
+        &[
+            ("Month", "timestamp"),
+            ("Date", "timestamp"),
+            ("Time", "timestamp"),
+            ("PID", "int"),
+        ],
+    ),
+    (
+        "OpenSSH",
+        &[
+            ("Date", "timestamp"),
+            ("Day", "timestamp"),
+            ("Time", "timestamp"),
+            ("Pid", "int"),
+        ],
+    ),
+    (
+        "OpenStack",
+        &[
+            ("Date", "timestamp"),
+            ("Time", "timestamp"),
+            ("Pid", "int"),
+            ("Level", "level"),
+        ],
+    ),
+    ("Proxifier", &[("Time", "timestamp")]),
+    (
+        "Spark",
+        &[
+            ("Date", "timestamp"),
+            ("Time", "timestamp"),
+            ("Level", "level"),
+        ],
+    ),
+    (
+        "Thunderbird",
+        &[
+            ("Timestamp", "int"),
+            ("Date", "timestamp"),
+            ("Month", "timestamp"),
+            ("Day", "timestamp"),
+            ("Time", "timestamp"),
+            ("PID", "int"),
+        ],
+    ),
+    (
+        "Zookeeper",
+        &[
+            ("Date", "timestamp"),
+            ("Time", "timestamp"),
+            ("Level", "level"),
+            ("Id", "int"),
+        ],
+    ),
+];
+
+/// Columns of the Loghub CSVs that are not header fields.
+const NOT_HEADER: [&str; 4] = ["LineId", "Content", "EventId", "EventTemplate"];
 
 /// What loglens produced for one line.
 struct Prediction {
     message: String,
     template: String,
+    /// Detected header field values (normalized) with their type name.
+    fields: Vec<(String, &'static str)>,
 }
 
 /// Ground truth for one line.
 struct Truth {
     content: String,
     template: String,
+    /// Normalized value per ground-truth header column; empty = no value.
+    header: Vec<String>,
 }
 
-/// The system under test.
-// ponytail: identity baseline until loglens extracts messages (#7) and templates (#9).
+/// Normalizes a header value for comparison: whitespace collapsed, pandas artifacts removed
+/// (`20883.0` → `20883`, lost leading zeros: numbers compare without them).
+fn norm_field(s: &str) -> String {
+    let s = norm(s);
+    let s = s
+        .strip_suffix(".0")
+        .filter(|d| d.bytes().all(|b| b.is_ascii_digit()))
+        .unwrap_or(&s);
+    match s.bytes().all(|b| b.is_ascii_digit()) && !s.is_empty() {
+        true => match s.trim_start_matches('0') {
+            "" => "0".into(),
+            t => t.into(),
+        },
+        false => s.into(),
+    }
+}
+
+/// The system under test: the engine on the joined lines. The message is the detected message
+/// field; raw events count as the whole line.
+// ponytail: template = message until template mining (#9).
 fn predict(lines: &[String]) -> Vec<Prediction> {
-    lines
-        .iter()
-        .map(|l| Prediction {
-            message: l.clone(),
-            template: l.clone(),
+    let data = lines.join("\n").into_bytes();
+    let input = Input::from_reader("benchmark", std::io::Cursor::new(data)).unwrap();
+    let (structure, events) = discover(input).unwrap();
+    events
+        .zip(lines)
+        .map(|(event, line)| {
+            let (_, event) = event.unwrap();
+            let schema = event.schema.map(|id| &structure.schemas[id]);
+            let message = schema
+                .and_then(|s| s.message)
+                .and_then(|i| match &event.values[i] {
+                    Some(Value::Str(s)) => Some(s.clone()),
+                    _ => None,
+                })
+                .unwrap_or_else(|| line.clone());
+            let mut fields = Vec::new();
+            for (i, value) in event.values.iter().enumerate() {
+                let (Some(schema), Some(Value::Str(v))) = (schema, value) else {
+                    continue;
+                };
+                if Some(i) == schema.message {
+                    continue;
+                }
+                let ty = output::type_name(&schema.fields[i].data_type);
+                fields.push((norm_field(v), ty));
+                if ty == "timestamp" {
+                    fields.extend(v.split_whitespace().map(|p| (norm_field(p), ty)));
+                }
+            }
+            Prediction {
+                template: message.clone(),
+                message,
+                fields,
+            }
         })
         .collect()
 }
@@ -119,7 +283,31 @@ fn evaluate(pred: &[Prediction], truth: &[Truth]) -> [f64; 5] {
     ]
 }
 
-fn load(dir: &Path) -> Result<(Vec<String>, Vec<Truth>), String> {
+/// FA and TA (see module docs). `expected[c]` is the expected type of header column `c`.
+fn field_metrics(pred: &[Prediction], truth: &[Truth], expected: &[Option<&str>]) -> [f64; 2] {
+    let (mut found, mut values, mut typed_ok, mut typed) = (0, 0, 0, 0);
+    for (p, t) in pred.iter().zip(truth) {
+        for (value, expected) in t.header.iter().zip(expected) {
+            if value.is_empty() {
+                continue;
+            }
+            let hit = p.fields.iter().find(|(v, _)| v == value);
+            values += 1;
+            found += usize::from(hit.is_some());
+            if let Some(expected) = expected {
+                typed += 1;
+                typed_ok += usize::from(hit.is_some_and(|(_, ty)| ty == expected));
+            }
+        }
+    }
+    let ratio = |a: usize, b: usize| if b == 0 { 0.0 } else { a as f64 / b as f64 };
+    [ratio(found, values), ratio(typed_ok, typed)]
+}
+
+/// A loaded dataset: lines, ground truth, expected type per ground-truth header column.
+type Dataset = (Vec<String>, Vec<Truth>, Vec<Option<&'static str>>);
+
+fn load(dir: &Path) -> Result<Dataset, String> {
     let name = dir.file_name().unwrap().to_string_lossy();
     let log = dir.join(format!("{name}_2k.log"));
     let file = File::open(&log).map_err(|e| format!("{}: {e}", log.display()))?;
@@ -139,12 +327,29 @@ fn load(dir: &Path) -> Result<(Vec<String>, Vec<Truth>), String> {
             .ok_or(format!("{name}: no column {h}"))
     };
     let (content, template) = (col("Content")?, col("EventTemplate")?);
+    let header: Vec<usize> = (0..headers.len())
+        .filter(|&i| !NOT_HEADER.contains(&&headers[i]))
+        .collect();
+    let types = EXPECTED_TYPES
+        .iter()
+        .find(|(d, _)| *d == name)
+        .map_or(&[][..], |(_, t)| t);
+    let expected = header
+        .iter()
+        .map(|&i| {
+            types
+                .iter()
+                .find(|(c, _)| *c == &headers[i])
+                .map(|(_, t)| *t)
+        })
+        .collect();
     let mut truth = Vec::new();
     for row in reader.records() {
         let row = row.map_err(|e| e.to_string())?;
         truth.push(Truth {
             content: row[content].to_string(),
             template: row[template].to_string(),
+            header: header.iter().map(|&i| norm_field(&row[i])).collect(),
         });
     }
     if lines.len() != truth.len() {
@@ -154,10 +359,10 @@ fn load(dir: &Path) -> Result<(Vec<String>, Vec<Truth>), String> {
             truth.len()
         ));
     }
-    Ok((lines, truth))
+    Ok((lines, truth, expected))
 }
 
-fn parse_baseline(text: &str) -> HashMap<String, [f64; 5]> {
+fn parse_baseline(text: &str) -> HashMap<String, Scores> {
     text.lines()
         .skip(1)
         .filter_map(|l| {
@@ -198,9 +403,9 @@ fn main() -> ExitCode {
     };
     dirs.sort();
 
-    let mut results: Vec<(String, [f64; 5])> = Vec::new();
+    let mut results: Vec<(String, Scores)> = Vec::new();
     for dir in &dirs {
-        let (lines, truth) = match load(dir) {
+        let (lines, truth, expected) = match load(dir) {
             Ok(x) => x,
             Err(e) => {
                 eprintln!("{e}");
@@ -208,9 +413,12 @@ fn main() -> ExitCode {
             }
         };
         let name = dir.file_name().unwrap().to_string_lossy().into_owned();
-        results.push((name, evaluate(&predict(&lines), &truth).map(round4)));
+        let pred = predict(&lines);
+        let [ma, ga, fga, pa, fta] = evaluate(&pred, &truth);
+        let [fa, ta] = field_metrics(&pred, &truth, &expected);
+        results.push((name, [ma, ga, fga, pa, fta, fa, ta].map(round4)));
     }
-    let mut avg = [0.0; 5];
+    let mut avg = [0.0; 7];
     for (_, r) in &results {
         for (a, v) in avg.iter_mut().zip(r) {
             *a += v / results.len() as f64;
@@ -262,6 +470,7 @@ mod tests {
         Prediction {
             message: template.into(),
             template: template.into(),
+            fields: Vec::new(),
         }
     }
 
@@ -269,6 +478,7 @@ mod tests {
         Truth {
             content: template.into(),
             template: template.into(),
+            header: Vec::new(),
         }
     }
 
@@ -313,10 +523,12 @@ mod tests {
         let truth = [Truth {
             content: "x  y ".into(),
             template: "a <*>".into(),
+            header: Vec::new(),
         }];
         let pred = [Prediction {
             message: "x y".into(),
             template: " a  <*>".into(),
+            fields: Vec::new(),
         }];
         let [ma, _, _, pa, _] = evaluate(&pred, &truth);
         assert_eq!((ma, pa), (1.0, 1.0));
@@ -324,9 +536,51 @@ mod tests {
 
     #[test]
     fn baseline_roundtrip() {
-        let b =
-            parse_baseline("dataset\tMA\tGA\tFGA\tPA\tFTA\nHDFS\t0.1\t0.2\t0.3\t0.4\t0.5\nbad\n");
-        assert_eq!(b.len(), 1);
-        assert_eq!(b["HDFS"], [0.1, 0.2, 0.3, 0.4, 0.5]);
+        let b = parse_baseline(
+            "dataset\tMA\tGA\tFGA\tPA\tFTA\tFA\tTA\nHDFS\t0.1\t0.2\t0.3\t0.4\t0.5\t0.6\t0.7\nold\t1\t1\t1\t1\t1\n",
+        );
+        assert_eq!(b.len(), 1, "rows with a different column count are ignored");
+        assert_eq!(b["HDFS"], [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7]);
+    }
+
+    #[test]
+    fn field_normalization() {
+        assert_eq!(norm_field("20883.0"), "20883");
+        assert_eq!(norm_field("081109"), "81109");
+        assert_eq!(norm_field("0"), "0");
+        assert_eq!(norm_field("1.0"), "1");
+        assert_eq!(norm_field("2.0.1"), "2.0.1");
+        assert_eq!(norm_field("Jun  14"), "Jun 14");
+    }
+
+    #[test]
+    fn field_and_type_accuracy() {
+        let truth = |header: &[&str]| Truth {
+            content: String::new(),
+            template: String::new(),
+            header: header.iter().map(|h| norm_field(h)).collect(),
+        };
+        let pred = |fields: &[(&str, &'static str)]| Prediction {
+            message: String::new(),
+            template: String::new(),
+            fields: fields.iter().map(|(v, t)| (v.to_string(), *t)).collect(),
+        };
+        // Columns: Time (timestamp expected), Pid (int expected), Host (no type), Empty.
+        let expected = [Some("timestamp"), Some("int"), None, None];
+        let t = [
+            truth(&["15:16:01", "42.0", "combo", ""]),
+            truth(&["15:16:02", "7", "combo", ""]),
+        ];
+        let p = [
+            pred(&[
+                ("Jun 14 15:16:01", "timestamp"),
+                ("15:16:01", "timestamp"),
+                ("42", "int"),
+                ("combo", "string"),
+            ]),
+            pred(&[("15:16:02", "string"), ("combo", "string")]),
+        ];
+        // FA: 5 of 6 non-empty values found. TA: 2 of 4 typed values have the right type.
+        assert_eq!(field_metrics(&p, &t, &expected), [5.0 / 6.0, 0.5]);
     }
 }

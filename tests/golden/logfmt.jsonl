@@ -1,7 +1,7 @@
 {"line":1,"offset":0,"len":78,"schema":0,"fields":{"ts":"2026-11-24T20:01:01Z","level":"info","msg":"server started","addr":"0.0.0.0","port":"8080"}}
 {"line":2,"offset":79,"len":88,"schema":0,"fields":{"ts":"2026-11-24T20:01:02Z","level":"warn","msg":"slow \"GET /api\"","took":"350ms","path":"/api/v1/users"}}
-{"line":3,"offset":168,"len":102,"schema":0,"fields":{"ts":"2026-11-24T20:01:03Z","level":"error","msg":"upstream failed","took":"1.5s","err":"connection refused\nretrying"}}
-{"line":4,"offset":271,"len":75,"schema":0,"fields":{"ts":"2026-11-24T20:01:04Z","level":"info","msg":"ok","took":"2ms","empty":"","url":"http://x/?a=b"}}
+{"line":3,"offset":168,"len":102,"schema":0,"fields":{"ts":"2026-11-24T20:01:03Z","level":"error","msg":"upstream failed","err":"connection refused\nretrying","took":"1.5s"}}
+{"line":4,"offset":271,"len":75,"schema":0,"fields":{"ts":"2026-11-24T20:01:04Z","level":"info","msg":"ok","empty":"","url":"http://x/?a=b","took":"2ms"}}
 {"line":5,"offset":347,"len":73,"schema":0,"fields":{"ts":"2026-11-24T20:01:05Z","level":"info","msg":"ok","took":"40ms","mac":"00:1a:2b:3c:4d:5e"}}
 {"line":6,"offset":421,"len":50,"schema":0,"fields":{"ts":"2026-11-24T20:01:06Z","level":"info","msg":"ok","took":"7ms"}}
 {"line":7,"offset":472,"len":50,"schema":0,"fields":{"ts":"2026-11-24T20:01:07Z","level":"info","msg":"ok","took":"9ms"}}

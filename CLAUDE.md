@@ -13,7 +13,7 @@ Binary formats (EVTX, binary journald), log shipping and embedding VRL are expli
 - Planning lives on GitHub: issues, milestones M0–M3, project https://github.com/users/MarcelMuechler/projects/4
 - Claude implements, the user reviews.
 - **Language:** issues, commits, PRs, code, comments and docs in English. Replies to the user in German.
-- **Work in blocks** of at most 5 issues. Claude picks the issues.
+- **Work in blocks** of at most 8 issues. Claude picks the issues.
 - One branch `block-<n>` and one PR per block. Per issue: tests + code, one commit.
 - Commit message: `#<nr>: <summary>` with `Closes #<nr>` in the body.
 - If an issue is too coarse or vague: create new, more precise issues (set milestone, add to the
@@ -42,9 +42,10 @@ One crate with `lib` (engine) and `bin` (CLI). A workspace only once a second cr
 - `src/input.rs` – input (file, pipe, stdin), capabilities, compression detection
 - `src/lines.rs` – lossless line reader with spans, analysis limit, raw fallback
 - `src/sample.rs` – bounded sample (start/middle/end) while streaming all lines
-- `src/tokens.rs` – type of a single token (timestamp, IP, UUID, …)
+- `src/tokens.rs` – type of a single token (timestamp, IP, UUID, …), compound timestamps
 - `src/format.rs` – `FormatParser` trait, format detection, schema inference, record → event
   - `src/format/json.rs`, `src/format/logfmt.rs` – format parsers
+- `src/text.rs` – structure of unknown text logs: header tokenizer, message boundary, field layout
 - `src/discover.rs` – end to end: input → structure + event stream
 - `src/output.rs` – JSONL events and schema JSON (the output contract)
 - `src/main.rs` – CLI (`inspect`, `parse`)

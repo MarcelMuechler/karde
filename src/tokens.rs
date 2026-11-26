@@ -1,7 +1,7 @@
 //! Token type detection: what kind of value is a single token?
 //!
-//! Works on one whitespace-free token. Values spanning several tokens (`Jun 14 15:16:01`,
-//! `1.2.3.4:80`) are compound tokens (#41) and stay [`DataType::String`] here.
+//! Works on single tokens. Of the values spanning several tokens only compound timestamps
+//! (`Jun 14 15:16:01`, #41) are recognized; others (`1.2.3.4:80`) stay [`DataType::String`].
 //! Rather interpret less: ambiguous tokens (`cafe`, epoch numbers, `-`) are not given a
 //! special type.
 
@@ -11,8 +11,16 @@ use crate::model::DataType;
 
 type Check = fn(&str) -> bool;
 
-/// Type of a single token. Never returns `Bool`, `Mixed`, `Object` or `Array`.
+/// Type of a single token, or of a whitespace-separated value that is exactly one compound
+/// timestamp. Never returns `Bool`, `Mixed`, `Object` or `Array`.
 pub fn classify(token: &str) -> DataType {
+    if token.contains([' ', '\t']) {
+        let words: Vec<&str> = token.split_whitespace().collect();
+        return match compound_timestamp(&words) {
+            n if n > 0 && n == words.len() => DataType::Timestamp,
+            _ => DataType::String,
+        };
+    }
     let checks: [(Check, DataType); 14] = [
         (is_int, DataType::Int),
         (is_float, DataType::Float),
@@ -185,11 +193,14 @@ fn num(s: &str, len: usize, max: u32) -> bool {
     s.len() == len && digits(s) && s.parse::<u32>().is_ok_and(|v| v <= max)
 }
 
-/// `2026-11-24`, `2026/11/24`, `10/Oct/2000` (Apache). Returns the rest after the date.
+/// `2026-11-24`, `2026/11/24`, `2005.06.03`, `10/Oct/2000` (Apache). Returns the rest after the
+/// date.
+const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
 fn date(t: &str) -> Option<&str> {
-    const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
     let parts = |len: usize, sep: char| -> Option<Vec<&str>> {
         let p: Vec<&str> = t.get(..len)?.split(sep).collect();
         (p.len() == 3).then_some(p)
@@ -197,7 +208,7 @@ fn date(t: &str) -> Option<&str> {
     let ymd = |sep| {
         parts(10, sep).is_some_and(|p| num(p[0], 4, 9999) && num(p[1], 2, 12) && num(p[2], 2, 31))
     };
-    if ymd('-') || ymd('/') {
+    if ymd('-') || ymd('/') || ymd('.') {
         return Some(&t[10..]);
     }
     let apache = parts(11, '/')
@@ -247,6 +258,43 @@ fn is_timestamp(t: &str) -> bool {
     }
 }
 
+/// Number of leading tokens that together form one timestamp, or 0 (#41).
+///
+/// `[weekday] (month day | date) time [year] [zone]`, e.g. `Jun 14 15:16:01`,
+/// `Sun Dec 04 04:47:44 2005`, `2015-10-18 18:01:47,978 +0100`, `17/06/09 20:10:40`,
+/// `10.30 16:49:06`. Needs a time and a date part before it; short numeric dates
+/// (`17/06/09`, `10.30`) are only accepted here, next to a time, because alone they are
+/// ambiguous. Single-token timestamps are left to [`classify`].
+pub fn compound_timestamp(tokens: &[&str]) -> usize {
+    let mut i = usize::from(tokens.first().is_some_and(|t| WEEKDAYS.contains(t)));
+    let at = |i: usize| tokens.get(i).copied().unwrap_or("");
+    let short_date = |t: &str| {
+        let p: Vec<&str> = t.split(['/', '.']).collect();
+        (2..=3).contains(&p.len()) && p.iter().all(|x| x.len() == 2 && digits(x))
+    };
+    if MONTHS.contains(&at(i))
+        && (1..=2).contains(&at(i + 1).len())
+        && num(at(i + 1), at(i + 1).len(), 31)
+    {
+        i += 2;
+    } else if date(at(i)) == Some("") || short_date(at(i)) {
+        i += 1;
+    } else {
+        return 0;
+    }
+    if !time(at(i)).is_some_and(zone) {
+        return 0;
+    }
+    i += 1;
+    if num(at(i), 4, 9999) {
+        i += 1;
+    }
+    if !at(i).is_empty() && (zone(at(i)) || matches!(at(i), "UTC" | "GMT")) {
+        i += 1;
+    }
+    i
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -273,6 +321,7 @@ mod tests {
                 "2026-11-24T20:01:01,5-0700",
                 "2026-11-24",
                 "2026/11/24",
+                "2005.06.03",
                 "20:01:01",
                 "20:01:01.999",
                 "10/Oct/2000:13:55:36",
@@ -370,5 +419,41 @@ mod tests {
                 "true",
             ],
         );
+    }
+
+    #[test]
+    fn multi_word_values() {
+        assert_eq!(classify("Sun Dec 04 04:47:44 2005"), DataType::Timestamp);
+        assert_eq!(classify("Jul  1 09:00:55"), DataType::Timestamp);
+        assert_eq!(classify("Jul 1 09:00:55 host"), DataType::String);
+        assert_eq!(classify("IPC Server handler"), DataType::String);
+        assert_eq!(classify(" \t "), DataType::String);
+    }
+
+    #[test]
+    fn compound_timestamps() {
+        let n = |s: &str| compound_timestamp(&s.split_whitespace().collect::<Vec<_>>());
+        assert_eq!(n("Jun 14 15:16:01 combo sshd[1]:"), 3);
+        assert_eq!(n("Jul 1 09:00:55 host"), 3);
+        assert_eq!(n("Sun Dec 04 04:47:44 2005 rest"), 5);
+        assert_eq!(n("2015-10-18 18:01:47,978 INFO"), 2);
+        assert_eq!(n("2015-10-18 18:01:47 +0100 INFO"), 3);
+        assert_eq!(n("2015-10-18 18:01:47 UTC"), 3);
+        assert_eq!(n("17/06/09 20:10:40 INFO"), 2);
+        assert_eq!(n("10.30 16:49:06"), 2);
+        assert_eq!(n("2005.06.03 10:00:00"), 2);
+        // Not compound: no date part, no time, single tokens, out of range.
+        for s in [
+            "15:16:01 x",
+            "Jun 14 x",
+            "2026-11-24T20:01:01Z x",
+            "port 22 15:16:01",
+            "Jun 32 15:16:01",
+            "1.2.3 15:16:01",
+            "Mon 15:16:01",
+            "",
+        ] {
+            assert_eq!(n(s), 0, "{s}");
+        }
     }
 }

@@ -31,8 +31,36 @@
           "type_confidence": 1.0
         },
         {
-          "name": "port",
+          "name": "big",
           "type": "int",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "ratio",
+          "type": "float",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "err",
+          "type": "mixed",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 0.0
+        },
+        {
+          "name": "retries",
+          "type": "int",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "id",
+          "type": "uuid",
           "optional": true,
           "extraction": 1.0,
           "type_confidence": 1.0
@@ -71,36 +99,8 @@
           "type_confidence": 1.0
         },
         {
-          "name": "err",
-          "type": "mixed",
-          "optional": true,
-          "extraction": 1.0,
-          "type_confidence": 0.0
-        },
-        {
-          "name": "retries",
+          "name": "port",
           "type": "int",
-          "optional": true,
-          "extraction": 1.0,
-          "type_confidence": 1.0
-        },
-        {
-          "name": "id",
-          "type": "uuid",
-          "optional": true,
-          "extraction": 1.0,
-          "type_confidence": 1.0
-        },
-        {
-          "name": "big",
-          "type": "int",
-          "optional": true,
-          "extraction": 1.0,
-          "type_confidence": 1.0
-        },
-        {
-          "name": "ratio",
-          "type": "float",
           "optional": true,
           "extraction": 1.0,
           "type_confidence": 1.0
