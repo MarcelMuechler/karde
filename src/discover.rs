@@ -39,6 +39,7 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
         Some(d) => {
             let records: Vec<Record> = texts.iter().filter_map(|t| d.parser.parse(t)).collect();
             let mut schema = format::infer_schema(d.parser.format(), d.confidence, &records);
+            format::validate(&texts, &mut schema);
             let message = d.parser.message_field();
             schema.message = schema
                 .fields
@@ -223,7 +224,8 @@ mod tests {
         let (st, events) = run(b"a=1 b=x\na=2 b=y\na=3 b=z\na=4 b=z\na=5 b=z\na=6 b=z\na=7 b=z\na=8 b=z\na=9 b=z\nfree text\n");
         assert_eq!(st.schemas[0].format, Format::Logfmt);
         assert_eq!(st.schemas[0].fields[0].data_type, DataType::Int);
-        assert_eq!(st.schemas[0].confidence.get(), 0.9);
+        // Detection 9/10; held-out half (lines 2, 4, …, 10) fits 4/5.
+        assert_eq!(st.schemas[0].confidence.get(), 0.8);
         assert_eq!(events.len(), 10);
         assert!(events[..9].iter().all(|e| e.schema == Some(0)));
         assert_eq!(events[9].schema, None);

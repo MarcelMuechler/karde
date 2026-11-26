@@ -6,7 +6,11 @@
   "schemas": [
     {
       "format": "csv",
-      "confidence": 1.0,
+      "confidence": 0.0,
+      "validation": {
+        "lines": 2,
+        "fit": 0.0
+      },
       "message": null,
       "fields": [
         {

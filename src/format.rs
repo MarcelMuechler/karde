@@ -12,7 +12,9 @@ pub mod syslog;
 use std::collections::HashMap;
 use std::mem::discriminant;
 
-use crate::model::{Confidence, DataType, Event, FieldDef, Format, Schema, SchemaId, Span, Value};
+use crate::model::{
+    Confidence, DataType, Event, FieldDef, Format, Schema, SchemaId, Span, Validation, Value,
+};
 use crate::{text, tokens};
 
 /// Named values of one line, in line order. A key may repeat; the last value wins.
@@ -116,6 +118,106 @@ pub fn detect(sample: &[&str]) -> Option<Detection> {
     })
 }
 
+/// Upper bound of consecutive lines per block when splitting a sample for [`validate`].
+const HOLDOUT_BLOCK: usize = 50;
+
+/// Checks the schema of a sample on lines it was not derived from, and lowers its confidences
+/// accordingly (#59).
+///
+/// The sample is split into alternating blocks of consecutive lines (at most
+/// [`HOLDOUT_BLOCK`], at least 1, about 10 blocks per half), so both halves cover all sampled
+/// regions while neighbouring lines, which are alike, stay in the same half. Format parser and
+/// schema are derived again on one half (a parser of the same format, without the detection
+/// thresholds, which would make small halves fail by chance), the other half is measured:
+///
+/// - [`Schema::confidence`] is at most the share of validation lines that fit;
+/// - a field's [`FieldDef::type_confidence`] is at most the share of its validation values that
+///   fit its type. Text formats name fields by position, so this needs the same field names in
+///   both schemas.
+///
+/// The schema is not discarded on a bad fit: it was derived from the whole sample, and every
+/// line that does not fit it becomes a raw event anyway.
+pub fn validate(sample: &[&str], schema: &mut Schema) {
+    let lines: Vec<&str> = sample
+        .iter()
+        .copied()
+        .filter(|l| !l.trim().is_empty())
+        .collect();
+    let block = (lines.len() / 20).clamp(1, HOLDOUT_BLOCK);
+    let (mut derive, mut check) = (Vec::new(), Vec::new());
+    for (i, line) in lines.iter().enumerate() {
+        match (i / block) % 2 {
+            0 => derive.push(*line),
+            _ => check.push(*line),
+        }
+    }
+    if check.is_empty() {
+        return;
+    }
+    let mut fitting = 0;
+    let mut types: HashMap<String, (usize, usize)> = HashMap::new();
+    if let Some(parser) = rederive(schema.format, &derive) {
+        let records: Vec<Record> = derive.iter().filter_map(|l| parser.parse(l)).collect();
+        let half = infer_schema(schema.format, Confidence::CERTAIN, &records);
+        let names = |s: &Schema| s.fields.iter().map(|f| f.name.clone()).collect::<Vec<_>>();
+        let by_name = schema.format != Format::Text || names(&half) == names(schema);
+        for line in &check {
+            let Some(record) = parser.parse(line) else {
+                continue;
+            };
+            for (key, value) in last_wins(&record) {
+                let field = half.fields.iter().find(|f| f.name == *key);
+                if let (true, Some(field), false) = (by_name, field, *value == Value::Null) {
+                    let (fit, all) = types.entry(key.clone()).or_default();
+                    *fit += usize::from(fits(&field.data_type, value));
+                    *all += 1;
+                }
+            }
+            let span = Span {
+                offset: 0,
+                len: 0,
+                line: 0,
+            };
+            fitting += usize::from(to_event(&half, 0, Some(record), span).schema.is_some());
+        }
+    }
+    let share = |fit: usize, all: usize| Confidence::new(fit as f32 / all as f32).unwrap();
+    let fit = share(fitting, check.len());
+    schema.confidence = schema.confidence.min(fit);
+    schema.validation = Some(Validation {
+        lines: check.len(),
+        fit,
+    });
+    for field in &mut schema.fields {
+        if let Some(&(fit, all)) = types.get(&field.name) {
+            field.type_confidence = field.type_confidence.min(share(fit, all));
+        }
+    }
+}
+
+/// A parser for `format` discovered from `lines` alone.
+fn rederive(format: Format, lines: &[&str]) -> Option<Box<dyn FormatParser>> {
+    match format {
+        Format::Text => Some(Box::new(text::TextParser::discover(lines)?)),
+        Format::Csv => Some(Box::new(csv::Csv::discover(lines)?)),
+        _ => PARSERS
+            .iter()
+            .find(|p| p.format() == format)
+            .map(|&p| Box::new(p) as Box<dyn FormatParser>),
+    }
+}
+
+/// Whether a non-null value fits a derived type, on the top level.
+fn fits(ty: &DataType, value: &Value) -> bool {
+    let kind = kind(value);
+    match ty {
+        DataType::Mixed => true,
+        DataType::String => matches!(value, Value::Str(_)),
+        DataType::Float => matches!(kind, DataType::Float | DataType::Int),
+        ty => discriminant(ty) == discriminant(&kind),
+    }
+}
+
 /// Schema from the records of a sample; `confidence` comes from format detection. Fields keep
 /// the order they have in the records. The message field is set by the caller from
 /// [`FormatParser::message_field`].
@@ -126,6 +228,7 @@ pub fn infer_schema(format: Format, confidence: Confidence, records: &[Record]) 
         fields: infer_fields(&records),
         message: None,
         confidence,
+        validation: None,
     }
 }
 
@@ -499,6 +602,43 @@ mod tests {
         ];
         assert_eq!(detected(&text), Some((Format::Text, 1.0)));
         assert_eq!(detected(&["just words", "nothing else here"]), None);
+    }
+
+    fn validated(sample: &[&str]) -> Schema {
+        let d = detect(sample).unwrap();
+        let records: Vec<Record> = sample.iter().filter_map(|l| d.parser.parse(l)).collect();
+        let mut schema = infer_schema(d.parser.format(), d.confidence, &records);
+        validate(sample, &mut schema);
+        schema
+    }
+
+    #[test]
+    fn validation_on_held_out_lines() {
+        // Blocks of one line: even lines derive, odd lines validate.
+        let mut sample = vec![r#"{"n":1,"ip":"10.0.0.1"}"#; 10];
+        let schema = validated(&sample);
+        let v = schema.validation.unwrap();
+        assert_eq!(
+            (v.lines, v.fit.get(), schema.confidence.get()),
+            (5, 1.0, 1.0)
+        );
+
+        // A key only in validation lines is unknown to the derived half: 3 of 5 fit.
+        sample[1] = r#"{"n":1,"ip":"10.0.0.1","rare":true}"#;
+        sample[3] = sample[1];
+        // A value of another type in a validation line: the ip type fits 4 of 5.
+        sample[5] = r#"{"n":1,"ip":"localhost"}"#;
+        let schema = validated(&sample);
+        assert_eq!(schema.validation.unwrap().fit.get(), 0.6);
+        assert_eq!(schema.confidence.get(), 0.6);
+        let ip = &schema.fields[1];
+        assert_eq!((ip.name.as_str(), &ip.data_type), ("ip", &DataType::Ipv4));
+        assert_eq!(ip.type_confidence.get(), 0.8);
+        // Derived from all lines, the rare key is part of the schema.
+        assert!(schema.fields.iter().any(|f| f.name == "rare" && f.optional));
+
+        // One line cannot be split.
+        assert_eq!(validated(&sample[..1]).validation, None);
     }
 
     /// The whole path: detect, parse, infer the schema, build events that fit it.

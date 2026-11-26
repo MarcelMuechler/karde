@@ -81,6 +81,13 @@ fn summary(st: &Structure, counts: Counts) -> String {
         output::format_name(schema.format),
         schema.confidence.get()
     );
+    if let Some(v) = schema.validation {
+        s += &format!(
+            "         validated on {} held-out sample lines: {:.0}% fit\n",
+            v.lines,
+            v.fit.get() * 100.0
+        );
+    }
     s += &format!(
         "lines:   {} ({} structured, {} raw)\n\nfields:\n",
         counts.structured + counts.raw,

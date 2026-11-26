@@ -7,6 +7,10 @@
     {
       "format": "syslog5424",
       "confidence": 1.0,
+      "validation": {
+        "lines": 1,
+        "fit": 1.0
+      },
       "message": "message",
       "fields": [
         {

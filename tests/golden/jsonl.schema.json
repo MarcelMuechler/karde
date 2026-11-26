@@ -6,7 +6,11 @@
   "schemas": [
     {
       "format": "jsonl",
-      "confidence": 0.9048,
+      "confidence": 0.7,
+      "validation": {
+        "lines": 10,
+        "fit": 0.7
+      },
       "message": null,
       "fields": [
         {
