@@ -6,6 +6,7 @@
 
 pub mod json;
 pub mod logfmt;
+pub mod syslog;
 
 use std::collections::HashMap;
 use std::mem::discriminant;
@@ -36,7 +37,12 @@ pub trait FormatParser {
 const TEXT_MAJORITY: f32 = 0.9;
 
 /// All format parsers, in the order [`detect`] tries them.
-pub const PARSERS: &[&dyn FormatParser] = &[&json::JsonLines, &logfmt::Logfmt];
+pub const PARSERS: &[&dyn FormatParser] = &[
+    &json::JsonLines,
+    &logfmt::Logfmt,
+    &syslog::Syslog5424,
+    &syslog::Syslog3164,
+];
 
 /// Minimum share of non-blank sample lines a format must parse.
 // ponytail: fixed thresholds; calibration belongs to #63.

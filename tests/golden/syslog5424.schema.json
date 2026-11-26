@@ -1,0 +1,94 @@
+{
+  "source": {
+    "name": "syslog5424.log",
+    "encoding": "UTF-8"
+  },
+  "schemas": [
+    {
+      "format": "syslog5424",
+      "confidence": 1.0,
+      "message": "message",
+      "fields": [
+        {
+          "name": "priority",
+          "type": "int",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "timestamp",
+          "type": "timestamp",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "hostname",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "app_name",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "procid",
+          "type": "int",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "msgid",
+          "type": "string",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "structured_data",
+          "type": "string",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "message",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        }
+      ]
+    }
+  ],
+  "templates": [
+    {
+      "id": 0,
+      "template": "An application event log entry",
+      "params": [],
+      "events": 1,
+      "fingerprint": "27922cfba65db814"
+    },
+    {
+      "id": 1,
+      "template": "Another application event",
+      "params": [],
+      "events": 1,
+      "fingerprint": "12e62e04eb49f1e4"
+    },
+    {
+      "id": 2,
+      "template": "Accepted publickey for bob",
+      "params": [],
+      "events": 1,
+      "fingerprint": "d04fc0e2f036562a"
+    }
+  ]
+}

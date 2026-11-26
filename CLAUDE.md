@@ -59,7 +59,7 @@ One crate with `lib` (engine) and `bin` (CLI). A workspace only once a second cr
 - `src/sample.rs` – bounded sample (start/middle/end) while streaming all lines
 - `src/tokens.rs` – type of a single token (timestamp, IP, UUID, …), compound timestamps
 - `src/format.rs` – `FormatParser` trait, format detection, schema inference, record → event
-  - `src/format/json.rs`, `src/format/logfmt.rs` – format parsers
+  - `src/format/json.rs`, `src/format/logfmt.rs`, `src/format/syslog.rs` – format parsers
 - `src/text.rs` – structure of unknown text logs: header tokenizer, message boundary, field layout
 - `src/drain.rs` – template mining (Drain) on the message, typed parameters, fingerprints
 - `src/discover.rs` – end to end: input → structure + event stream (mines templates while streaming)
