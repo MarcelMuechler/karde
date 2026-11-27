@@ -1,0 +1,61 @@
+{"description": "Header ` - ` marker followed by messages that contain ` - ` at varying word positions (#83): the header ends at the first dash"}
+{"lines": [1, 1], "raw": false, "fields": ["2026-11-20 10:00:00", "ERROR"], "message": "Catalog sync - 444 items"}
+{"lines": [2, 2], "raw": false, "fields": ["2026-11-20 10:00:01", "INFO"], "message": "Catalog sync - 261 items"}
+{"lines": [3, 3], "raw": false, "fields": ["2026-11-20 10:00:02", "ERROR"], "message": "Backup failed - disk full on E"}
+{"lines": [4, 4], "raw": false, "fields": ["2026-11-20 10:00:03", "INFO"], "message": "Health check - no issues"}
+{"lines": [5, 5], "raw": false, "fields": ["2026-11-20 10:00:04", "INFO"], "message": "Verify - Repository D ok"}
+{"lines": [6, 6], "raw": false, "fields": ["2026-11-20 10:00:05", "INFO"], "message": "Network check - passed"}
+{"lines": [7, 7], "raw": false, "fields": ["2026-11-20 10:00:06", "INFO"], "message": "Session 415 - completed with warnings"}
+{"lines": [8, 8], "raw": false, "fields": ["2026-11-20 10:00:07", "WARN"], "message": "Health check - no issues"}
+{"lines": [9, 9], "raw": false, "fields": ["2026-11-20 10:00:08", "INFO"], "message": "Catalog sync - 335 items"}
+{"lines": [10, 10], "raw": false, "fields": ["2026-11-20 10:00:09", "INFO"], "message": "Health check - no issues"}
+{"lines": [11, 11], "raw": false, "fields": ["2026-11-20 10:00:10", "INFO"], "message": "Storage A - 81 percent used"}
+{"lines": [12, 12], "raw": false, "fields": ["2026-11-20 10:00:11", "INFO"], "message": "Backup job finished - Repository B"}
+{"lines": [13, 13], "raw": false, "fields": ["2026-11-20 10:00:12", "INFO"], "message": "Health check - no issues"}
+{"lines": [14, 14], "raw": false, "fields": ["2026-11-20 10:00:13", "ERROR"], "message": "Catalog sync - 168 items"}
+{"lines": [15, 15], "raw": false, "fields": ["2026-11-20 10:00:14", "INFO"], "message": "Replica job - started"}
+{"lines": [16, 16], "raw": false, "fields": ["2026-11-20 10:00:15", "INFO"], "message": "Storage B - 81 percent used"}
+{"lines": [17, 17], "raw": false, "fields": ["2026-11-20 10:00:16", "INFO"], "message": "Mail notification - sent to admin"}
+{"lines": [18, 18], "raw": false, "fields": ["2026-11-20 10:00:17", "INFO"], "message": "Cleanup - removed 235 snapshots"}
+{"lines": [19, 19], "raw": false, "fields": ["2026-11-20 10:00:18", "INFO"], "message": "Snapshot 283 - deleted"}
+{"lines": [20, 20], "raw": false, "fields": ["2026-11-20 10:00:19", "INFO"], "message": "Transport service - restarted"}
+{"lines": [21, 21], "raw": false, "fields": ["2026-11-20 10:00:20", "INFO"], "message": "Job Daily Backup - queued"}
+{"lines": [22, 22], "raw": false, "fields": ["2026-11-20 10:00:21", "INFO"], "message": "Backup job started - Repository A"}
+{"lines": [23, 23], "raw": false, "fields": ["2026-11-20 10:00:22", "INFO"], "message": "Agent on host A - upgraded"}
+{"lines": [24, 24], "raw": false, "fields": ["2026-11-20 10:00:23", "INFO"], "message": "Agent on host A - upgraded"}
+{"lines": [25, 25], "raw": false, "fields": ["2026-11-20 10:00:24", "INFO"], "message": "Backup job started - Repository B"}
+{"lines": [26, 26], "raw": false, "fields": ["2026-11-20 10:00:25", "WARN"], "message": "Backup job finished - Repository D"}
+{"lines": [27, 27], "raw": false, "fields": ["2026-11-20 10:00:26", "INFO"], "message": "Agent on host D - upgraded"}
+{"lines": [28, 28], "raw": false, "fields": ["2026-11-20 10:00:27", "INFO"], "message": "Replica job - started"}
+{"lines": [29, 29], "raw": false, "fields": ["2026-11-20 10:00:28", "INFO"], "message": "Transport service - restarted"}
+{"lines": [30, 30], "raw": false, "fields": ["2026-11-20 10:00:29", "INFO"], "message": "Cleanup - removed 160 snapshots"}
+{"lines": [31, 31], "raw": false, "fields": ["2026-11-20 10:00:30", "INFO"], "message": "Backup job started - Repository D"}
+{"lines": [32, 32], "raw": false, "fields": ["2026-11-20 10:00:31", "INFO"], "message": "Network check - passed"}
+{"lines": [33, 33], "raw": false, "fields": ["2026-11-20 10:00:32", "INFO"], "message": "Verify - Repository A ok"}
+{"lines": [34, 34], "raw": false, "fields": ["2026-11-20 10:00:33", "ERROR"], "message": "Catalog sync - 409 items"}
+{"lines": [35, 35], "raw": false, "fields": ["2026-11-20 10:00:34", "INFO"], "message": "Backup failed - disk full on E"}
+{"lines": [36, 36], "raw": false, "fields": ["2026-11-20 10:00:35", "INFO"], "message": "Catalog sync - 261 items"}
+{"lines": [37, 37], "raw": false, "fields": ["2026-11-20 10:00:36", "WARN"], "message": "Network check - passed"}
+{"lines": [38, 38], "raw": false, "fields": ["2026-11-20 10:00:37", "WARN"], "message": "Agent on host A - upgraded"}
+{"lines": [39, 39], "raw": false, "fields": ["2026-11-20 10:00:38", "INFO"], "message": "Snapshot 109 - deleted"}
+{"lines": [40, 40], "raw": false, "fields": ["2026-11-20 10:00:39", "INFO"], "message": "Transport service - restarted"}
+{"lines": [41, 41], "raw": false, "fields": ["2026-11-20 10:00:40", "INFO"], "message": "Backup job started - Repository B"}
+{"lines": [42, 42], "raw": false, "fields": ["2026-11-20 10:00:41", "INFO"], "message": "Agent on host E - upgraded"}
+{"lines": [43, 43], "raw": false, "fields": ["2026-11-20 10:00:42", "INFO"], "message": "Backup job finished - Repository B"}
+{"lines": [44, 44], "raw": false, "fields": ["2026-11-20 10:00:43", "INFO"], "message": "Catalog sync - 133 items"}
+{"lines": [45, 45], "raw": false, "fields": ["2026-11-20 10:00:44", "INFO"], "message": "Health check - no issues"}
+{"lines": [46, 46], "raw": false, "fields": ["2026-11-20 10:00:45", "WARN"], "message": "License check - valid until 2027"}
+{"lines": [47, 47], "raw": false, "fields": ["2026-11-20 10:00:46", "INFO"], "message": "Cleanup - removed 39 snapshots"}
+{"lines": [48, 48], "raw": false, "fields": ["2026-11-20 10:00:47", "INFO"], "message": "Retention policy applied - kept 299 restore points"}
+{"lines": [49, 49], "raw": false, "fields": ["2026-11-20 10:00:48", "INFO"], "message": "Backup job started - Repository E"}
+{"lines": [50, 50], "raw": false, "fields": ["2026-11-20 10:00:49", "ERROR"], "message": "Tape job - waiting for media"}
+{"lines": [51, 51], "raw": false, "fields": ["2026-11-20 10:00:50", "ERROR"], "message": "Network check - passed"}
+{"lines": [52, 52], "raw": false, "fields": ["2026-11-20 10:00:51", "INFO"], "message": "Replica job - started"}
+{"lines": [53, 53], "raw": false, "fields": ["2026-11-20 10:00:52", "INFO"], "message": "Agent on host B - upgraded"}
+{"lines": [54, 54], "raw": false, "fields": ["2026-11-20 10:00:53", "INFO"], "message": "License check - valid until 2027"}
+{"lines": [55, 55], "raw": false, "fields": ["2026-11-20 10:00:54", "INFO"], "message": "Health check - no issues"}
+{"lines": [56, 56], "raw": false, "fields": ["2026-11-20 10:00:55", "INFO"], "message": "Retention policy applied - kept 82 restore points"}
+{"lines": [57, 57], "raw": false, "fields": ["2026-11-20 10:00:56", "INFO"], "message": "Agent on host D - upgraded"}
+{"lines": [58, 58], "raw": false, "fields": ["2026-11-20 10:00:57", "INFO"], "message": "Snapshot 25 - deleted"}
+{"lines": [59, 59], "raw": false, "fields": ["2026-11-20 10:00:58", "INFO"], "message": "Verify - Repository A ok"}
+{"lines": [60, 60], "raw": false, "fields": ["2026-11-20 10:00:59", "WARN"], "message": "Job Daily Backup - queued"}
