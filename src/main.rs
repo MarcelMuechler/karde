@@ -235,11 +235,15 @@ impl Progress {
 fn inspect(args: &Args) -> io::Result<()> {
     let (mut structure, mut events) = open(args)?;
     let mut progress = Progress::new(&structure);
-    let counts = output::write_events(
-        &mut io::sink(),
-        &structure,
-        (&mut events).inspect(|e| progress.update(e)),
-    )?;
+    // Only counted: serializing events nobody reads cost ~20 % of the time (#90).
+    let mut counts = Counts::default();
+    for item in &mut events {
+        progress.update(&item);
+        match item?.1.schema {
+            Some(_) => counts.structured += 1,
+            None => counts.raw += 1,
+        }
+    }
     progress.done();
     structure.templates = events.templates();
     let mut out = io::stdout().lock();
