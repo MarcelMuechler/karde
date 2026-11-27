@@ -409,6 +409,23 @@ pub fn infer_schema(format: Format, confidence: Confidence, records: &[Record]) 
     }
 }
 
+/// Message field of a format without a declared one (#86): the top-level text field named
+/// `message`, `msg` or `log` (any case) that every record has. Several such fields are
+/// ambiguous, so none is chosen; a profile can still name one explicitly.
+pub fn message_by_name(fields: &[FieldDef]) -> Option<usize> {
+    let mut candidates = fields.iter().enumerate().filter(|(_, f)| {
+        ["message", "msg", "log"]
+            .iter()
+            .any(|n| f.name.eq_ignore_ascii_case(n))
+            && f.data_type == DataType::String
+            && !f.optional
+    });
+    match (candidates.next(), candidates.next()) {
+        (Some((i, _)), None) => Some(i),
+        _ => None,
+    }
+}
+
 /// Marks the first unmarked top-level field of type `ty` with `meaning` (#135): the event time
 /// or level, whatever the field is called. Competing fields of the same type halve the
 /// confidence, the first is then only the likelier one.
@@ -682,6 +699,23 @@ pub fn to_event(schema: &Schema, id: SchemaId, record: Option<Record>, span: Spa
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn message_by_name_is_conservative() {
+        let schema =
+            |records: &[Record]| infer_schema(Format::JsonLines, Confidence::CERTAIN, records);
+        let msg = |r: &[Record]| message_by_name(&schema(r).fields);
+        // A single text field named like a message, in every record.
+        assert_eq!(
+            msg(&[rec(&[("level", s("info")), ("Msg", s("started"))])]),
+            Some(1)
+        );
+        // Missing in a record, not text, or ambiguous: none.
+        assert_eq!(msg(&[rec(&[("msg", s("a"))]), rec(&[("x", s("b"))])]), None);
+        assert_eq!(msg(&[rec(&[("msg", Value::Int(1))])]), None);
+        assert_eq!(msg(&[rec(&[("msg", s("a")), ("log", s("b"))])]), None);
+        assert_eq!(msg(&[rec(&[("text", s("a"))])]), None);
+    }
 
     fn s(v: &str) -> Value {
         Value::Str(v.into())

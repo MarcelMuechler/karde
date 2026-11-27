@@ -12,7 +12,7 @@
         "lines": 2,
         "fit": 0.0
       },
-      "message": null,
+      "message": "message",
       "fields": [
         {
           "name": "time",
@@ -71,5 +71,31 @@
       }
     }
   ],
-  "templates": []
+  "templates": [
+    {
+      "id": 0,
+      "template": "login ok, session <*> opened",
+      "params": [
+        "int"
+      ],
+      "events": 1,
+      "fingerprint": "3e9594da0a914d34"
+    },
+    {
+      "id": 1,
+      "template": "disk <*> percent full",
+      "params": [
+        "int"
+      ],
+      "events": 1,
+      "fingerprint": "c2f3275de78d62c9"
+    },
+    {
+      "id": 2,
+      "template": "say \"hi\"",
+      "params": [],
+      "events": 1,
+      "fingerprint": "8dda90da7859fd49"
+    }
+  ]
 }

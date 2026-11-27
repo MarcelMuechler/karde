@@ -20,6 +20,13 @@
 //!   whitespace-separated parts, so `Jun 14 15:16:01` covers `Month`, `Date` and `Time`)
 //! - **TA** type accuracy: for the columns in [`EXPECTED_TYPES`], share of lines where the field
 //!   matching the value has the expected type
+//! - **CGA**, **CFGA** GA and FGA with groups by template id instead of template text (#81):
+//!   two templates with the same text are two groups here, as in the JSONL output. Events
+//!   without a template are grouped by their message, as for GA.
+//! - **FP**, **FR**, **FF1** field precision, recall and F1 with one-to-one matching (#82): a
+//!   detected field is correct if it equals one ground-truth header value or a run of
+//!   adjacent ones joined by a space (`Jun 14 15:16:01` = `Month`, `Date`, `Time`); each
+//!   value is matched at most once. Unlike FA, extra and duplicated fields cost precision.
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -35,7 +42,9 @@ use loglens::lines::{DEFAULT_MAX_LINE_LEN, Lines};
 use loglens::model::{Event, Structure, Value};
 use loglens::output;
 
-const METRICS: [&str; 7] = ["MA", "GA", "FGA", "PA", "FTA", "FA", "TA"];
+const METRICS: [&str; 12] = [
+    "MA", "GA", "FGA", "PA", "FTA", "FA", "TA", "CGA", "CFGA", "FP", "FR", "FF1",
+];
 
 /// Expected type per ground-truth column, where it is unambiguous. Per dataset, because Loghub
 /// column names are not consistent: Linux `Level` holds the host, HDFS `Date`/`Time` are
@@ -144,6 +153,8 @@ const NOT_HEADER: [&str; 4] = ["LineId", "Content", "EventId", "EventTemplate"];
 struct Prediction {
     message: String,
     template: String,
+    /// Group identity by template id (#81); without a template the message, as for `template`.
+    cluster: String,
     /// Detected header field values (normalized) with their type name.
     fields: Vec<(String, &'static str)>,
 }
@@ -156,14 +167,22 @@ struct Truth {
     header: Vec<String>,
 }
 
-/// Normalizes a header value for comparison: whitespace collapsed, pandas artifacts removed
-/// (`20883.0` → `20883`, lost leading zeros: numbers compare without them).
+/// Normalizes a header value for comparison, per whitespace-separated part: whitespace
+/// collapsed, pandas artifacts removed (`20883.0` → `20883`, lost leading zeros: numbers
+/// compare without them). Per part, so `081109 203615` equals the columns `081109`, `203615`
+/// joined.
 fn norm_field(s: &str) -> String {
-    let s = norm(s);
+    s.split_whitespace()
+        .map(norm_part)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn norm_part(s: &str) -> String {
     let s = s
         .strip_suffix(".0")
         .filter(|d| d.bytes().all(|b| b.is_ascii_digit()))
-        .unwrap_or(&s);
+        .unwrap_or(s);
     match s.bytes().all(|b| b.is_ascii_digit()) && !s.is_empty() {
         true => match s.trim_start_matches('0') {
             "" => "0".into(),
@@ -191,11 +210,21 @@ fn parts(structure: &Structure, event: &Event) -> (Option<String>, Vec<(String, 
         }
         let ty = output::type_name(&schema.fields[i].data_type);
         fields.push((norm_field(v), ty));
-        if ty == "timestamp" {
-            fields.extend(v.split_whitespace().map(|p| (norm_field(p), ty)));
-        }
     }
     (message, fields)
+}
+
+/// The values detected fields offer for FA: each value, and for a timestamp also its
+/// whitespace-separated parts.
+fn offered<'a>(fields: &'a [(String, &'static str)]) -> Vec<(&'a str, &'static str)> {
+    let mut out = Vec::new();
+    for (v, ty) in fields {
+        out.push((v.as_str(), *ty));
+        if *ty == "timestamp" && v.contains(' ') {
+            out.extend(v.split(' ').map(|p| (p, *ty)));
+        }
+    }
+    out
 }
 
 /// Runs the engine on `data`: structure, events, mined template texts.
@@ -217,11 +246,15 @@ fn predict(lines: &[String]) -> Vec<Prediction> {
         .map(|(event, line)| {
             let (message, fields) = parts(&structure, &event);
             let message = message.unwrap_or_else(|| line.clone());
+            // Without a template (raw event or limit reached) the message is its own. A NUL
+            // prefix keeps template ids apart from messages.
+            let (template, cluster) = match event.template {
+                Some(t) => (templates[t].clone(), format!("\0{t}")),
+                None => (message.clone(), message.clone()),
+            };
             Prediction {
-                // Without a template (raw event or limit reached) the message is its own.
-                template: event
-                    .template
-                    .map_or_else(|| message.clone(), |t| templates[t].clone()),
+                template,
+                cluster,
                 message,
                 fields,
             }
@@ -256,7 +289,7 @@ fn groups<'a>(keys: impl Iterator<Item = &'a str>) -> Vec<Vec<usize>> {
     out
 }
 
-fn evaluate(pred: &[Prediction], truth: &[Truth]) -> [f64; 5] {
+fn evaluate(pred: &[Prediction], truth: &[Truth]) -> [f64; 7] {
     assert_eq!(pred.len(), truth.len());
     let n = truth.len() as f64;
     let ma = pred
@@ -270,7 +303,18 @@ fn evaluate(pred: &[Prediction], truth: &[Truth]) -> [f64; 5] {
         .filter(|(p, t)| norm(&p.template) == norm(&t.template))
         .count();
 
-    let pred_groups = groups(pred.iter().map(|p| p.template.as_str()));
+    let (ga, fga, fta) = grouping(pred.iter().map(|p| p.template.as_str()), pred, truth);
+    let (cga, cfga, _) = grouping(pred.iter().map(|p| p.cluster.as_str()), pred, truth);
+    [ma as f64 / n, ga, fga, pa as f64 / n, fta, cga, cfga]
+}
+
+/// GA, FGA and FTA for predicted groups given by `keys`, one per line.
+fn grouping<'a>(
+    keys: impl Iterator<Item = &'a str>,
+    pred: &[Prediction],
+    truth: &[Truth],
+) -> (f64, f64, f64) {
+    let pred_groups = groups(keys);
     let truth_groups = groups(truth.iter().map(|t| t.template.as_str()));
     let mut truth_of_line = vec![0; truth.len()];
     for (g, lines) in truth_groups.iter().enumerate() {
@@ -289,13 +333,11 @@ fn evaluate(pred: &[Prediction], truth: &[Truth]) -> [f64; 5] {
             }
         }
     }
-    [
-        ma as f64 / n,
-        ga_lines as f64 / n,
+    (
+        ga_lines as f64 / truth.len() as f64,
         f1(groups_ok, pred_groups.len(), truth_groups.len()),
-        pa as f64 / n,
         f1(templates_ok, pred_groups.len(), truth_groups.len()),
-    ]
+    )
 }
 
 /// FA and TA (see module docs). `expected[c]` is the expected type of header column `c`.
@@ -306,17 +348,68 @@ fn field_metrics(pred: &[Prediction], truth: &[Truth], expected: &[Option<&str>]
             if value.is_empty() {
                 continue;
             }
-            let hit = p.fields.iter().find(|(v, _)| v == value);
+            let hit = offered(&p.fields).into_iter().find(|(v, _)| v == value);
             values += 1;
             found += usize::from(hit.is_some());
             if let Some(expected) = expected {
                 typed += 1;
-                typed_ok += usize::from(hit.is_some_and(|(_, ty)| ty == expected));
+                typed_ok += usize::from(hit.is_some_and(|(_, ty)| ty == *expected));
             }
         }
     }
     let ratio = |a: usize, b: usize| if b == 0 { 0.0 } else { a as f64 / b as f64 };
     [ratio(found, values), ratio(typed_ok, typed)]
+}
+
+/// FP, FR and FF1 (see module docs), over all lines.
+fn field_matching(pred: &[Prediction], truth: &[Truth]) -> [f64; 3] {
+    let (mut correct, mut predicted, mut matched, mut values) = (0, 0, 0, 0);
+    for (p, t) in pred.iter().zip(truth) {
+        let vals: Vec<&str> = t
+            .header
+            .iter()
+            .map(String::as_str)
+            .filter(|v| !v.is_empty())
+            .collect();
+        let mut used = vec![false; vals.len()];
+        values += vals.len();
+        for (v, _) in p.fields.iter().filter(|(v, _)| !v.is_empty()) {
+            predicted += 1;
+            if let Some(run) = find_run(&vals, &used, v) {
+                correct += 1;
+                matched += run.len();
+                used[run].fill(true);
+            }
+        }
+    }
+    let ratio = |a: usize, b: usize| if b == 0 { 0.0 } else { a as f64 / b as f64 };
+    let (p, r) = (ratio(correct, predicted), ratio(matched, values));
+    let f = if p + r == 0.0 {
+        0.0
+    } else {
+        2.0 * p * r / (p + r)
+    };
+    [p, r, f]
+}
+
+/// First run of adjacent unused values that, joined by a space, equals `v`.
+fn find_run(vals: &[&str], used: &[bool], v: &str) -> Option<std::ops::Range<usize>> {
+    for start in 0..vals.len() {
+        let mut joined = String::new();
+        for end in start..vals.len() {
+            if used[end] || joined.len() >= v.len() {
+                break;
+            }
+            if end > start {
+                joined.push(' ');
+            }
+            joined.push_str(vals[end]);
+            if joined == v {
+                return Some(start..end + 1);
+            }
+        }
+    }
+    None
 }
 
 /// A loaded dataset: lines, ground truth, expected type per ground-truth header column.
@@ -427,7 +520,10 @@ fn corpus_predict(data: Vec<u8>) -> Vec<CorpusEvent> {
             CorpusEvent {
                 lines: [e.span.line, e.span.line + newlines],
                 raw: e.schema.is_none(),
-                fields: fields.into_iter().map(|(v, _)| v).collect(),
+                fields: offered(&fields)
+                    .iter()
+                    .map(|(v, _)| v.to_string())
+                    .collect(),
                 message: norm(&message.unwrap_or_default()),
             }
         })
@@ -630,9 +726,13 @@ fn main() -> ExitCode {
         };
         let name = dir.file_name().unwrap().to_string_lossy().into_owned();
         let pred = predict(&lines);
-        let [ma, ga, fga, pa, fta] = evaluate(&pred, &truth);
+        let [ma, ga, fga, pa, fta, cga, cfga] = evaluate(&pred, &truth);
         let [fa, ta] = field_metrics(&pred, &truth, &expected);
-        results.push((name, vec![ma, ga, fga, pa, fta, fa, ta]));
+        let [fp, fr, ff1] = field_matching(&pred, &truth);
+        results.push((
+            name,
+            vec![ma, ga, fga, pa, fta, fa, ta, cga, cfga, fp, fr, ff1],
+        ));
     }
     println!("\nLoghub-2.0");
     regressed |= report(&METRICS, results, &root.join("baseline.tsv"), save);
@@ -651,6 +751,7 @@ mod tests {
         Prediction {
             message: template.into(),
             template: template.into(),
+            cluster: template.into(),
             fields: Vec::new(),
         }
     }
@@ -667,7 +768,7 @@ mod tests {
     fn perfect_prediction_scores_one() {
         let truth = [t("a <*>"), t("b"), t("a <*>")];
         let pred = [p("a <*>"), p("b"), p("a <*>")];
-        assert_eq!(evaluate(&pred, &truth), [1.0; 5]);
+        assert_eq!(evaluate(&pred, &truth), [1.0; 7]);
     }
 
     #[test]
@@ -675,7 +776,7 @@ mod tests {
         // Same partition, different template strings: GA/FGA perfect, PA/FTA zero.
         let truth = [t("a <*>"), t("b"), t("a <*>")];
         let pred = [p("x"), p("y"), p("x")];
-        let [_, ga, fga, pa, fta] = evaluate(&pred, &truth);
+        let [_, ga, fga, pa, fta, ..] = evaluate(&pred, &truth);
         assert_eq!((ga, fga, pa, fta), (1.0, 1.0, 0.0, 0.0));
     }
 
@@ -700,6 +801,17 @@ mod tests {
     }
 
     #[test]
+    fn clusters_with_equal_text_are_separate_groups() {
+        // Two templates render the same text: one group by text, two by template id.
+        let truth = [t("a"), t("a")];
+        let mut pred = [p("a"), p("a")];
+        pred[1].cluster = "other".into();
+        let [_, ga, fga, _, fta, cga, cfga] = evaluate(&pred, &truth);
+        assert_eq!((ga, fga, fta), (1.0, 1.0, 1.0));
+        assert_eq!((cga, cfga), (0.0, 0.0));
+    }
+
+    #[test]
     fn whitespace_is_normalized() {
         let truth = [Truth {
             content: "x  y ".into(),
@@ -709,9 +821,10 @@ mod tests {
         let pred = [Prediction {
             message: "x y".into(),
             template: " a  <*>".into(),
+            cluster: String::new(),
             fields: Vec::new(),
         }];
-        let [ma, _, _, pa, _] = evaluate(&pred, &truth);
+        let [ma, _, _, pa, ..] = evaluate(&pred, &truth);
         assert_eq!((ma, pa), (1.0, 1.0));
     }
 
@@ -753,6 +866,7 @@ mod tests {
         let pred = |fields: &[(&str, &'static str)]| Prediction {
             message: String::new(),
             template: String::new(),
+            cluster: String::new(),
             fields: fields.iter().map(|(v, t)| (v.to_string(), *t)).collect(),
         };
         // Columns: Time (timestamp expected), Pid (int expected), Host (no type), Empty.
@@ -772,6 +886,40 @@ mod tests {
         ];
         // FA: 5 of 6 non-empty values found. TA: 2 of 4 typed values have the right type.
         assert_eq!(field_metrics(&p, &t, &expected), [5.0 / 6.0, 0.5]);
+    }
+
+    #[test]
+    fn one_to_one_field_matching() {
+        let truth = |header: &[&str]| Truth {
+            content: String::new(),
+            template: String::new(),
+            header: header.iter().map(|h| norm_field(h)).collect(),
+        };
+        let pred = |fields: &[&str]| Prediction {
+            message: String::new(),
+            template: String::new(),
+            cluster: String::new(),
+            fields: fields.iter().map(|v| (norm_field(v), "string")).collect(),
+        };
+        let t = [
+            // Compound timestamp over three columns, one extra field, order swapped.
+            truth(&["Jun", "14", "15:16:01", "host", ""]),
+            // Duplicated value: matched once. Missing field: `b` never found.
+            truth(&["a", "b"]),
+            // Leading zeros per part: `081109 203615` covers both columns.
+            truth(&["081109", "203615"]),
+        ];
+        let p = [
+            pred(&["host", "Jun 14 15:16:01", "extra"]),
+            pred(&["a", "a"]),
+            pred(&["081109 203615"]),
+        ];
+        let [fp, fr, ff1] = field_matching(&p, &t);
+        // Correct: host, timestamp, a, 081109 203615 = 4 of 6 predicted.
+        // Matched values: 4 + 1 + 2 = 7 of 8.
+        assert!((fp - 4.0 / 6.0).abs() < 1e-9);
+        assert!((fr - 7.0 / 8.0).abs() < 1e-9);
+        assert!((ff1 - 2.0 * fp * fr / (fp + fr)).abs() < 1e-9);
     }
 
     #[test]
