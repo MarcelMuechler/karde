@@ -227,8 +227,10 @@ impl Iterator for Events {
                 return Some(Ok((vec![line], event)));
             };
             let text = line.text().filter(|_| !line.truncated());
-            let mut event =
-                format::to_event(schema, 0, text.and_then(|t| parser.parse(t)), line.span);
+            let record = text
+                .and_then(|t| parser.parse(t))
+                .map(|r| format::correct(schema, r));
+            let mut event = format::to_event(schema, 0, record, line.span);
             if event.schema.is_none() {
                 let room = self.block.len() < MAX_CONTINUATION
                     && self.block.iter().map(|l| l.bytes.len()).sum::<usize>()

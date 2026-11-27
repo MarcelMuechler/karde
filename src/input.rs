@@ -41,6 +41,7 @@ impl Input {
         };
         let reader = Box::new(BufReader::with_capacity(64 * 1024, file));
         let mut input = Self::new(path.display().to_string(), caps, reader)?;
+        input.source.modified = meta.is_file().then(|| meta.modified().ok()).flatten();
         // Sampling the middle and end seeks in the file, which needs uncompressed data.
         input.path = (caps.rereadable && input.source.compression == Compression::None)
             .then(|| path.to_path_buf());
@@ -78,6 +79,8 @@ impl Input {
             encoding: encoding.name().into(),
             compression,
             capabilities,
+            modified: None,
+            time_zone: None,
         };
         Ok(Self {
             source,

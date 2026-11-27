@@ -24,6 +24,10 @@ The schema document is also a profile: it holds a declarative description of the
 of the same format can be parsed without discovery, or exported as a regex or Grok pattern
 (differences to loglens' own parsing are reported as notes).
 
+Detected fields can be corrected in the profile: change `name` or `type`, or say where a value
+comes from with `"source"` — another key (rename), a list of keys with `"join": " "` (merge), or a key
+with `"split": " ", "part": 1` (split). The corrections apply whenever the profile is used.
+
 ## Scope
 
 | Part | Responsibility |

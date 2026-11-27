@@ -14,8 +14,8 @@ use std::collections::HashMap;
 use std::mem::{Discriminant, discriminant};
 
 use crate::model::{
-    Confidence, DataType, Event, FieldDef, Format, ParserSpec, Schema, SchemaId, Span, Validation,
-    Value,
+    Confidence, DataType, Event, FieldDef, FieldSource, Format, ParserSpec, Schema, SchemaId, Span,
+    Validation, Value,
 };
 use crate::{text, tokens};
 
@@ -373,6 +373,7 @@ fn infer_fields(records: &[&[(String, Value)]]) -> Vec<FieldDef> {
                 extraction: Confidence::CERTAIN,
                 type_confidence,
                 semantic: None,
+                source: None,
             }
         })
         .collect()
@@ -449,6 +450,58 @@ fn infer_type(values: &[&Value]) -> (DataType, Confidence) {
     } else {
         (DataType::Mixed, Confidence::CERTAIN)
     }
+}
+
+/// The record with a profile's field corrections applied (#50): renamed, merged and split
+/// fields get their value from the keys they name; other entries stay as they are.
+pub fn correct(schema: &Schema, record: Record) -> Record {
+    if schema.fields.iter().all(|f| f.source.is_none()) {
+        return record;
+    }
+    let text = |key: &str| {
+        last_wins(&record)
+            .find(|(k, _)| k == key)
+            .and_then(|(_, v)| match v {
+                Value::Str(s) => Some(s.clone()),
+                _ => None,
+            })
+    };
+    let mut used: Vec<&str> = Vec::new();
+    let mut out = Record::new();
+    for f in &schema.fields {
+        let value = match &f.source {
+            None => continue,
+            Some(FieldSource::Key(key)) => {
+                used.push(key);
+                last_wins(&record)
+                    .find(|(k, _)| k == key)
+                    .map(|(_, v)| v.clone())
+            }
+            Some(FieldSource::Join { keys, separator }) => {
+                used.extend(keys.iter().map(String::as_str));
+                let parts: Vec<String> = keys.iter().filter_map(|k| text(k)).collect();
+                (!parts.is_empty()).then(|| Value::Str(parts.join(separator)))
+            }
+            Some(FieldSource::Part {
+                key,
+                separator,
+                index,
+            }) => {
+                used.push(key);
+                text(key)
+                    .and_then(|t| t.split(separator.as_str()).nth(*index).map(String::from))
+                    .map(Value::Str)
+            }
+        };
+        if let Some(v) = value {
+            out.push((f.name.clone(), v));
+        }
+    }
+    let rest = record
+        .iter()
+        .filter(|(k, _)| !used.contains(&k.as_str()))
+        .cloned();
+    rest.chain(out).collect()
 }
 
 /// Event for one line. A line that did not parse (`None`), has a key unknown to the schema or a
@@ -594,6 +647,7 @@ mod tests {
                 extraction: Confidence::CERTAIN,
                 type_confidence: Confidence::CERTAIN,
                 semantic: None,
+                source: None,
             },
             FieldDef {
                 name: "y".into(),
@@ -602,6 +656,7 @@ mod tests {
                 extraction: Confidence::CERTAIN,
                 type_confidence: Confidence::CERTAIN,
                 semantic: None,
+                source: None,
             },
         ]);
         assert_eq!(
