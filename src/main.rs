@@ -343,18 +343,26 @@ fn summary(st: &Structure, counts: Counts) -> String {
         .max()
         .unwrap_or(0)
         .max(4);
+    let meaning = schema.fields.iter().any(|f| f.semantic.is_some());
     s += &format!(
-        "  {:width$}  {:9}  {:8}  confidence\n",
-        "name", "type", "optional"
+        "  {:width$}  {:9}  {:8}  confidence{}\n",
+        "name",
+        "type",
+        "optional",
+        if meaning { "  meaning" } else { "" }
     );
     for f in &schema.fields {
-        s += &format!(
-            "  {:width$}  {:9}  {:8}  {:.2}\n",
+        let semantic = f.semantic.as_ref().map(|m| format!("  {}", m.meaning));
+        let line = format!(
+            "  {:width$}  {:9}  {:8}  {:<10.2}{}",
             f.name,
             output::type_name(&f.data_type),
             if f.optional { "yes" } else { "no" },
-            f.type_confidence.get()
+            f.type_confidence.get(),
+            semantic.unwrap_or_default()
         );
+        s += line.trim_end();
+        s += "\n";
     }
     if !st.templates.is_empty() {
         let mut top: Vec<_> = st.templates.iter().collect();

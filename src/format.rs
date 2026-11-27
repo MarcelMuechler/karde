@@ -14,8 +14,8 @@ use std::collections::HashMap;
 use std::mem::{Discriminant, discriminant};
 
 use crate::model::{
-    Confidence, DataType, Event, FieldDef, FieldSource, Format, ParserSpec, Schema, SchemaId, Span,
-    Validation, Value,
+    Confidence, DataType, Event, FieldDef, FieldSource, Format, ParserSpec, Schema, SchemaId,
+    Semantic, Span, Validation, Value,
 };
 use crate::{text, tokens};
 
@@ -366,17 +366,56 @@ fn infer_fields(records: &[&[(String, Value)]]) -> Vec<FieldDef> {
         .map(|name| {
             let values = &seen[name];
             let (data_type, type_confidence) = infer_type(values);
+            let semantic = correlation(name, &data_type);
             FieldDef {
                 name: name.to_string(),
                 data_type,
                 optional: values.len() < records.len(),
                 extraction: Confidence::CERTAIN,
                 type_confidence,
-                semantic: None,
+                semantic,
                 source: None,
             }
         })
         .collect()
+}
+
+/// Names of correlation IDs (#55), lower case without separators: `traceId`, `trace.id`,
+/// `X-Request-ID` all match. Only the name counts: an ID-like value alone does not tell a
+/// correlation ID from an event ID.
+const CORRELATION_NAMES: [&str; 14] = [
+    "traceid",
+    "spanid",
+    "requestid",
+    "reqid",
+    "xrequestid",
+    "correlationid",
+    "xcorrelationid",
+    "corrid",
+    "sessionid",
+    "transactionid",
+    "txnid",
+    "txid",
+    "operationid",
+    "conversationid",
+];
+
+/// Marks a field as correlation ID by its name; the meaning only, correlating events is left to
+/// consumers. Values must be scalar identifiers, not numbers with a fraction, flags or objects.
+fn correlation(name: &str, ty: &DataType) -> Option<Semantic> {
+    let key: String = name
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    let id_like = matches!(
+        ty,
+        DataType::String | DataType::Int | DataType::Uuid | DataType::Hex
+    );
+    (id_like && CORRELATION_NAMES.contains(&key.as_str())).then(|| Semantic {
+        meaning: "correlation_id".into(),
+        confidence: Confidence::new(0.9).unwrap(),
+    })
 }
 
 /// Type of one value; arrays and objects without their content yet.
@@ -672,6 +711,31 @@ mod tests {
                 ("v", &DataType::Mixed, false, 1.0),
             ]
         );
+    }
+
+    #[test]
+    fn correlation_ids_by_name() {
+        let records = [rec(&[
+            ("traceId", s("4bf92f3577b34da6a3ce929d0e0e4736")),
+            ("X-Request-ID", s("a1")),
+            (
+                "ctx",
+                Value::Object(vec![("session_id".into(), Value::Int(7))]),
+            ),
+            ("request", s("GET /")),
+            ("span_id", Value::Bool(true)),
+        ])];
+        let schema = infer_schema(Format::JsonLines, Confidence::CERTAIN, &records);
+        fn marked(f: &FieldDef) -> Option<&str> {
+            f.semantic.as_ref().map(|s| s.meaning.as_str())
+        }
+        let top: Vec<_> = schema.fields.iter().map(marked).collect();
+        let id = Some("correlation_id");
+        assert_eq!(top, [id, id, None, None, None]);
+        let DataType::Object(inner) = &schema.fields[2].data_type else {
+            panic!()
+        };
+        assert_eq!(marked(&inner[0]), id);
     }
 
     #[test]
