@@ -6,6 +6,7 @@
 //! cargo run --release --example benchmark            # report with deltas to the baseline
 //! cargo run --release --example benchmark -- --save  # accept current results as new baseline
 //! cargo run --release --example benchmark -- --check # exit 1 if any metric regressed
+//! cargo run --release --example benchmark -- --diagnose # also rare-template breakdown (#93)
 //! ```
 //!
 //! Metrics per dataset (all in `0..=1`):
@@ -412,6 +413,98 @@ fn find_run(vals: &[&str], used: &[bool], v: &str) -> Option<std::ops::Range<usi
     None
 }
 
+/// Frequency buckets of ground-truth groups (#93): most events per group, label.
+const BUCKETS: [(usize, &str); 4] = [
+    (1, "1"),
+    (10, "2-10"),
+    (100, "11-100"),
+    (usize::MAX, ">100"),
+];
+
+/// Ground-truth groups of one frequency bucket and what the clusters did to them. A group is
+/// `merged` if a cluster holding its lines also holds other groups' lines, `split` if its lines
+/// are in several clusters (both at once is possible), `exact` if neither.
+#[derive(Debug, Default, Clone, PartialEq)]
+struct Bucket {
+    groups: usize,
+    exact: usize,
+    merged: usize,
+    split: usize,
+}
+
+/// Merged rare groups: ground-truth template, predicted template it went into.
+type Merges = Vec<(String, String)>;
+
+/// Per bucket of [`BUCKETS`], by cluster identity; and per merged rare group (≤ 10 events)
+/// its ground-truth template with the predicted one it went into.
+fn breakdown(pred: &[Prediction], truth: &[Truth]) -> (Vec<Bucket>, Merges) {
+    let truth_groups = groups(truth.iter().map(|t| t.template.as_str()));
+    let pred_groups = groups(pred.iter().map(|p| p.cluster.as_str()));
+    let index = |gs: &[Vec<usize>]| {
+        let mut of = vec![0; truth.len()];
+        for (g, lines) in gs.iter().enumerate() {
+            lines.iter().for_each(|&i| of[i] = g);
+        }
+        of
+    };
+    let (truth_of, pred_of) = (index(&truth_groups), index(&pred_groups));
+    let mut buckets = vec![Bucket::default(); BUCKETS.len()];
+    let mut examples = Vec::new();
+    for (g, lines) in truth_groups.iter().enumerate() {
+        let b = BUCKETS
+            .iter()
+            .position(|(max, _)| lines.len() <= *max)
+            .unwrap();
+        let mut clusters: Vec<usize> = lines.iter().map(|&i| pred_of[i]).collect();
+        clusters.sort_unstable();
+        clusters.dedup();
+        let other = clusters
+            .iter()
+            .find(|&&c| pred_groups[c].iter().any(|&i| truth_of[i] != g));
+        let bucket = &mut buckets[b];
+        bucket.groups += 1;
+        bucket.split += usize::from(clusters.len() > 1);
+        bucket.merged += usize::from(other.is_some());
+        bucket.exact += usize::from(clusters.len() == 1 && other.is_none());
+        if let (Some(&c), true) = (other, lines.len() <= 10) {
+            let into = &pred[pred_groups[c][0]].template;
+            examples.push((truth[lines[0]].template.clone(), into.clone()));
+        }
+    }
+    (buckets, examples)
+}
+
+/// Prints the breakdown of all datasets, with a few examples of merged rare groups each.
+fn diagnose(rows: &[(String, Vec<Bucket>, Merges)]) {
+    println!("\nRare templates (#93): exact/groups per ground-truth group size, (merged, split)");
+    print!("{:<12}", "Dataset");
+    for (_, label) in BUCKETS {
+        print!("{:>22}", format!("{label} events"));
+    }
+    println!();
+    let mut total = vec![Bucket::default(); BUCKETS.len()];
+    let cell = |b: &Bucket| format!("{}/{} ({}, {})", b.exact, b.groups, b.merged, b.split);
+    for (name, buckets, _) in rows {
+        print!("{name:<12}");
+        for (t, b) in total.iter_mut().zip(buckets) {
+            print!("{:>22}", cell(b));
+            t.groups += b.groups;
+            t.exact += b.exact;
+            t.merged += b.merged;
+            t.split += b.split;
+        }
+        println!();
+    }
+    print!("{:<12}", "Total");
+    total.iter().for_each(|b| print!("{:>22}", cell(b)));
+    println!("\n\nMerged rare groups (ground truth -> predicted), up to 3 per dataset:");
+    for (name, _, examples) in rows {
+        for (t, p) in examples.iter().take(3) {
+            println!("  {name}: {t}\n  {:width$}  -> {p}", "", width = name.len());
+        }
+    }
+}
+
 /// A loaded dataset: lines, ground truth, expected type per ground-truth header column.
 type Dataset = (Vec<String>, Vec<Truth>, Vec<Option<&'static str>>);
 
@@ -678,9 +771,10 @@ fn round4(x: f64) -> f64 {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let (save, check) = (
+    let (save, check, diagnose_rare) = (
         args.iter().any(|a| a == "--save"),
         args.iter().any(|a| a == "--check"),
+        args.iter().any(|a| a == "--diagnose"),
     );
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("benchmarks");
 
@@ -716,6 +810,7 @@ fn main() -> ExitCode {
     dirs.sort();
 
     let mut results = Vec::new();
+    let mut rare = Vec::new();
     for dir in &dirs {
         let (lines, truth, expected) = match load(dir) {
             Ok(x) => x,
@@ -729,6 +824,10 @@ fn main() -> ExitCode {
         let [ma, ga, fga, pa, fta, cga, cfga] = evaluate(&pred, &truth);
         let [fa, ta] = field_metrics(&pred, &truth, &expected);
         let [fp, fr, ff1] = field_matching(&pred, &truth);
+        if diagnose_rare {
+            let (buckets, examples) = breakdown(&pred, &truth);
+            rare.push((name.clone(), buckets, examples));
+        }
         results.push((
             name,
             vec![ma, ga, fga, pa, fta, fa, ta, cga, cfga, fp, fr, ff1],
@@ -736,6 +835,9 @@ fn main() -> ExitCode {
     }
     println!("\nLoghub-2.0");
     regressed |= report(&METRICS, results, &root.join("baseline.tsv"), save);
+    if diagnose_rare {
+        diagnose(&rare);
+    }
 
     if check && regressed {
         return ExitCode::FAILURE;
@@ -809,6 +911,32 @@ mod tests {
         let [_, ga, fga, _, fta, cga, cfga] = evaluate(&pred, &truth);
         assert_eq!((ga, fga, fta), (1.0, 1.0, 1.0));
         assert_eq!((cga, cfga), (0.0, 0.0));
+    }
+
+    #[test]
+    fn rare_groups_merged_and_split() {
+        let pc = |template: &str, cluster: &str| Prediction {
+            cluster: cluster.into(),
+            ..p(template)
+        };
+        // Truth: `a` ×12, `r` ×1 (rare), `s` ×2. Clusters: `r` merged into a's cluster `A`,
+        // `s` split over `S1`, `S2`.
+        let mut truth: Vec<Truth> = (0..12).map(|_| t("a")).collect();
+        truth.extend([t("r"), t("s"), t("s")]);
+        let mut pred: Vec<Prediction> = (0..12).map(|_| pc("a <*>", "A")).collect();
+        pred.extend([pc("a <*>", "A"), pc("s", "S1"), pc("s", "S2")]);
+        let (buckets, examples) = breakdown(&pred, &truth);
+        let b = |groups, exact, merged, split| Bucket {
+            groups,
+            exact,
+            merged,
+            split,
+        };
+        assert_eq!(
+            buckets,
+            [b(1, 0, 1, 0), b(1, 0, 0, 1), b(1, 0, 1, 0), b(0, 0, 0, 0)]
+        );
+        assert_eq!(examples, [("r".to_string(), "a <*>".to_string())]);
     }
 
     #[test]
