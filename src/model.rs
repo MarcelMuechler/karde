@@ -89,6 +89,8 @@ pub struct Structure {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
     JsonLines,
+    /// One XML element per line (#137).
+    Xml,
     Logfmt,
     Csv,
     Syslog3164,

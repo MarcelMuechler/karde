@@ -10,6 +10,7 @@ pub mod csv;
 pub mod json;
 pub mod logfmt;
 pub mod syslog;
+pub mod xml;
 
 use std::collections::HashMap;
 use std::mem::{Discriminant, discriminant};
@@ -66,6 +67,7 @@ const TEXT_MAJORITY: f32 = 0.9;
 /// All format parsers, in the order [`detect`] tries them.
 pub const PARSERS: &[&dyn FormatParser] = &[
     &json::JsonLines,
+    &xml::Xml,
     &logfmt::Logfmt,
     // Before syslog: on a tie the more specific format wins (see `refines`).
     &cef::Cef,
@@ -410,13 +412,15 @@ pub fn infer_schema(format: Format, confidence: Confidence, records: &[Record]) 
 }
 
 /// Message field of a format without a declared one (#86): the top-level text field named
-/// `message`, `msg` or `log` (any case) that every record has. Several such fields are
+/// `message`, `msg` or `log` (any case, any namespace prefix) that every record has. Several such fields are
 /// ambiguous, so none is chosen; a profile can still name one explicitly.
 pub fn message_by_name(fields: &[FieldDef]) -> Option<usize> {
     let mut candidates = fields.iter().enumerate().filter(|(_, f)| {
+        // Without a namespace prefix: `log4j:message` (#137).
+        let local = f.name.rsplit(':').next().unwrap_or(&f.name);
         ["message", "msg", "log"]
             .iter()
-            .any(|n| f.name.eq_ignore_ascii_case(n))
+            .any(|n| local.eq_ignore_ascii_case(n))
             && f.data_type == DataType::String
             && !f.optional
     });

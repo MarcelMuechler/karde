@@ -85,6 +85,11 @@ pub fn export(schema: &Schema, dialect: Dialect) -> Result<Export, String> {
             "JSON Lines needs a JSON parser; it has no fixed field order a pattern could describe"
                 .into(),
         ),
+        (_, Format::Xml) => {
+            return Err(
+                "XML needs an XML parser; a pattern cannot describe nested elements".into(),
+            );
+        }
         (_, Format::Logfmt) => {
             return Err(
                 "logfmt has no fixed key order; use a key=value parser (e.g. Logstash kv) instead"
@@ -182,6 +187,14 @@ fn vrl(schema: &Schema) -> Result<Export, String> {
     let (call, limitations) = match schema.format {
         Format::JsonLines => ("parse_json(.message)".to_string(), Vec::new()),
         Format::Logfmt => ("parse_logfmt(.message)".to_string(), Vec::new()),
+        Format::Xml => (
+            "parse_xml(.message)".to_string(),
+            vec![
+                "parse_xml nests the root element and names text `text`; loglens drops the root, \
+                 uses `#text` and maps `<Data Name=\"n\">` children to `n`"
+                    .to_string(),
+            ],
+        ),
         Format::Cef => (
             "parse_cef(.message)".to_string(),
             vec!["fields before CEF: (syslog header, prefix) are dropped".to_string()],

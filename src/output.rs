@@ -248,6 +248,7 @@ pub fn write_events(
 pub fn format_name(format: Format) -> &'static str {
     match format {
         Format::JsonLines => "jsonl",
+        Format::Xml => "xml",
         Format::Logfmt => "logfmt",
         Format::Csv => "csv",
         Format::Syslog3164 => "syslog3164",
