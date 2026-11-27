@@ -27,16 +27,13 @@ Binary formats (EVTX, binary journald), log shipping and embedding VRL are expli
 
 Issues labeled `needs-triage` are unapproved review
 findings, hypotheses, or feature proposals.
-
-- Do not implement these issues autonomously.
 - Evaluate evidence and reproduce suspected bugs.
 - Distinguish verified facts from assumptions.
 - Evaluate alternatives, trade-offs and dependencies.
 - Do not optimize exclusively against Loghub.
-- Do not remove the label without explicit approval
-  from the project owner.
 - An issue becomes eligible for implementation only
   after triage and milestone assignment.
+  Which you do. The product owner should only be contacted if you deem it nessecary.
 
 ## Principles
 
