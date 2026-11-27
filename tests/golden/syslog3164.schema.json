@@ -75,7 +75,8 @@
         null
       ],
       "events": 1,
-      "fingerprint": "800ad7418e9cde49"
+      "fingerprint": "800ad7418e9cde49",
+      "structure_fingerprint": "4041551587997bcc"
     },
     {
       "id": 1,
@@ -89,7 +90,8 @@
         "port"
       ],
       "events": 1,
-      "fingerprint": "3900e7c95423a1cb"
+      "fingerprint": "3900e7c95423a1cb",
+      "structure_fingerprint": "3b6afa9d2839936d"
     },
     {
       "id": 2,
@@ -97,7 +99,8 @@
       "params": [],
       "names": [],
       "events": 1,
-      "fingerprint": "a8fda6ed85632faf"
+      "fingerprint": "a8fda6ed85632faf",
+      "structure_fingerprint": "a8fda6ed85632faf"
     }
   ]
 }

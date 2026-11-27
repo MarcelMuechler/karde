@@ -148,7 +148,8 @@
       "params": [],
       "names": [],
       "events": 2,
-      "fingerprint": "f7d5f13b53d04e20"
+      "fingerprint": "f7d5f13b53d04e20",
+      "structure_fingerprint": "f7d5f13b53d04e20"
     },
     {
       "id": 1,
@@ -156,7 +157,8 @@
       "params": [],
       "names": [],
       "events": 1,
-      "fingerprint": "eaf6b9ff0af125f7"
+      "fingerprint": "eaf6b9ff0af125f7",
+      "structure_fingerprint": "eaf6b9ff0af125f7"
     },
     {
       "id": 2,
@@ -164,7 +166,8 @@
       "params": [],
       "names": [],
       "events": 2,
-      "fingerprint": "f1b9ecd268038ede"
+      "fingerprint": "f1b9ecd268038ede",
+      "structure_fingerprint": "f1b9ecd268038ede"
     }
   ]
 }

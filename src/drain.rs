@@ -449,6 +449,17 @@ pub fn param_names(template: &Template) -> Vec<Option<String>> {
 /// Stable identification of a finished template (#46): FNV-1a over the literals and parameter
 /// types. Independent of the template id, the run and the Rust version (unlike `DefaultHasher`).
 pub fn fingerprint(tokens: &[TemplateToken]) -> u64 {
+    hash(tokens, true)
+}
+
+/// Like [`fingerprint`] without the parameter types (#88): equal for templates with the same
+/// text whose parameters were typed differently, e.g. `took <int>` in one file and
+/// `took <float>` in another.
+pub fn structure_fingerprint(tokens: &[TemplateToken]) -> u64 {
+    hash(tokens, false)
+}
+
+fn hash(tokens: &[TemplateToken], typed: bool) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     let mut feed = |bytes: &[u8]| {
         for &b in bytes {
@@ -464,7 +475,9 @@ pub fn fingerprint(tokens: &[TemplateToken]) -> u64 {
             }
             TemplateToken::Param(ty) => {
                 feed(b"P");
-                feed(ty.name().as_bytes());
+                if typed {
+                    feed(ty.name().as_bytes());
+                }
             }
         }
         feed(&[0]);
@@ -660,6 +673,10 @@ mod tests {
         assert_ne!(fingerprint(&c), fingerprint(&d));
         // Pinned value: changing the hash breaks stored profiles (#13).
         assert_eq!(fingerprint(&a), 0x3e36739892e7efa6);
+        // Without types (#88): equal for a and b, still different from c.
+        assert_eq!(structure_fingerprint(&a), structure_fingerprint(&b));
+        assert_ne!(structure_fingerprint(&a), structure_fingerprint(&c));
+        assert_ne!(structure_fingerprint(&a), fingerprint(&a));
     }
 
     #[test]

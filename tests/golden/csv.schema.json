@@ -82,7 +82,8 @@
         "session"
       ],
       "events": 1,
-      "fingerprint": "3e9594da0a914d34"
+      "fingerprint": "3e9594da0a914d34",
+      "structure_fingerprint": "3b3747e1f3043435"
     },
     {
       "id": 1,
@@ -94,7 +95,8 @@
         "disk"
       ],
       "events": 1,
-      "fingerprint": "c2f3275de78d62c9"
+      "fingerprint": "c2f3275de78d62c9",
+      "structure_fingerprint": "38e75bf951f53254"
     },
     {
       "id": 2,
@@ -102,7 +104,8 @@
       "params": [],
       "names": [],
       "events": 1,
-      "fingerprint": "8dda90da7859fd49"
+      "fingerprint": "8dda90da7859fd49",
+      "structure_fingerprint": "8dda90da7859fd49"
     }
   ]
 }

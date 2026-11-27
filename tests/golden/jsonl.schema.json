@@ -129,7 +129,8 @@
       "params": [],
       "names": [],
       "events": 1,
-      "fingerprint": "8334ed27931d950f"
+      "fingerprint": "8334ed27931d950f",
+      "structure_fingerprint": "8334ed27931d950f"
     },
     {
       "id": 1,
@@ -137,7 +138,8 @@
       "params": [],
       "names": [],
       "events": 1,
-      "fingerprint": "66323d03557ae0e9"
+      "fingerprint": "66323d03557ae0e9",
+      "structure_fingerprint": "66323d03557ae0e9"
     },
     {
       "id": 2,
@@ -145,7 +147,8 @@
       "params": [],
       "names": [],
       "events": 1,
-      "fingerprint": "d6e7837c6c0e1bf1"
+      "fingerprint": "d6e7837c6c0e1bf1",
+      "structure_fingerprint": "d6e7837c6c0e1bf1"
     },
     {
       "id": 3,
@@ -153,7 +156,8 @@
       "params": [],
       "names": [],
       "events": 1,
-      "fingerprint": "f6a51064bb9eae44"
+      "fingerprint": "f6a51064bb9eae44",
+      "structure_fingerprint": "f6a51064bb9eae44"
     },
     {
       "id": 4,
@@ -161,7 +165,8 @@
       "params": [],
       "names": [],
       "events": 1,
-      "fingerprint": "e8ce59a09ae22345"
+      "fingerprint": "e8ce59a09ae22345",
+      "structure_fingerprint": "e8ce59a09ae22345"
     },
     {
       "id": 5,
@@ -169,7 +174,8 @@
       "params": [],
       "names": [],
       "events": 1,
-      "fingerprint": "4a6bc6a1e883886e"
+      "fingerprint": "4a6bc6a1e883886e",
+      "structure_fingerprint": "4a6bc6a1e883886e"
     },
     {
       "id": 6,
@@ -177,7 +183,8 @@
       "params": [],
       "names": [],
       "events": 1,
-      "fingerprint": "b34a9a3ced5ca4e6"
+      "fingerprint": "b34a9a3ced5ca4e6",
+      "structure_fingerprint": "b34a9a3ced5ca4e6"
     },
     {
       "id": 7,
@@ -185,7 +192,8 @@
       "params": [],
       "names": [],
       "events": 1,
-      "fingerprint": "c84b97334100f2d3"
+      "fingerprint": "c84b97334100f2d3",
+      "structure_fingerprint": "c84b97334100f2d3"
     },
     {
       "id": 8,
@@ -193,7 +201,8 @@
       "params": [],
       "names": [],
       "events": 1,
-      "fingerprint": "52e3e3c22c9eca15"
+      "fingerprint": "52e3e3c22c9eca15",
+      "structure_fingerprint": "52e3e3c22c9eca15"
     },
     {
       "id": 9,
@@ -201,7 +210,8 @@
       "params": [],
       "names": [],
       "events": 1,
-      "fingerprint": "2b5d56f0f1ec448b"
+      "fingerprint": "2b5d56f0f1ec448b",
+      "structure_fingerprint": "2b5d56f0f1ec448b"
     },
     {
       "id": 10,
@@ -209,7 +219,8 @@
       "params": [],
       "names": [],
       "events": 1,
-      "fingerprint": "6e5f77bf81e3fd61"
+      "fingerprint": "6e5f77bf81e3fd61",
+      "structure_fingerprint": "6e5f77bf81e3fd61"
     },
     {
       "id": 11,
@@ -217,7 +228,8 @@
       "params": [],
       "names": [],
       "events": 1,
-      "fingerprint": "2526ae19b8b0bf0b"
+      "fingerprint": "2526ae19b8b0bf0b",
+      "structure_fingerprint": "2526ae19b8b0bf0b"
     },
     {
       "id": 12,
@@ -225,7 +237,8 @@
       "params": [],
       "names": [],
       "events": 1,
-      "fingerprint": "25234819b8addbe2"
+      "fingerprint": "25234819b8addbe2",
+      "structure_fingerprint": "25234819b8addbe2"
     },
     {
       "id": 13,
@@ -233,7 +246,8 @@
       "params": [],
       "names": [],
       "events": 1,
-      "fingerprint": "251fe219b8aaf8b9"
+      "fingerprint": "251fe219b8aaf8b9",
+      "structure_fingerprint": "251fe219b8aaf8b9"
     },
     {
       "id": 14,
@@ -241,7 +255,8 @@
       "params": [],
       "names": [],
       "events": 1,
-      "fingerprint": "25454419b8cabb7c"
+      "fingerprint": "25454419b8cabb7c",
+      "structure_fingerprint": "25454419b8cabb7c"
     },
     {
       "id": 15,
@@ -249,7 +264,8 @@
       "params": [],
       "names": [],
       "events": 1,
-      "fingerprint": "2548aa19b8cd9ea5"
+      "fingerprint": "2548aa19b8cd9ea5",
+      "structure_fingerprint": "2548aa19b8cd9ea5"
     },
     {
       "id": 16,
@@ -257,7 +273,8 @@
       "params": [],
       "names": [],
       "events": 1,
-      "fingerprint": "254c1019b8d081ce"
+      "fingerprint": "254c1019b8d081ce",
+      "structure_fingerprint": "254c1019b8d081ce"
     },
     {
       "id": 17,
@@ -265,7 +282,8 @@
       "params": [],
       "names": [],
       "events": 1,
-      "fingerprint": "254f7619b8d364f7"
+      "fingerprint": "254f7619b8d364f7",
+      "structure_fingerprint": "254f7619b8d364f7"
     },
     {
       "id": 18,
@@ -273,7 +291,8 @@
       "params": [],
       "names": [],
       "events": 1,
-      "fingerprint": "2537ac19b8bf2ed8"
+      "fingerprint": "2537ac19b8bf2ed8",
+      "structure_fingerprint": "2537ac19b8bf2ed8"
     }
   ]
 }
