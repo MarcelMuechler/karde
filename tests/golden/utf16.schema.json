@@ -84,7 +84,8 @@
         null
       ],
       "events": 1,
-      "fingerprint": "77f07425e0873134"
+      "fingerprint": "77f07425e0873134",
+      "structure_fingerprint": "2ae57c3dc18cac81"
     },
     {
       "id": 1,
@@ -96,7 +97,8 @@
         "voll"
       ],
       "events": 1,
-      "fingerprint": "18152ead1a84e781"
+      "fingerprint": "18152ead1a84e781",
+      "structure_fingerprint": "e15c368aeea1462c"
     },
     {
       "id": 2,
@@ -104,7 +106,8 @@
       "params": [],
       "names": [],
       "events": 1,
-      "fingerprint": "245a3f860ee06468"
+      "fingerprint": "245a3f860ee06468",
+      "structure_fingerprint": "245a3f860ee06468"
     }
   ]
 }

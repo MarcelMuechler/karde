@@ -53,7 +53,10 @@
 //! - **Incompatible changes** raise it: removed or renamed keys, a changed meaning of a key.
 //!   Reading a profile of another version fails with a message naming both versions.
 //! - **Ids** (`schema`, `template`) index the schema document of the same run, nothing else.
-//!   Across runs, templates are identified by `fingerprint`.
+//!   Across runs, templates are identified by `fingerprint` (text and parameter types) or
+//!   `structure_fingerprint` (text only, #88: the same template whose parameters were typed
+//!   differently in another file). Equal fingerprints mean equal templates; different
+//!   templates almost surely differ (64-bit FNV-1a, no guarantee against collisions).
 //! - **Completion:** templates are final only after the last event, so the schema is written
 //!   after the event stream. If a run is interrupted (error, closed stdout, Ctrl-C), no schema is
 //!   written; events already written stay valid, but their template ids cannot be resolved.
@@ -409,6 +412,9 @@ pub fn schema(structure: &Structure) -> J {
                 "events": t.events,
                 // Hex string: u64 does not fit a JSON number safely.
                 "fingerprint": t.fingerprint.map(|f| format!("{f:016x}")),
+                "structure_fingerprint": t
+                    .fingerprint
+                    .map(|_| format!("{:016x}", drain::structure_fingerprint(&t.tokens))),
             })
         })
         .collect();

@@ -198,12 +198,20 @@ fn mode<T: std::hash::Hash + Eq + Copy>(items: impl Iterator<Item = T>) -> Optio
         .map(|(item, (n, _))| (item, n))
 }
 
+/// Frequent token positions a header marker may have: one, or two with an optional column
+/// before it (Proxifier `chrome.exe *64 -`). A ` - ` inside messages moves with their words.
+const MAX_POSITIONS: usize = 2;
+/// Share of the marker's lines that makes a position frequent; rarer ones are outliers.
+const FREQUENT_POSITION: f32 = 0.05;
+
 /// Header boundary of a sample (#45). `None` if there is no convincing one: the lines are then
 /// not interpreted.
 ///
 /// Structural markers come first: every `(kind, k)` present in at least [`MIN_SHARE`] of the
 /// lines is a candidate, and the one ending latest (by its most common position) wins, so
-/// `[time] [level] msg` ends after the second bracket. Without markers, the column fallback.
+/// `[time] [level] msg` ends after the second bracket. A marker at more than
+/// [`MAX_POSITIONS`] frequent positions is likely in the message (#83): it only wins when no
+/// marker has consistent positions. Without markers, the column fallback.
 pub fn find_boundary(sample: &[&str]) -> Option<Boundary> {
     let lines: Vec<(&str, Vec<Token>)> = sample
         .iter()
@@ -211,7 +219,9 @@ pub fn find_boundary(sample: &[&str]) -> Option<Boundary> {
         .map(|&l| (l, tokenize(l)))
         .collect();
     let kinds = [Kind::Colon, Kind::Bracket, Kind::Sep(b'-'), Kind::Sep(b'|')];
-    let mut best: Option<(usize, Boundary)> = None;
+    // Latest consistent marker, latest marker at all.
+    let mut consistent: Option<(usize, Boundary)> = None;
+    let mut best = None;
     for kind in kinds {
         for k in 1..=MAX_HEADER_TOKENS {
             let boundary = Boundary::Marker { kind, k };
@@ -219,13 +229,28 @@ pub fn find_boundary(sample: &[&str]) -> Option<Boundary> {
             if share(ends.len(), lines.len()) < MIN_SHARE {
                 break;
             }
+            let mut positions: HashMap<usize, usize> = HashMap::new();
+            ends.iter()
+                .for_each(|&e| *positions.entry(e).or_default() += 1);
+            let frequent = positions
+                .values()
+                .filter(|&&n| share(n, ends.len()) >= FREQUENT_POSITION)
+                .count();
             let (end, _) = mode(ends.into_iter()).unwrap();
-            if best.is_none_or(|(e, _)| end > e) {
-                best = Some((end, boundary));
+            for slot in [&mut best, &mut consistent] {
+                if slot.is_none_or(|(e, _)| end > e) {
+                    *slot = Some((end, boundary));
+                }
+                if frequent > MAX_POSITIONS {
+                    break;
+                }
             }
         }
     }
-    best.map(|(_, b)| b).or_else(|| column_boundary(&lines))
+    consistent
+        .or(best)
+        .map(|(_, b)| b)
+        .or_else(|| column_boundary(&lines))
 }
 
 /// Fallback for headers without markers (e.g. BGL): columns by token position. The header ends

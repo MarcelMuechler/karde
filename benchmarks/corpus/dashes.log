@@ -1,0 +1,60 @@
+2026-11-20 10:00:00 ERROR - Catalog sync - 444 items
+2026-11-20 10:00:01 INFO - Catalog sync - 261 items
+2026-11-20 10:00:02 ERROR - Backup failed - disk full on E
+2026-11-20 10:00:03 INFO - Health check - no issues
+2026-11-20 10:00:04 INFO - Verify - Repository D ok
+2026-11-20 10:00:05 INFO - Network check - passed
+2026-11-20 10:00:06 INFO - Session 415 - completed with warnings
+2026-11-20 10:00:07 WARN - Health check - no issues
+2026-11-20 10:00:08 INFO - Catalog sync - 335 items
+2026-11-20 10:00:09 INFO - Health check - no issues
+2026-11-20 10:00:10 INFO - Storage A - 81 percent used
+2026-11-20 10:00:11 INFO - Backup job finished - Repository B
+2026-11-20 10:00:12 INFO - Health check - no issues
+2026-11-20 10:00:13 ERROR - Catalog sync - 168 items
+2026-11-20 10:00:14 INFO - Replica job - started
+2026-11-20 10:00:15 INFO - Storage B - 81 percent used
+2026-11-20 10:00:16 INFO - Mail notification - sent to admin
+2026-11-20 10:00:17 INFO - Cleanup - removed 235 snapshots
+2026-11-20 10:00:18 INFO - Snapshot 283 - deleted
+2026-11-20 10:00:19 INFO - Transport service - restarted
+2026-11-20 10:00:20 INFO - Job Daily Backup - queued
+2026-11-20 10:00:21 INFO - Backup job started - Repository A
+2026-11-20 10:00:22 INFO - Agent on host A - upgraded
+2026-11-20 10:00:23 INFO - Agent on host A - upgraded
+2026-11-20 10:00:24 INFO - Backup job started - Repository B
+2026-11-20 10:00:25 WARN - Backup job finished - Repository D
+2026-11-20 10:00:26 INFO - Agent on host D - upgraded
+2026-11-20 10:00:27 INFO - Replica job - started
+2026-11-20 10:00:28 INFO - Transport service - restarted
+2026-11-20 10:00:29 INFO - Cleanup - removed 160 snapshots
+2026-11-20 10:00:30 INFO - Backup job started - Repository D
+2026-11-20 10:00:31 INFO - Network check - passed
+2026-11-20 10:00:32 INFO - Verify - Repository A ok
+2026-11-20 10:00:33 ERROR - Catalog sync - 409 items
+2026-11-20 10:00:34 INFO - Backup failed - disk full on E
+2026-11-20 10:00:35 INFO - Catalog sync - 261 items
+2026-11-20 10:00:36 WARN - Network check - passed
+2026-11-20 10:00:37 WARN - Agent on host A - upgraded
+2026-11-20 10:00:38 INFO - Snapshot 109 - deleted
+2026-11-20 10:00:39 INFO - Transport service - restarted
+2026-11-20 10:00:40 INFO - Backup job started - Repository B
+2026-11-20 10:00:41 INFO - Agent on host E - upgraded
+2026-11-20 10:00:42 INFO - Backup job finished - Repository B
+2026-11-20 10:00:43 INFO - Catalog sync - 133 items
+2026-11-20 10:00:44 INFO - Health check - no issues
+2026-11-20 10:00:45 WARN - License check - valid until 2027
+2026-11-20 10:00:46 INFO - Cleanup - removed 39 snapshots
+2026-11-20 10:00:47 INFO - Retention policy applied - kept 299 restore points
+2026-11-20 10:00:48 INFO - Backup job started - Repository E
+2026-11-20 10:00:49 ERROR - Tape job - waiting for media
+2026-11-20 10:00:50 ERROR - Network check - passed
+2026-11-20 10:00:51 INFO - Replica job - started
+2026-11-20 10:00:52 INFO - Agent on host B - upgraded
+2026-11-20 10:00:53 INFO - License check - valid until 2027
+2026-11-20 10:00:54 INFO - Health check - no issues
+2026-11-20 10:00:55 INFO - Retention policy applied - kept 82 restore points
+2026-11-20 10:00:56 INFO - Agent on host D - upgraded
+2026-11-20 10:00:57 INFO - Snapshot 25 - deleted
+2026-11-20 10:00:58 INFO - Verify - Repository A ok
+2026-11-20 10:00:59 WARN - Job Daily Backup - queued

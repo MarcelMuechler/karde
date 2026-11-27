@@ -117,7 +117,12 @@ fn units(message: &str) -> Vec<Unit<'_>> {
             continue;
         }
         let word = words[i];
-        let ty = tokens::classify(word);
+        // A level word in a message is mostly prose (`in error state`): it stays literal and
+        // becomes a parameter only when it varies, like any word (#84).
+        let ty = match tokens::classify(word) {
+            DataType::Level => DataType::String,
+            ty => ty,
+        };
         // A typed value in punctuation (`[uuid]`, `(10.0.0.1)`, `42,`) varies like the value
         // itself; the punctuation stays literal (#123).
         let inner = word.trim_matches(|c| "[](){},;:'\"".contains(c));
@@ -174,8 +179,40 @@ fn merge(slot: &Slot, unit: &Unit) -> Slot {
         {
             Slot::Keyed(key(slot, a).unwrap())
         }
+        // Differing words in the same punctuation (`[ldap]`, `[nis]`): the punctuation stays
+        // literal, as for typed values (#98).
+        (Slot::Literal(a), Slot::Literal(b)) => match wrapper(a, b) {
+            Some((pre, post)) => Slot::Wrapped(pre.into(), post.into()),
+            None => Slot::Param,
+        },
+        (Slot::Wrapped(pre, post), _)
+            if unit.text.len() > pre.len() + post.len()
+                && unit.text.starts_with(pre.as_str())
+                && unit.text.ends_with(post.as_str()) =>
+        {
+            slot.clone()
+        }
         _ => Slot::Param,
     }
+}
+
+/// Punctuation both words start and end with, around non-empty different inner parts; `None`
+/// without any. The punctuation is what [`units`] keeps literal around typed values.
+fn wrapper<'a>(a: &'a str, b: &str) -> Option<(&'a str, &'a str)> {
+    let punct = |c: char| "[](){},;:'\"".contains(c);
+    let common = |x: &str, y: &str| -> usize {
+        x.chars()
+            .zip(y.chars())
+            .take_while(|(c, d)| c == d && punct(*c))
+            .map(|(c, _)| c.len_utf8())
+            .sum()
+    };
+    let pre = common(a, b);
+    let rev = |s: &str| s.chars().rev().collect::<String>();
+    let post = common(&rev(&a[pre..]), &rev(&b[pre..]));
+    let (inner_a, inner_b) = (&a[pre..a.len() - post], &b[pre..b.len() - post]);
+    (pre + post > 0 && !inner_a.is_empty() && !inner_b.is_empty() && inner_a != inner_b)
+        .then(|| (&a[..pre], &a[a.len() - post..]))
 }
 
 #[derive(Debug, Clone)]
@@ -449,6 +486,17 @@ pub fn param_names(template: &Template) -> Vec<Option<String>> {
 /// Stable identification of a finished template (#46): FNV-1a over the literals and parameter
 /// types. Independent of the template id, the run and the Rust version (unlike `DefaultHasher`).
 pub fn fingerprint(tokens: &[TemplateToken]) -> u64 {
+    hash(tokens, true)
+}
+
+/// Like [`fingerprint`] without the parameter types (#88): equal for templates with the same
+/// text whose parameters were typed differently, e.g. `took <int>` in one file and
+/// `took <float>` in another.
+pub fn structure_fingerprint(tokens: &[TemplateToken]) -> u64 {
+    hash(tokens, false)
+}
+
+fn hash(tokens: &[TemplateToken], typed: bool) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     let mut feed = |bytes: &[u8]| {
         for &b in bytes {
@@ -464,7 +512,9 @@ pub fn fingerprint(tokens: &[TemplateToken]) -> u64 {
             }
             TemplateToken::Param(ty) => {
                 feed(b"P");
-                feed(ty.name().as_bytes());
+                if typed {
+                    feed(ty.name().as_bytes());
+                }
             }
         }
         feed(&[0]);
@@ -534,6 +584,49 @@ mod tests {
         drain.add("copy from 1 to 2 from 3");
         drain.add("copy from 4 to 5 from 6");
         assert_eq!(param_names(&drain.templates()[2]), [None, n("to"), None]);
+    }
+
+    #[test]
+    fn level_words_stay_literal_until_they_vary() {
+        let (_, templates) = mine(&[
+            "worker 1 in error state",
+            "worker 2 in error state",
+            "set log level to debug now",
+            "set log level to warning now",
+        ]);
+        assert_eq!(
+            templates,
+            ["worker <*> in error state", "set log level to <*> now"]
+        );
+    }
+
+    #[test]
+    fn shared_punctuation_stays_when_words_vary() {
+        let mut d = Drain::default();
+        let m = [
+            "lookup in [ldap] failed",
+            "lookup in [nis] failed",
+            "lookup in [files] failed",
+        ];
+        for m in m {
+            d.add(m);
+        }
+        assert_eq!(text(&d.templates()[0]), "lookup in [<*>] failed");
+        let values: Vec<&str> = d
+            .params(0, m[1])
+            .unwrap()
+            .into_iter()
+            .map(|r| &m[1][r])
+            .collect();
+        assert_eq!(values, ["nis"]);
+        // Without the brackets the position becomes a plain parameter.
+        d.add("lookup in dns failed");
+        assert_eq!(text(&d.templates()[0]), "lookup in <*> failed");
+        assert_eq!(wrapper("(a)", "(b)"), Some(("(", ")")));
+        assert_eq!(wrapper("(a)", "(b),"), Some(("(", "")));
+        assert_eq!(wrapper("[a]", "[a]"), None);
+        assert_eq!(wrapper("[]", "[x]"), None);
+        assert_eq!(wrapper("a", "b"), None);
     }
 
     #[test]
@@ -660,6 +753,10 @@ mod tests {
         assert_ne!(fingerprint(&c), fingerprint(&d));
         // Pinned value: changing the hash breaks stored profiles (#13).
         assert_eq!(fingerprint(&a), 0x3e36739892e7efa6);
+        // Without types (#88): equal for a and b, still different from c.
+        assert_eq!(structure_fingerprint(&a), structure_fingerprint(&b));
+        assert_ne!(structure_fingerprint(&a), structure_fingerprint(&c));
+        assert_ne!(structure_fingerprint(&a), fingerprint(&a));
     }
 
     #[test]
