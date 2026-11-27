@@ -17,11 +17,11 @@ events.
 loglens inspect app.log [--explain]                      # What is in this file (and why)?
 loglens parse app.log --schema schema.json               # Structured events as JSON Lines on stdout
 loglens parse other.log --profile schema.json            # Reuse the schema, no discovery
-loglens export schema.json --format regex|grok           # The parser for other tools
+loglens export schema.json --format regex|grok|vrl       # The parser for other tools
 ```
 
 The schema document is also a profile: it holds a declarative description of the parser, so files
-of the same format can be parsed without discovery, or exported as a regex or Grok pattern
+of the same format can be parsed without discovery, or exported as a regex, a Grok pattern or a Vector (VRL) program
 (differences to loglens' own parsing are reported as notes).
 
 Detected fields can be corrected in the profile: change `name` or `type`, or say where a value

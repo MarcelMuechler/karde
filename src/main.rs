@@ -18,7 +18,7 @@ const TOP_TEMPLATES: usize = 10;
 const USAGE: &str = "\
 usage: loglens inspect <file> [--profile <profile.json>] [--explain]
        loglens parse <file> [--schema <out.json>] [--profile <profile.json>] [--timezone ±HH:MM]
-       loglens export <schema.json> --format regex|grok
+       loglens export <schema.json> --format regex|grok|vrl
 
 <file> may be `-` for stdin.
   inspect    summary of the detected format and fields;
@@ -27,7 +27,7 @@ usage: loglens inspect <file> [--profile <profile.json>] [--explain]
   --schema   write the detected schema as JSON; it is also a profile
   --profile  parse with a saved schema instead of discovering one
   --timezone offset of local times in the file, completes normalized timestamps
-  export     the schema's parser as a regex or Grok pattern on stdout,
+  export     the schema's parser as a regex, Grok pattern or VRL program on stdout,
              limitations on stderr";
 
 /// Parsed command line.
@@ -114,8 +114,9 @@ fn export(args: &Args) -> io::Result<()> {
     let dialect = match args.format {
         Some("regex") => Dialect::Regex,
         Some("grok") => Dialect::Grok,
+        Some("vrl") => Dialect::Vrl,
         other => {
-            let msg = format!("unknown export format {other:?}, expected regex or grok");
+            let msg = format!("unknown export format {other:?}, expected regex, grok or vrl");
             return Err(io::Error::new(io::ErrorKind::InvalidInput, msg));
         }
     };
