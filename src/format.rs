@@ -11,7 +11,7 @@ pub mod logfmt;
 pub mod syslog;
 
 use std::collections::HashMap;
-use std::mem::discriminant;
+use std::mem::{Discriminant, discriminant};
 
 use crate::model::{
     Confidence, DataType, Event, FieldDef, Format, ParserSpec, Schema, SchemaId, Span, Validation,
@@ -111,13 +111,19 @@ fn score(parser: &dyn FormatParser, lines: &[&str]) -> f32 {
 /// score is too low or the runner-up too close, the header structure of an unknown text log is
 /// discovered ([`text::TextParser`], #7). `None`: nothing convincing, all lines stay raw.
 pub fn detect(sample: &[&str]) -> Option<Detection> {
+    detect_explained(sample).0
+}
+
+/// [`detect`] plus the score of every format tried, best first (#48). The text format appears
+/// only if it was tried and a header structure was found.
+pub fn detect_explained(sample: &[&str]) -> (Option<Detection>, Vec<(Format, f32)>) {
     let lines: Vec<&str> = sample
         .iter()
         .copied()
         .filter(|l| !l.trim().is_empty())
         .collect();
     if lines.is_empty() {
-        return None;
+        return (None, Vec::new());
     }
     let mut scores: Vec<(Box<dyn FormatParser>, f32)> = PARSERS
         .iter()
@@ -129,20 +135,78 @@ pub fn detect(sample: &[&str]) -> Option<Detection> {
         scores.push((Box::new(csv), s));
     }
     scores.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let mut tried: Vec<(Format, f32)> = scores.iter().map(|(p, s)| (p.format(), *s)).collect();
     let runner_up = scores.get(1).map_or(0.0, |s| s.1);
     let (parser, best) = scores.swap_remove(0);
     let (parser, best): (Box<dyn FormatParser>, f32) =
         if best - runner_up >= MIN_MARGIN && best >= MIN_SCORE {
             (parser, best)
         } else {
-            let text = text::TextParser::discover(&lines)?;
+            let Some(text) = text::TextParser::discover(&lines) else {
+                return (None, tried);
+            };
             let s = score(&text, &lines);
+            tried.insert(0, (Format::Text, s));
             (Box::new(text), s)
         };
-    (best >= MIN_SCORE).then(|| Detection {
+    let detection = (best >= MIN_SCORE).then(|| Detection {
         parser,
         confidence: Confidence::new(best).unwrap(),
-    })
+    });
+    (detection, tried)
+}
+
+/// Why a field has its type (#48): how often it occurs in the sample, values that fit the
+/// type and values that do not.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FieldEvidence {
+    pub name: String,
+    /// Sample records with the field.
+    pub present: usize,
+    pub records: usize,
+    pub examples: Vec<String>,
+    pub counter_examples: Vec<String>,
+}
+
+/// Evidence per field of a schema from the sample records it was inferred from.
+pub fn evidence(schema: &Schema, records: &[Record]) -> Vec<FieldEvidence> {
+    const SHOWN: usize = 3;
+    schema
+        .fields
+        .iter()
+        .map(|f| {
+            let mut e = FieldEvidence {
+                name: f.name.clone(),
+                present: 0,
+                records: records.len(),
+                examples: Vec::new(),
+                counter_examples: Vec::new(),
+            };
+            for r in records {
+                let Some((_, v)) = last_wins(r).find(|(k, _)| *k == f.name) else {
+                    continue;
+                };
+                e.present += 1;
+                let text = match v {
+                    Value::Str(s) => s.clone(),
+                    Value::Null => continue,
+                    Value::Bool(b) => b.to_string(),
+                    Value::Int(i) => i.to_string(),
+                    Value::Float(x) => x.to_string(),
+                    Value::Array(_) => "[…]".into(),
+                    Value::Object(_) => "{…}".into(),
+                };
+                let list = match fits(&f.data_type, v) {
+                    true => &mut e.examples,
+                    false => &mut e.counter_examples,
+                };
+                if list.len() < SHOWN && !list.contains(&text) {
+                    list.push(text);
+                }
+            }
+            e
+        })
+        .collect()
 }
 
 /// Upper bound of consecutive lines per block when splitting a sample for [`validate`].
@@ -343,12 +407,11 @@ fn infer_type(values: &[&Value]) -> (DataType, Confidence) {
             *k = DataType::Float;
         }
     }
-    let count = |k: &DataType| {
-        kinds
-            .iter()
-            .filter(|o| discriminant(*o) == discriminant(k))
-            .count()
-    };
+    let mut counts: HashMap<Discriminant<DataType>, usize> = HashMap::new();
+    for k in &kinds {
+        *counts.entry(discriminant(k)).or_default() += 1;
+    }
+    let count = |k: &DataType| counts[&discriminant(k)];
     let top = kinds.iter().max_by_key(|k| count(k)).unwrap().clone();
     let share = count(&top) as f32 / kinds.len() as f32;
     let all_text = values.iter().all(|v| matches!(v, Value::Str(_)));
@@ -667,6 +730,40 @@ mod tests {
 
         // One line cannot be split.
         assert_eq!(validated(&sample[..1]).validation, None);
+    }
+
+    #[test]
+    fn explained_detection_lists_all_formats() {
+        let text = [
+            "2026-11-24 20:01:01 INFO app: started x=1",
+            "2026-11-24 20:01:02 WARN app: retry 1",
+        ];
+        let (d, scores) = detect_explained(&text);
+        assert_eq!(d.map(|d| d.parser.format()), Some(Format::Text));
+        assert_eq!(scores[0], (Format::Text, 1.0));
+        assert!(
+            scores
+                .iter()
+                .any(|(f, s)| *f == Format::JsonLines && *s == 0.0)
+        );
+        let records: Vec<Record> = text
+            .iter()
+            .filter_map(|l| logfmt::Logfmt.parse(l))
+            .collect();
+        assert!(records.is_empty());
+        let records = [
+            rec(&[("ip", s("10.0.0.1"))]),
+            rec(&[("ip", s("x"))]),
+            rec(&[]),
+        ];
+        let mut schema = infer_schema(Format::Logfmt, Confidence::CERTAIN, &records);
+        schema.fields[0].data_type = DataType::Ipv4;
+        let e = &evidence(&schema, &records)[0];
+        assert_eq!((e.present, e.records), (2, 3));
+        assert_eq!(
+            (e.examples.as_slice(), e.counter_examples.as_slice()),
+            (&["10.0.0.1".to_string()][..], &["x".to_string()][..])
+        );
     }
 
     /// The whole path: detect, parse, infer the schema, build events that fit it.

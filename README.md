@@ -14,7 +14,7 @@ Input may be UTF-8, UTF-16 or Latin-1, plain or gzip/zstd compressed. Lines with
 events.
 
 ```
-loglens inspect app.log                                  # What is in this file?
+loglens inspect app.log [--explain]                      # What is in this file (and why)?
 loglens parse app.log --schema schema.json               # Structured events as JSON Lines on stdout
 loglens parse other.log --profile schema.json            # Reuse the schema, no discovery
 loglens export schema.json --format regex|grok           # The parser for other tools

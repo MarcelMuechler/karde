@@ -67,6 +67,8 @@ enum Slot {
     Param,
     /// `key=<param>`: the key stays, the value varies (`uid=0`, `rhost=10.0.0.1`).
     Keyed(String),
+    /// `prefix<param>suffix`: a typed value in punctuation (`[<param>]`, `<param>,`).
+    Wrapped(String, String),
 }
 
 /// A message unit: usually one whitespace token, a compound timestamp is one unit.
@@ -103,6 +105,22 @@ fn units(message: &str) -> Vec<Unit<'_>> {
         }
         let word = words[i];
         let ty = tokens::classify(word);
+        // A typed value in punctuation (`[uuid]`, `(10.0.0.1)`, `42,`) varies like the value
+        // itself; the punctuation stays literal (#123).
+        let inner = word.trim_matches(|c| "[](){},;:'\"".contains(c));
+        if ty == DataType::String && !inner.is_empty() && inner.len() < word.len() {
+            let inner_ty = tokens::classify(inner);
+            if inner_ty != DataType::String {
+                let start = word.find(inner).unwrap_or(0);
+                out.push(Unit {
+                    text: word.into(),
+                    ty: inner_ty,
+                    slot: Slot::Wrapped(word[..start].into(), word[start + inner.len()..].into()),
+                });
+                i += 1;
+                continue;
+            }
+        }
         let slot = match key_value(word) {
             _ if ty != DataType::String => Slot::Param,
             Some((key, value))
@@ -132,7 +150,7 @@ fn merge(slot: &Slot, unit: &Unit) -> Slot {
     let key = |s: &Slot, text: &str| match s {
         Slot::Keyed(k) => Some(k.clone()),
         Slot::Literal(_) => key_value(text).map(|(k, _)| k.to_string()),
-        Slot::Param => None,
+        Slot::Param | Slot::Wrapped(..) => None,
     };
     match (slot, &unit.slot) {
         (a, b) if a == b => slot.clone(),
@@ -162,7 +180,7 @@ impl Cluster {
             .iter()
             .zip(units)
             .filter(|(s, u)| match s {
-                Slot::Param => false,
+                Slot::Param | Slot::Wrapped(..) => false,
                 _ => merge(s, u) == **s,
             })
             .count();
@@ -253,12 +271,16 @@ impl Drain {
                             literal.push_str(k);
                             literal.push('=');
                         }
+                        Slot::Wrapped(pre, _) => literal.push_str(pre),
                         Slot::Param => {}
                     }
                     if !literal.is_empty() {
                         tokens.push(TemplateToken::Literal(std::mem::take(&mut literal)));
                     }
                     tokens.push(TemplateToken::Param(types.get()));
+                    if let Slot::Wrapped(_, post) = slot {
+                        literal.push_str(post);
+                    }
                 }
                 if !literal.is_empty() {
                     tokens.push(TemplateToken::Literal(literal));
@@ -373,6 +395,21 @@ mod tests {
                 TemplateToken::Param(DataType::Float),
             ]
         );
+    }
+
+    #[test]
+    fn typed_values_in_punctuation_are_parameters() {
+        // Same instance twice in a row must not glue different messages together (#123).
+        let (ids, templates) = mine(&[
+            "[instance: 78dc1847-8848-49cc-933e-9239b12c9dcf] Total memory: 2048 MB",
+            "[instance: 78dc1847-8848-49cc-933e-9239b12c9dcf] Claim successful now",
+            "[instance: faf974ea-cba5-4e1b-93f4-3a3bc606006f] Total memory: 512 MB",
+            "connect to (10.0.0.1), port 22,",
+            "connect to (10.0.0.2), port 23,",
+        ]);
+        assert_eq!(ids, [Some(0), Some(1), Some(0), Some(2), Some(2)]);
+        assert_eq!(templates[0], "[instance: <*>] Total memory: <*> MB");
+        assert_eq!(templates[2], "connect to (<*>), port <*>,");
     }
 
     #[test]

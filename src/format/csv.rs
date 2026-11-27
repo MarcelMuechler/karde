@@ -6,6 +6,8 @@
 //! so text that merely contains commas does not pass. Quoted fields spanning several lines are not
 //! joined: their lines stay raw.
 
+use std::collections::HashMap;
+
 use super::{FormatParser, Record};
 use crate::model::{DataType, Format, ParserSpec, Value};
 use crate::tokens;
@@ -131,7 +133,11 @@ fn consistent_columns(sample: &[&str], delimiter: char) -> Option<usize> {
         .iter()
         .map(|l| split(l, delimiter).map_or(0, |c| c.len()))
         .collect();
-    let share = |n: usize| counts.iter().filter(|&&c| c == n).count();
+    let mut shares: HashMap<usize, usize> = HashMap::new();
+    for &c in &counts {
+        *shares.entry(c).or_default() += 1;
+    }
+    let share = |n: usize| shares[&n];
     let n = counts.iter().copied().max_by_key(|&n| (share(n), n))?;
     (n >= MIN_COLUMNS && share(n) as f32 >= MIN_CONSISTENT * counts.len() as f32).then_some(n)
 }
