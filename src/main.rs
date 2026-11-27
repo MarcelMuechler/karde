@@ -4,11 +4,11 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use loglens::discover::{Events, Explanation, discover, with_schema};
+use loglens::discover::{Events, Explanation, discover, with_schemas};
 use loglens::export::{self, Dialect};
 use loglens::input::Input;
 use loglens::lines::RawLine;
-use loglens::model::{Compression, Event, Format, Structure};
+use loglens::model::{Compression, Event, Format, Schema, Structure};
 use loglens::output::{self, Counts};
 use loglens::profile;
 
@@ -105,11 +105,11 @@ fn main() -> ExitCode {
     }
 }
 
-fn read_profile(path: &str) -> io::Result<loglens::model::Schema> {
+fn read_profile(path: &str) -> io::Result<Vec<Schema>> {
     let invalid = |e: String| io::Error::new(io::ErrorKind::InvalidData, format!("{path}: {e}"));
     let doc: serde_json::Value = serde_json::from_reader(BufReader::new(File::open(path)?))
         .map_err(|e| invalid(e.to_string()))?;
-    profile::read(&doc).map_err(invalid)
+    profile::read_all(&doc).map_err(invalid)
 }
 
 fn export(args: &Args) -> io::Result<()> {
@@ -122,8 +122,15 @@ fn export(args: &Args) -> io::Result<()> {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, msg));
         }
     };
-    let schema = read_profile(args.file)?;
-    let e = export::export(&schema, dialect)
+    let schemas = read_profile(args.file)?;
+    // ponytail: only the main schema; a pattern per schema if mixed files need full exports.
+    if schemas.len() > 1 {
+        eprintln!(
+            "note: exports schema 0 of {}; lines of the other schemas do not match",
+            schemas.len()
+        );
+    }
+    let e = export::export(&schemas[0], dialect)
         .map_err(|e| io::Error::new(io::ErrorKind::Unsupported, e))?;
     for note in &e.limitations {
         eprintln!("note: {note}");
@@ -142,7 +149,7 @@ fn open(args: &Args) -> io::Result<(Structure, Events)> {
     let Some(path) = args.profile else {
         return discover(input);
     };
-    with_schema(input, read_profile(path)?)
+    with_schemas(input, read_profile(path)?)
 }
 
 fn parse(args: &Args) -> io::Result<()> {
@@ -313,6 +320,39 @@ fn quoted(values: &[String]) -> String {
     shown.join(", ")
 }
 
+fn fields(schema: &Schema) -> String {
+    let mut s = String::new();
+    let width = schema
+        .fields
+        .iter()
+        .map(|f| f.name.len())
+        .max()
+        .unwrap_or(0)
+        .max(4);
+    let meaning = schema.fields.iter().any(|f| f.semantic.is_some());
+    s += &format!(
+        "  {:width$}  {:9}  {:8}  confidence{}\n",
+        "name",
+        "type",
+        "optional",
+        if meaning { "  meaning" } else { "" }
+    );
+    for f in &schema.fields {
+        let semantic = f.semantic.as_ref().map(|m| format!("  {}", m.meaning));
+        let line = format!(
+            "  {:width$}  {:9}  {:8}  {:<10.2}{}",
+            f.name,
+            output::type_name(&f.data_type),
+            if f.optional { "yes" } else { "no" },
+            f.type_confidence.get(),
+            semantic.unwrap_or_default()
+        );
+        s += line.trim_end();
+        s += "\n";
+    }
+    s
+}
+
 fn summary(st: &Structure, counts: Counts) -> String {
     let compression = match st.source.compression {
         Compression::None => "",
@@ -346,33 +386,14 @@ fn summary(st: &Structure, counts: Counts) -> String {
         counts.structured,
         counts.raw
     );
-    let width = schema
-        .fields
-        .iter()
-        .map(|f| f.name.len())
-        .max()
-        .unwrap_or(0)
-        .max(4);
-    let meaning = schema.fields.iter().any(|f| f.semantic.is_some());
-    s += &format!(
-        "  {:width$}  {:9}  {:8}  confidence{}\n",
-        "name",
-        "type",
-        "optional",
-        if meaning { "  meaning" } else { "" }
-    );
-    for f in &schema.fields {
-        let semantic = f.semantic.as_ref().map(|m| format!("  {}", m.meaning));
-        let line = format!(
-            "  {:width$}  {:9}  {:8}  {:<10.2}{}",
-            f.name,
-            output::type_name(&f.data_type),
-            if f.optional { "yes" } else { "no" },
-            f.type_confidence.get(),
-            semantic.unwrap_or_default()
+    s += &fields(schema);
+    for (i, other) in st.schemas.iter().enumerate().skip(1) {
+        s += &format!(
+            "\nschema {i}: {} (confidence {:.2})\n",
+            output::format_name(other.format),
+            other.confidence.get()
         );
-        s += line.trim_end();
-        s += "\n";
+        s += &fields(other);
     }
     if !st.templates.is_empty() {
         let mut top: Vec<_> = st.templates.iter().collect();

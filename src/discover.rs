@@ -37,35 +37,51 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
     if headers.iter().any(|t| !t.trim().is_empty()) {
         texts = headers;
     }
-    let (detection, scores) = format::detect_explained(&texts);
+    let (detections, scores) = format::detect_all(&texts);
     let mut explanation = Explanation {
         scores,
         fields: Vec::new(),
     };
-    let schemas = match &detection {
-        Some(d) => {
-            let records: Vec<Record> = texts.iter().filter_map(|t| d.parser.parse(t)).collect();
-            let mut schema = format::infer_schema(d.parser.format(), d.confidence, &records);
+    // Every line belongs to the first schema that parses it, as when streaming.
+    let owner = |t: &str| detections.iter().position(|d| d.parser.parse(t).is_some());
+    let mut schemas = Vec::new();
+    for (i, d) in detections.iter().enumerate() {
+        let own: Vec<&str> = texts
+            .iter()
+            .copied()
+            .filter(|t| matches!(owner(t), Some(o) if o == i))
+            .collect();
+        let records: Vec<Record> = own.iter().filter_map(|t| d.parser.parse(t)).collect();
+        let mut schema = format::infer_schema(d.parser.format(), d.confidence, &records);
+        if i == 0 {
             explanation.fields = format::evidence(&schema, &records);
-            format::validate(&texts, &mut schema);
-            schema.parser = d.parser.spec();
-            let message = d.parser.message_field();
-            schema.message = schema
-                .fields
-                .iter()
-                .position(|f| Some(f.name.as_str()) == message);
-            vec![schema]
         }
-        None => Vec::new(),
-    };
+        // Checked on its own lines and those no schema parses.
+        let check: Vec<&str> = texts
+            .iter()
+            .copied()
+            .filter(|t| matches!(owner(t), Some(o) if o == i) || owner(t).is_none())
+            .collect();
+        format::validate(&check, &mut schema);
+        schema.parser = d.parser.spec();
+        let message = d.parser.message_field();
+        schema.message = schema
+            .fields
+            .iter()
+            .position(|f| Some(f.name.as_str()) == message);
+        schemas.push(schema);
+    }
     let structure = Structure {
         source: sampled.source.clone(),
-        schemas,
+        schemas: schemas.clone(),
         templates: Vec::new(),
     };
     let events = Events {
-        parser: detection.map(|d| d.parser),
-        schema: structure.schemas.first().cloned(),
+        parsers: detections
+            .into_iter()
+            .map(|d| d.parser)
+            .zip(schemas)
+            .collect(),
         lines: Box::new(sampled.lines()),
         drain: Drain::default(),
         last: None,
@@ -87,22 +103,30 @@ pub struct Explanation {
 /// Parses the input with a known schema (a profile, #13) instead of discovering one: no
 /// sampling, no format detection. Lines that do not fit become raw events as usual.
 pub fn with_schema(input: Input, schema: Schema) -> io::Result<(Structure, Events)> {
-    let parser = format::parser(schema.format, &schema.parser).ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::InvalidData,
-            "the profile's parser description does not fit its format",
-        )
-    })?;
+    with_schemas(input, vec![schema])
+}
+
+/// [`with_schema`] for a profile of several schemas (#62); a line gets the first that fits.
+pub fn with_schemas(input: Input, schemas: Vec<Schema>) -> io::Result<(Structure, Events)> {
+    let mut parsers = Vec::new();
+    for schema in &schemas {
+        let parser = format::parser(schema.format, &schema.parser).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "the profile's parser description does not fit its format",
+            )
+        })?;
+        parsers.push((parser, schema.clone()));
+    }
     let structure = Structure {
         source: input.source.clone(),
-        schemas: vec![schema.clone()],
+        schemas,
         templates: Vec::new(),
     };
     let encoding = input.encoding;
     let lines = Lines::new(input.into_reader(), DEFAULT_MAX_LINE_LEN).with_encoding(encoding);
     let events = Events {
-        parser: Some(parser),
-        schema: Some(schema),
+        parsers,
         lines: Box::new(lines),
         drain: Drain::default(),
         last: None,
@@ -122,7 +146,7 @@ const IDLE: Duration = Duration::from_secs(1);
 /// (or taken from `profile`), then every line from the start is an event, and the iterator
 /// waits for new lines instead of ending. Templates keep being mined. After the iterator is
 /// dropped, its reader thread ends with the next line written to the file.
-pub fn follow(path: &Path, profile: Option<Schema>) -> io::Result<(Structure, Events)> {
+pub fn follow(path: &Path, profile: Option<Vec<Schema>>) -> io::Result<(Structure, Events)> {
     let input = Input::open(path)?;
     if input.source.compression != Compression::None || !input.source.capabilities.rereadable {
         return Err(io::Error::new(
@@ -131,7 +155,7 @@ pub fn follow(path: &Path, profile: Option<Schema>) -> io::Result<(Structure, Ev
         ));
     }
     let (mut structure, mut events) = match profile {
-        Some(schema) => with_schema(input, schema)?,
+        Some(schemas) => with_schemas(input, schemas)?,
         None => discover(input)?,
     };
     // The size grows; progress would only be misleading.
@@ -179,8 +203,8 @@ impl Iterator for Followed {
 /// of them.
 pub struct Events {
     lines: Box<dyn Iterator<Item = io::Result<RawLine>>>,
-    parser: Option<Box<dyn FormatParser>>,
-    schema: Option<Schema>,
+    /// Parser and schema per schema id; a line belongs to the first one it fits (#62).
+    parsers: Vec<(Box<dyn FormatParser>, Schema)>,
     drain: Drain,
     /// Last structured event; continuation lines may still extend it.
     last: Option<(Vec<RawLine>, Event)>,
@@ -287,15 +311,27 @@ impl Iterator for Events {
                     break;
                 }
             };
-            let (Some(parser), Some(schema)) = (&self.parser, &self.schema) else {
+            if self.parsers.is_empty() {
                 let event = line.raw_event();
                 return Some(Ok((vec![line], event)));
-            };
+            }
             let text = line.text().filter(|_| !line.truncated());
-            let record = text
-                .and_then(|t| parser.parse(t))
-                .map(|r| format::correct(schema, r));
-            let mut event = format::to_event(schema, 0, record, line.span);
+            // A line that may continue the pending event is only tried against the first
+            // schema, so that a further schema (#62) cannot split a stack trace.
+            let continues =
+                self.last.is_some() && text.is_some_and(|t| evidence(t) != Evidence::None);
+            let tries = if continues { 1 } else { self.parsers.len() };
+            let mut event = line.raw_event();
+            for (id, (parser, schema)) in self.parsers.iter().enumerate().take(tries) {
+                let record = text
+                    .and_then(|t| parser.parse(t))
+                    .map(|r| format::correct(schema, r));
+                let e = format::to_event(schema, id, record, line.span);
+                if e.schema.is_some() {
+                    event = e;
+                    break;
+                }
+            }
             if event.schema.is_none() {
                 let room = self.block.len() < MAX_CONTINUATION
                     && self.block.iter().map(|l| l.bytes.len()).sum::<usize>()
@@ -311,6 +347,7 @@ impl Iterator for Events {
                 }
                 continue;
             }
+            let schema = &self.parsers[event.schema.unwrap()].1;
             if let Some(i) = schema.message
                 && let Some(Value::Str(message)) = &event.values[i]
             {
@@ -337,9 +374,13 @@ mod tests {
     #[test]
     fn logfmt_end_to_end_with_raw_fallback() {
         let (st, events) = run(b"a=1 b=x\na=2 b=y\n\xff\xfe\nfree text\na=3 b=z\n");
-        // 3 of 5 lines parse: below the minimum score, so nothing is interpreted.
-        assert!(st.schemas.is_empty());
-        assert!(events.iter().all(|e| e.schema.is_none()));
+        // 3 of 5 lines parse: below the minimum score for the file, but enough for a group of
+        // logfmt lines (#62); the others stay raw.
+        assert_eq!(st.schemas.len(), 1);
+        let raw: Vec<bool> = events.iter().map(|e| e.schema.is_none()).collect();
+        assert_eq!(raw, [false, false, true, true, false]);
+        let (st, _) = run(b"a=1 b=x\na=2 b=y\nfree text\nmore text\n");
+        assert!(st.schemas.is_empty(), "2 lines are too few for a group");
 
         let (st, events) = run(b"a=1 b=x\na=2 b=y\na=3 b=z\na=4 b=z\na=5 b=z\na=6 b=z\na=7 b=z\na=8 b=z\na=9 b=z\nfree text\n");
         assert_eq!(st.schemas[0].format, Format::Logfmt);
@@ -427,6 +468,59 @@ mod tests {
         assert_eq!(evidence("at least one"), Evidence::None);
         assert_eq!(evidence("   "), Evidence::None);
         assert_eq!(evidence("my Error: x"), Evidence::None);
+    }
+
+    #[test]
+    fn mixed_formats_get_one_schema_each() {
+        let mut data = String::new();
+        for i in 0..30 {
+            data += &format!("2026-11-24 20:01:{i:02} INFO request {i} served\n");
+            if i % 5 == 0 {
+                data += &format!("{{\"event\":\"health\",\"n\":{i}}}\n");
+            }
+            if i % 10 == 0 {
+                data += &format!("[db] {i} queries done\n");
+            }
+        }
+        data += "\tat a.B.c(B.java:1)\n";
+        let data: &'static [u8] = data.leak().as_bytes();
+        let (st, events) = run(data);
+        let formats: Vec<Format> = st.schemas.iter().map(|s| s.format).collect();
+        assert_eq!(formats, [Format::Text, Format::JsonLines, Format::Text]);
+        let ids = |line: &str| -> Vec<Option<usize>> {
+            let starts: Vec<usize> = (0..data.len())
+                .filter(|&i| i == 0 || data[i - 1] == b'\n')
+                .filter(|&i| data[i..].starts_with(line.as_bytes()))
+                .collect();
+            events
+                .iter()
+                .filter(|e| starts.contains(&(e.span.offset as usize)))
+                .map(|e| e.schema)
+                .collect()
+        };
+        assert_eq!(ids("2026"), [Some(0); 30]);
+        assert_eq!(ids("{"), [Some(1); 6]);
+        assert_eq!(ids("[db]"), [Some(2); 3]);
+        // The stack trace line still joins the event before it.
+        assert_eq!(events.last().unwrap().span.line, 39);
+    }
+
+    #[test]
+    fn format_switch_within_a_file() {
+        let mut data = String::new();
+        for i in 0..40 {
+            data += &format!("2026-11-24 20:01:{i:02} INFO job {i} done\n");
+        }
+        for i in 0..40 {
+            data += &format!("{{\"level\":\"info\",\"job\":{i}}}\n");
+        }
+        let (st, events) = run(data.leak().as_bytes());
+        assert_eq!(st.schemas.len(), 2);
+        let ids: Vec<Option<usize>> = events.iter().map(|e| e.schema).collect();
+        let (text, json) = (ids[0], ids[40]);
+        assert!(text.is_some() && json.is_some() && text != json);
+        assert!(ids[..40].iter().all(|&i| i == text));
+        assert!(ids[40..].iter().all(|&i| i == json));
     }
 
     #[test]

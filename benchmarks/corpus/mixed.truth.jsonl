@@ -1,4 +1,4 @@
-{"description": "Mixed formats in one file (#62): text with two header layouts and a JSON line; ideal truth, expected to fail until M3"}
+{"description": "Mixed formats in one file (#62): text with two header layouts and a JSON line"}
 {"lines": [1, 1], "raw": false, "fields": ["2026-11-24 20:01:01", "INFO"], "message": "Application started"}
 {"lines": [2, 2], "raw": false, "fields": ["2026-11-24 20:01:02", "INFO"], "message": "Connecting to database"}
 {"lines": [3, 3], "raw": false, "fields": ["database", "20:01:03"], "message": "Query completed in 40ms"}
