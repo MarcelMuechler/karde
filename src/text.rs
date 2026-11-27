@@ -315,16 +315,22 @@ enum Target {
 
 /// Aligns a header to the base columns (#43): the longest prefix and suffix whose shapes match
 /// the base columns are anchored, the tokens in between are missing columns (shorter header)
-/// or extra tokens (longer header). `None` if neither explains the header.
-fn align(base: &[Shape], shapes: &[Shape]) -> Option<Vec<Target>> {
+/// or extra tokens (longer header). `None` if neither explains the header. `loose` compares a
+/// `name:` token like `name`: the colon then marks the header end, not the column (#144).
+fn align(base: &[Shape], shapes: &[Shape], loose: bool) -> Option<Vec<Target>> {
     let (c, d) = (shapes.len(), base.len());
     if c == d {
         return Some((0..d).map(Target::Base).collect());
     }
+    let column = |s: Shape| match s {
+        (Kind::Colon, ty) if loose => (Kind::Word, ty),
+        s => s,
+    };
+    let same = |a: Shape, b: Shape| column(a) == column(b);
     let max = c.min(d);
-    let p = (0..max).take_while(|&i| shapes[i] == base[i]).count();
+    let p = (0..max).take_while(|&i| same(shapes[i], base[i])).count();
     let s = (0..max - p)
-        .take_while(|&i| shapes[c - 1 - i] == base[d - 1 - i])
+        .take_while(|&i| same(shapes[c - 1 - i], base[d - 1 - i]))
         .count();
     if p + s != max {
         return None;
@@ -334,6 +340,28 @@ fn align(base: &[Shape], shapes: &[Shape]) -> Option<Vec<Target>> {
     targets.extend((0..c.saturating_sub(d)).map(|j| Target::Extra { gap: p, j }));
     targets.extend((d - s..d).map(Target::Base));
     Some(targets)
+}
+
+/// Alignment of a header with its values (#144): the strict one, unless it puts a value without
+/// `[x]` / `@n` into a column whose values are split and the loose one does not. So in
+/// `sandboxd[129] ([31211]):` the program stays `sandboxd[129]`, while in
+/// `Google Chrome Helper[37]:` it stays `Helper[37]`.
+fn align_values(
+    base: &[Shape],
+    shapes: &[Shape],
+    values: &[&str],
+    split: &[bool],
+) -> Option<Vec<Target>> {
+    let unsplit = |targets: &[Target]| {
+        targets
+            .iter()
+            .zip(values)
+            .any(|(t, v)| matches!(*t, Target::Base(i) if split[i]) && split_suffix(v).is_none())
+    };
+    match align(base, shapes, false) {
+        Some(t) if !unsplit(&t) => Some(t),
+        strict => align(base, shapes, true).filter(|t| !unsplit(t)).or(strict),
+    }
 }
 
 /// Column layout of the header: base columns from the most common header, plus optional
@@ -365,28 +393,34 @@ impl Layout {
                 mode(column).unwrap().0
             })
             .collect();
+        let enough = |n: usize| n > 0 && share(n, headers.len()) >= MIN_OPTIONAL;
+        // Split columns from the strict alignment, then gaps from the one parsing will use.
+        let mut split_lines = vec![0; d];
+        for (shapes, values) in headers.iter().zip(values) {
+            for (t, v) in align(&base, shapes, false).iter().flatten().zip(values) {
+                if let Target::Base(i) = *t {
+                    split_lines[i] += usize::from(split_suffix(v).is_some());
+                }
+            }
+        }
+        let split: Vec<bool> = split_lines.into_iter().map(enough).collect();
         let mut extra_lines = vec![0; d + 1];
         let mut extra_max = vec![0; d + 1];
-        let mut split_lines = vec![0; d];
         let mut missing_lines = vec![0; d];
         for (shapes, values) in headers.iter().zip(values) {
-            let Some(targets) = align(&base, shapes) else {
+            let Some(targets) = align_values(&base, shapes, values, &split) else {
                 continue;
             };
             for (i, n) in missing_lines.iter_mut().enumerate() {
                 *n += usize::from(!targets.contains(&Target::Base(i)));
             }
-            for (t, v) in targets.iter().zip(values) {
-                match *t {
-                    Target::Extra { gap, j } => {
-                        extra_lines[gap] += usize::from(j == 0);
-                        extra_max[gap] = extra_max[gap].max(j + 1);
-                    }
-                    Target::Base(i) => split_lines[i] += usize::from(split_suffix(v).is_some()),
+            for t in &targets {
+                if let Target::Extra { gap, j } = *t {
+                    extra_lines[gap] += usize::from(j == 0);
+                    extra_max[gap] = extra_max[gap].max(j + 1);
                 }
             }
         }
-        let enough = |n: usize| n > 0 && share(n, headers.len()) >= MIN_OPTIONAL;
         Layout {
             extras: (0..=d)
                 .map(|g| {
@@ -397,7 +431,7 @@ impl Layout {
                     }
                 })
                 .collect(),
-            split: split_lines.into_iter().map(enough).collect(),
+            split,
             optional: missing_lines
                 .into_iter()
                 .map(|n| n >= MIN_MISSING && enough(n))
@@ -639,7 +673,8 @@ impl FormatParser for TextParser {
         let n = self.boundary.find(&tokens)?;
         let header = header_values(line, &tokens[..n], self.boundary);
         let shapes: Vec<Shape> = header.iter().map(|&t| shape(line, t)).collect();
-        let targets = align(&self.layout.base, &shapes)?;
+        let values: Vec<&str> = header.iter().map(|t| t.value(line)).collect();
+        let targets = align_values(&self.layout.base, &shapes, &values, &self.layout.split)?;
         let missing = |i: usize| !targets.contains(&Target::Base(i));
         if (0..self.layout.base.len()).any(|i| missing(i) && !self.layout.optional[i]) {
             return None;
@@ -919,6 +954,27 @@ mod tests {
                 ]),
                 f(&[("field_1", "10.30 16:49:08"), ("field_2", "Dropbox.exe")]),
             ]
+        );
+    }
+
+    #[test]
+    fn extra_token_after_split_column() {
+        // `([31211]):` carries the colon, but `sandboxd[129]` is still the component (#144).
+        let lines = [
+            "Jul 1 09:00:55 host-a kernel[0]: one",
+            "Jul 1 09:00:56 host-a sandboxd[129] ([31211]): two",
+            "Jul 1 09:00:57 host-a sandboxd[129] ([31212]): three",
+            "Jul 1 09:00:58 host-a configd[53]: four",
+        ];
+        assert_eq!(
+            fields(&lines)[1],
+            f(&[
+                ("field_1", "Jul 1 09:00:56"),
+                ("field_2", "host-a"),
+                ("field_3", "sandboxd"),
+                ("field_4", "129"),
+                ("field_5", "([31211])"),
+            ])
         );
     }
 
