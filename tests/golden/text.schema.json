@@ -101,6 +101,10 @@
         "ipv4",
         "int"
       ],
+      "names": [
+        "from",
+        "port"
+      ],
       "events": 1,
       "fingerprint": "3900e7c95423a1cb"
     },
@@ -111,6 +115,10 @@
         "ipv4",
         "int"
       ],
+      "names": [
+        "from",
+        "port"
+      ],
       "events": 1,
       "fingerprint": "b093212074cce659"
     },
@@ -118,6 +126,7 @@
       "id": 2,
       "template": "eth0: link up",
       "params": [],
+      "names": [],
       "events": 1,
       "fingerprint": "a8fda6ed85632faf"
     }

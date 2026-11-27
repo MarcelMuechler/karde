@@ -78,6 +78,7 @@
       "id": 0,
       "template": "Benutzer müller angemeldet",
       "params": [],
+      "names": [],
       "events": 1,
       "fingerprint": "341df823bfc79781"
     },
@@ -85,6 +86,7 @@
       "id": 1,
       "template": "Benutzer jürgen angemeldet",
       "params": [],
+      "names": [],
       "events": 1,
       "fingerprint": "4d67b42bbd82de47"
     },
@@ -92,6 +94,7 @@
       "id": 2,
       "template": "Größe überschritten",
       "params": [],
+      "names": [],
       "events": 1,
       "fingerprint": "3ec6f67d5a04203c"
     }

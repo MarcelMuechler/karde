@@ -78,6 +78,9 @@
       "params": [
         "int"
       ],
+      "names": [
+        "session"
+      ],
       "events": 1,
       "fingerprint": "3e9594da0a914d34"
     },
@@ -87,6 +90,9 @@
       "params": [
         "int"
       ],
+      "names": [
+        "disk"
+      ],
       "events": 1,
       "fingerprint": "c2f3275de78d62c9"
     },
@@ -94,6 +100,7 @@
       "id": 2,
       "template": "say \"hi\"",
       "params": [],
+      "names": [],
       "events": 1,
       "fingerprint": "8dda90da7859fd49"
     }

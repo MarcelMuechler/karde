@@ -95,6 +95,7 @@
       "id": 0,
       "template": "started",
       "params": [],
+      "names": [],
       "events": 1,
       "fingerprint": "858f8bea09067780"
     },
@@ -102,6 +103,7 @@
       "id": 1,
       "template": "request failed",
       "params": [],
+      "names": [],
       "events": 1,
       "fingerprint": "ab56809d6c95f0c3"
     },
@@ -109,6 +111,7 @@
       "id": 2,
       "template": "request done",
       "params": [],
+      "names": [],
       "events": 1,
       "fingerprint": "5317043ff2266454"
     }

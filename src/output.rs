@@ -27,6 +27,10 @@
 //! whitespace); for `key=<*>` it is the part after `=`, for a parameter in punctuation
 //! (`[<*>]`) the part inside. Missing when the message does not have its template's shape.
 //!
+//! A schema template lists per parameter its type (`params`) and a name from its context
+//! (`names`, #136): the word directly before it, verbatim (`port <*>` → `port`, `uid=<*>` →
+//! `uid`), or `null` when there is none, it is a filler word or the name repeats.
+//!
 //! Raw events carry the original line: as `raw` text, or as `raw_hex` when it is not valid
 //! UTF-8. `truncated: true` marks a line over the analysis limit; `raw` then holds only its
 //! prefix and `offset`/`len` locate the whole line in the source. For a multiline event (e.g. a
@@ -401,6 +405,7 @@ pub fn schema(structure: &Structure) -> J {
                 "id": id,
                 "template": drain::text(t),
                 "params": params,
+                "names": drain::param_names(t),
                 "events": t.events,
                 // Hex string: u64 does not fit a JSON number safely.
                 "fingerprint": t.fingerprint.map(|f| format!("{f:016x}")),

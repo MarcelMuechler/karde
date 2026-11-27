@@ -374,6 +374,47 @@ pub fn text(template: &Template) -> String {
         .collect()
 }
 
+/// Words before a parameter that say nothing about it.
+const FILLER: [&str; 14] = [
+    "a", "an", "and", "as", "at", "by", "for", "in", "is", "of", "on", "or", "the", "with",
+];
+
+/// Name of each parameter from its context (#136): the word directly before it (`port <*>` →
+/// `port`, `uid=<*>` → `uid`, `user: [<*>]` → `user`), verbatim. `None` without such a word,
+/// for filler words, and for a name the template uses twice: no meaning is guessed.
+pub fn param_names(template: &Template) -> Vec<Option<String>> {
+    let mut names = Vec::new();
+    let mut before = "";
+    for token in &template.tokens {
+        match token {
+            TemplateToken::Literal(l) => before = l,
+            TemplateToken::Param(_) => {
+                // `key= <*>`: the key has an empty value, the parameter is something else.
+                let empty_key = before.trim_end() != before && before.trim_end().ends_with('=');
+                let word = before
+                    .trim_end_matches(|c: char| c.is_whitespace() || "=:[(\"'<#".contains(c))
+                    .split_whitespace()
+                    .next_back()
+                    .map(|w| w.trim_start_matches(|c: char| !c.is_ascii_alphanumeric()))
+                    .filter(|_| !empty_key)
+                    .filter(|w| {
+                        w.starts_with(|c: char| c.is_ascii_alphabetic())
+                            && w.chars()
+                                .all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c))
+                            && !FILLER.contains(&w.to_ascii_lowercase().as_str())
+                    });
+                names.push(word.map(str::to_string));
+                before = "";
+            }
+        }
+    }
+    let twice = |n: &String| names.iter().flatten().filter(|m| *m == n).count() > 1;
+    names
+        .iter()
+        .map(|n| n.clone().filter(|n| !twice(n)))
+        .collect()
+}
+
 /// Stable identification of a finished template (#46): FNV-1a over the literals and parameter
 /// types. Independent of the template id, the run and the Rust version (unlike `DefaultHasher`).
 pub fn fingerprint(tokens: &[TemplateToken]) -> u64 {
@@ -438,6 +479,30 @@ mod tests {
         );
         assert_eq!(values("session 9"), None);
         assert_eq!(drain.params(5, first), None);
+    }
+
+    #[test]
+    fn parameter_names_from_context() {
+        let mut drain = Drain::default();
+        drain.add("Failed password for root from 10.0.0.1 port 22 uid=0 user: [41] 5 6 ssh2");
+        drain.add("Failed password for bob from 10.0.0.2 port 23 uid=1 user: [42] 7 8 ssh2");
+        let names = param_names(&drain.templates()[0]);
+        let n = |s: &str| Some(s.to_string());
+        assert_eq!(
+            text(&drain.templates()[0]),
+            "Failed password for <*> from <*> port <*> uid=<*> user: [<*>] <*> <*> ssh2"
+        );
+        // `for` is a filler; the last two have no word before them.
+        assert_eq!(
+            names,
+            [None, n("from"), n("port"), n("uid"), n("user"), None, None]
+        );
+        drain.add("x ruser= 10.0.0.1 [client 10.0.0.2]");
+        drain.add("x ruser= 10.0.0.3 [client 10.0.0.4]");
+        assert_eq!(param_names(&drain.templates()[1]), [None, n("client")]);
+        drain.add("copy from 1 to 2 from 3");
+        drain.add("copy from 4 to 5 from 6");
+        assert_eq!(param_names(&drain.templates()[2]), [None, n("to"), None]);
     }
 
     #[test]
