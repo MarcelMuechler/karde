@@ -417,6 +417,69 @@ impl Layout {
 pub struct TextParser {
     pub boundary: Boundary,
     layout: Layout,
+    /// Line shape for the description only, parsing re-tokenizes (#131).
+    shape: LineShape,
+}
+
+/// One header's separators before each value, after the last one, and words per value.
+type HeaderShape = (Vec<Vec<TokenKind>>, Vec<TokenKind>, Vec<usize>);
+
+/// Separators and word counts of the most common header layout.
+#[derive(Debug, Clone, Default)]
+struct LineShape {
+    /// Per base column: separator tokens before it.
+    separators: Vec<Vec<TokenKind>>,
+    /// Separator tokens after the last column.
+    trailing: Vec<TokenKind>,
+    /// Per base column: words of the value.
+    words: Vec<usize>,
+}
+
+impl LineShape {
+    /// From the headers that have exactly `d` values; most common value per column.
+    fn discover(lines: &[HeaderShape], d: usize) -> Self {
+        let fit: Vec<_> = lines.iter().filter(|l| l.2.len() == d).collect();
+        let most = |items: Vec<Vec<TokenKind>>| {
+            let mut counts: Vec<(Vec<TokenKind>, usize)> = Vec::new();
+            for item in items {
+                match counts.iter_mut().find(|(k, _)| *k == item) {
+                    Some((_, n)) => *n += 1,
+                    None => counts.push((item, 1)),
+                }
+            }
+            counts
+                .into_iter()
+                .max_by_key(|(_, n)| *n)
+                .map(|(k, _)| k)
+                .unwrap_or_default()
+        };
+        Self {
+            separators: (0..d)
+                .map(|i| most(fit.iter().map(|l| l.0[i].clone()).collect()))
+                .collect(),
+            trailing: most(fit.iter().map(|l| l.1.clone()).collect()),
+            words: (0..d)
+                .map(|i| mode(fit.iter().map(|l| l.2[i])).map_or(1, |(w, _)| w))
+                .collect(),
+        }
+    }
+}
+
+/// Separators before each value token, separators after the last one, words per value.
+fn line_shape(line: &str, tokens: &[Token], values: &[Token]) -> HeaderShape {
+    let (mut before, mut pending) = (Vec::new(), Vec::new());
+    for t in tokens {
+        if values.iter().any(|v| v.start == t.start) {
+            before.push(std::mem::take(&mut pending));
+        } else {
+            pending.push(t.kind.spec());
+        }
+    }
+    let words = values
+        .iter()
+        .map(|v| line[v.start..v.end].split_whitespace().count().max(1))
+        .collect();
+    (before, pending, words)
 }
 
 impl TextParser {
@@ -424,6 +487,7 @@ impl TextParser {
         let boundary = find_boundary(sample)?;
         let mut shapes = Vec::new();
         let mut values = Vec::new();
+        let mut line_shapes = Vec::new();
         for line in sample {
             let tokens = tokenize(line);
             let Some(n) = boundary.find(&tokens) else {
@@ -432,9 +496,15 @@ impl TextParser {
             let header = header_values(line, &tokens[..n], boundary);
             shapes.push(header.iter().map(|&t| shape(line, t)).collect());
             values.push(header.iter().map(|t| t.value(line)).collect());
+            line_shapes.push(line_shape(line, &tokens[..n], &header));
         }
         let layout = Layout::discover(&shapes, &values);
-        Some(Self { boundary, layout })
+        let shape = LineShape::discover(&line_shapes, layout.base.len());
+        Some(Self {
+            boundary,
+            layout,
+            shape,
+        })
     }
 }
 
@@ -469,6 +539,7 @@ impl TextParser {
             boundary,
             columns,
             extras_after,
+            trailing,
         } = spec
         else {
             return None;
@@ -494,7 +565,16 @@ impl TextParser {
             split: columns.iter().map(|c| c.split).collect(),
             optional: columns.iter().map(|c| c.optional).collect(),
         };
-        Some(Self { boundary, layout })
+        let shape = LineShape {
+            separators: columns.iter().map(|c| c.separators.clone()).collect(),
+            trailing: trailing.clone(),
+            words: columns.iter().map(|c| c.words).collect(),
+        };
+        Some(Self {
+            boundary,
+            layout,
+            shape,
+        })
     }
 }
 
@@ -524,6 +604,8 @@ impl FormatParser for TextParser {
                     optional: l.optional[i],
                     split: l.split[i],
                     extras_before: l.extras[i],
+                    separators: self.shape.separators.get(i).cloned().unwrap_or_default(),
+                    words: self.shape.words.get(i).copied().unwrap_or(1),
                 }
             })
             .collect();
@@ -531,6 +613,7 @@ impl FormatParser for TextParser {
             boundary,
             columns,
             extras_after: l.extras[l.base.len()],
+            trailing: self.shape.trailing.clone(),
         }
     }
 

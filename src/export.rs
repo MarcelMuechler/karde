@@ -1,0 +1,318 @@
+//! Export of a schema's parser description (#56) as a regular expression (#52) or a Grok
+//! pattern (#53), for tools that cannot run loglens.
+//!
+//! The pattern describes the most common line shape. What it cannot express exactly is reported
+//! as a limitation instead of being silently approximated; formats without a fixed field order
+//! (JSON Lines, logfmt) are refused. Types are not checked by the pattern: field types are
+//! claims of the schema, the pattern only splits.
+
+use crate::model::{Format, ParserSpec, Schema, TextBoundary, TextColumn, TokenKind};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dialect {
+    /// `(?P<name>...)`: Python, Rust `regex`, PCRE, Go.
+    Regex,
+    /// Grok (Logstash, Elasticsearch ingest): Oniguruma `(?<name>...)`.
+    Grok,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Export {
+    pub pattern: String,
+    /// Where the pattern differs from what loglens does.
+    pub limitations: Vec<String>,
+}
+
+/// Blank-delimited word as the text tokenizer sees it: a word ending with `:` is a colon token.
+const WORD: &str = r"[^ \t|]*[^ \t|:]";
+const QUOTED_BODY: &str = r#"(?:[^"\\]|\\.)*"#;
+
+struct Builder {
+    dialect: Dialect,
+    limitations: Vec<String>,
+}
+
+impl Builder {
+    fn group(&self, name: &str, pattern: &str) -> String {
+        match (self.dialect, name, pattern) {
+            (Dialect::Grok, _, ".*") => format!("%{{GREEDYDATA:{name}}}"),
+            (Dialect::Grok, _, _) => format!("(?<{name}>{pattern})"),
+            (Dialect::Regex, _, _) => format!("(?P<{name}>{pattern})"),
+        }
+    }
+
+    fn note(&mut self, text: impl Into<String>) {
+        let text = text.into();
+        if !self.limitations.contains(&text) {
+            self.limitations.push(text);
+        }
+    }
+}
+
+/// A group name for a field name: letters, digits and `_`, not starting with a digit.
+fn group_name(name: &str) -> String {
+    let mut out: String = name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    if !out.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') {
+        out.insert(0, '_');
+    }
+    out
+}
+
+fn escape(c: char) -> String {
+    match c {
+        '\t' => r"\t".into(),
+        c if r"\.+*?()|[]{}^$#&-~ ".contains(c) => format!(r"\{c}"),
+        c => c.to_string(),
+    }
+}
+
+pub fn export(schema: &Schema, dialect: Dialect) -> Result<Export, String> {
+    let mut b = Builder {
+        dialect,
+        limitations: Vec::new(),
+    };
+    let pattern = match (&schema.parser, schema.format) {
+        (_, Format::JsonLines) => return Err(
+            "JSON Lines needs a JSON parser; it has no fixed field order a pattern could describe"
+                .into(),
+        ),
+        (_, Format::Logfmt) => {
+            return Err(
+                "logfmt has no fixed key order; use a key=value parser (e.g. Logstash kv) instead"
+                    .into(),
+            );
+        }
+        (
+            ParserSpec::Text {
+                boundary,
+                columns,
+                extras_after,
+                trailing,
+            },
+            _,
+        ) => text(&mut b, *boundary, columns, *extras_after, trailing),
+        (
+            ParserSpec::Csv {
+                delimiter,
+                names,
+                header,
+            },
+            _,
+        ) => csv(&mut b, *delimiter, names, header.is_some()),
+        (_, Format::Syslog5424) => {
+            b.note("nil values (-) are captured as \"-\" instead of being missing");
+            b.note("a UTF-8 BOM before the message is part of the message");
+            format!(
+                r"^<{}>1 {} {} {} {} {} {}(?: {})?$",
+                b.group("priority", r"\d{1,3}"),
+                b.group("timestamp", r"\S+"),
+                b.group("hostname", r"\S+"),
+                b.group("app_name", r"\S+"),
+                b.group("procid", r"\S+"),
+                b.group("msgid", r"\S+"),
+                b.group(
+                    "structured_data",
+                    &format!(r#"-|(?:\[(?:[^\]"\\]|\\.|"{QUOTED_BODY}")*\])+"#)
+                ),
+                b.group("message", ".*"),
+            )
+        }
+        (_, Format::Syslog3164) => format!(
+            r"^<{}>{} (?:{} )?(?:{}(?:\[{}\])?: )?{}$",
+            b.group("priority", r"\d{1,3}"),
+            b.group("timestamp", r"[A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2}|\S+"),
+            b.group("hostname", r"[^ \[\]:]+"),
+            b.group("app_name", r"[^ \[\]:]{1,48}"),
+            b.group("procid", r"[0-9A-Za-z]+"),
+            b.group("message", ".*"),
+        ),
+        (_, Format::AccessLog) => {
+            b.note("missing values (-) are captured as \"-\"");
+            b.note("escapes in quoted fields stay escaped");
+            format!(
+                r#"^{} {} {} \[{}\] "{}" {} {}(?: "{}" "{}")?$"#,
+                b.group("remote_host", r"\S+"),
+                b.group("ident", r"\S+"),
+                b.group("user", r"\S+"),
+                b.group("time", r"[^\]]+"),
+                b.group(
+                    "request",
+                    &format!(
+                        r"{} {} {}|{QUOTED_BODY}",
+                        b.group("method", r#"[^ "\\]+"#),
+                        b.group("path", r#"[^ "\\]+"#),
+                        b.group("protocol", r#"[^ "\\]+"#),
+                    )
+                ),
+                b.group("status", r"\d{3}"),
+                b.group("bytes", r"\d+|-"),
+                b.group("referer", QUOTED_BODY),
+                b.group("user_agent", QUOTED_BODY),
+            )
+        }
+        (spec, format) => {
+            return Err(format!(
+                "no pattern for format {format:?} with parser {spec:?}"
+            ));
+        }
+    };
+    Ok(Export {
+        pattern,
+        limitations: b.limitations,
+    })
+}
+
+fn csv(b: &mut Builder, delimiter: char, names: &[String], header: bool) -> String {
+    let d = escape(delimiter);
+    let cells: Vec<String> = names
+        .iter()
+        .map(|n| {
+            let g = group_name(n);
+            if g != *n {
+                b.note(format!("field {n:?} is the group {g:?}"));
+            }
+            b.group(&g, &format!(r#""(?:[^"]|"")*"|[^{d}"]*"#))
+        })
+        .collect();
+    b.note("quoted values keep their quotes and doubled quotes");
+    b.note("empty cells are captured as empty instead of being missing");
+    if header {
+        b.note("the header row matches too; skip the first line");
+    }
+    format!("^{}$", cells.join(&format!(r"[ ]*{d}[ ]*")))
+}
+
+fn separator(kind: TokenKind) -> &'static str {
+    match kind {
+        TokenKind::Dash => "-",
+        TokenKind::Pipe => r"\|",
+        _ => ":",
+    }
+}
+
+/// One element of a text header: its pattern, whether it may be missing, whether it is a `|`.
+struct Atom {
+    pattern: String,
+    optional: bool,
+    pipe: bool,
+}
+
+fn text(
+    b: &mut Builder,
+    boundary: TextBoundary,
+    columns: &[TextColumn],
+    extras_after: usize,
+    trailing: &[TokenKind],
+) -> String {
+    b.note("describes the most common header layout; loglens also aligns other header lengths");
+    if let TextBoundary::After { .. } = boundary {
+        b.note("the header boundary is fixed to this layout, not searched per line");
+    }
+    let mut atoms = Vec::new();
+    let mut slot = 0;
+    let field = |slot: usize| format!("field_{}", slot + 1);
+    let extra = |b: &Builder, atoms: &mut Vec<Atom>, n: usize, slot: &mut usize| {
+        for _ in 0..n {
+            atoms.push(Atom {
+                pattern: b.group(&field(*slot), WORD),
+                optional: true,
+                pipe: false,
+            });
+            *slot += 1;
+        }
+    };
+    for c in columns {
+        extra(b, &mut atoms, c.extras_before, &mut slot);
+        let mut parts: Vec<Atom> = c
+            .separators
+            .iter()
+            .map(|&k| Atom {
+                pattern: separator(k).into(),
+                optional: false,
+                pipe: k == TokenKind::Pipe,
+            })
+            .collect();
+        let name = field(slot);
+        let value = if c.split {
+            b.note("name[x] / name@n suffixes are matched approximately");
+            let suffix = format!(
+                r"(?:[\[@]{}\]?)?",
+                b.group(&field(slot + 1), r"[0-9A-Za-z_.:-]*")
+            );
+            match c.token {
+                TokenKind::Bracket => format!(r"\[{}{suffix}\]", b.group(&name, ".*?")),
+                TokenKind::Colon => format!(r"{}{suffix}:", b.group(&name, r"[^ \t|]*?")),
+                _ => format!(r"{}{suffix}", b.group(&name, r"[^ \t|]+?")),
+            }
+        } else {
+            match c.token {
+                TokenKind::Word => {
+                    let more = format!(r"(?:[ \t]+{WORD}){{{}}}", c.words.saturating_sub(1));
+                    let more = if c.words > 1 { more } else { String::new() };
+                    b.group(&name, &format!("{WORD}{more}"))
+                }
+                TokenKind::Bracket => format!(r"\[{}\]", b.group(&name, ".*?")),
+                TokenKind::Quoted => format!(r#""{}""#, b.group(&name, QUOTED_BODY)),
+                TokenKind::Colon => format!("{}:", b.group(&name, r"[^ \t|]*")),
+                // Mostly `-`, but a header of the same length aligns whatever is there.
+                TokenKind::Dash => b.group(&name, WORD),
+                TokenKind::Pipe => b.group(&name, r"\|"),
+            }
+        };
+        slot += 1 + usize::from(c.split);
+        if c.optional {
+            b.note("optional columns may be matched by a neighbouring token of the same shape");
+        }
+        // Separators belong to their column: an optional column takes them along.
+        let mut joined = String::new();
+        let mut prev_pipe = None;
+        for p in parts.drain(..).chain([Atom {
+            pattern: value,
+            optional: false,
+            pipe: false,
+        }]) {
+            if let Some(prev) = prev_pipe {
+                joined += if prev || p.pipe { r"[ \t]*" } else { r"[ \t]+" };
+            }
+            prev_pipe = Some(p.pipe);
+            joined += &p.pattern;
+        }
+        atoms.push(Atom {
+            pattern: joined,
+            optional: c.optional,
+            pipe: c.separators.first() == Some(&TokenKind::Pipe),
+        });
+    }
+    extra(b, &mut atoms, extras_after, &mut slot);
+    for &k in trailing {
+        atoms.push(Atom {
+            pattern: separator(k).into(),
+            optional: false,
+            pipe: k == TokenKind::Pipe,
+        });
+    }
+    let mut out = String::from(r"^[ \t]*");
+    let mut glue = false;
+    for a in &atoms {
+        let g = if a.pipe { r"[ \t]*" } else { r"[ \t]+" };
+        match (a.optional, glue) {
+            (true, true) => out += &format!("(?:{g}{})?", a.pattern),
+            (true, false) => out += &format!(r"(?:{}[ \t]+)?", a.pattern),
+            (false, true) => out += &format!("{g}{}", a.pattern),
+            (false, false) => {
+                out += &a.pattern;
+                glue = true;
+            }
+        }
+    }
+    // A header token ends at a blank (or a `|`), so the message cannot start right after it.
+    let glue = match atoms.last() {
+        Some(a) if a.pipe => r"[ \t]*",
+        _ => r"(?:[ \t]+|$)",
+    };
+    out += &format!("{glue}{}$", b.group("message", ".*"));
+    out
+}

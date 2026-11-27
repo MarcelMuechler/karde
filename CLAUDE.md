@@ -66,6 +66,7 @@ One crate with `lib` (engine) and `bin` (CLI). A workspace only once a second cr
 - `src/discover.rs` – end to end: input → structure + event stream (mines templates while streaming)
 - `src/output.rs` – JSONL events and schema JSON (the output contract)
 - `src/profile.rs` – schema JSON read back as a profile (parse without discovery)
+- `src/export.rs` – parser description as regex / Grok pattern
 - `src/main.rs` – CLI (`inspect`, `parse`)
 - `tests/golden/` – golden tests of the output; accept changes with `UPDATE_GOLDEN=1 cargo test --test golden`
 - `examples/benchmark.rs` – quality benchmark against Loghub-2.0 (see `benchmarks/README.md`)
