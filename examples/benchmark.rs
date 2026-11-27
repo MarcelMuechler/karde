@@ -20,6 +20,9 @@
 //!   whitespace-separated parts, so `Jun 14 15:16:01` covers `Month`, `Date` and `Time`)
 //! - **TA** type accuracy: for the columns in [`EXPECTED_TYPES`], share of lines where the field
 //!   matching the value has the expected type
+//! - **CGA**, **CFGA** GA and FGA with groups by template id instead of template text (#81):
+//!   two templates with the same text are two groups here, as in the JSONL output. Events
+//!   without a template are grouped by their message, as for GA.
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -35,7 +38,7 @@ use loglens::lines::{DEFAULT_MAX_LINE_LEN, Lines};
 use loglens::model::{Event, Structure, Value};
 use loglens::output;
 
-const METRICS: [&str; 7] = ["MA", "GA", "FGA", "PA", "FTA", "FA", "TA"];
+const METRICS: [&str; 9] = ["MA", "GA", "FGA", "PA", "FTA", "FA", "TA", "CGA", "CFGA"];
 
 /// Expected type per ground-truth column, where it is unambiguous. Per dataset, because Loghub
 /// column names are not consistent: Linux `Level` holds the host, HDFS `Date`/`Time` are
@@ -144,6 +147,8 @@ const NOT_HEADER: [&str; 4] = ["LineId", "Content", "EventId", "EventTemplate"];
 struct Prediction {
     message: String,
     template: String,
+    /// Group identity by template id (#81); without a template the message, as for `template`.
+    cluster: String,
     /// Detected header field values (normalized) with their type name.
     fields: Vec<(String, &'static str)>,
 }
@@ -217,11 +222,15 @@ fn predict(lines: &[String]) -> Vec<Prediction> {
         .map(|(event, line)| {
             let (message, fields) = parts(&structure, &event);
             let message = message.unwrap_or_else(|| line.clone());
+            // Without a template (raw event or limit reached) the message is its own. A NUL
+            // prefix keeps template ids apart from messages.
+            let (template, cluster) = match event.template {
+                Some(t) => (templates[t].clone(), format!("\0{t}")),
+                None => (message.clone(), message.clone()),
+            };
             Prediction {
-                // Without a template (raw event or limit reached) the message is its own.
-                template: event
-                    .template
-                    .map_or_else(|| message.clone(), |t| templates[t].clone()),
+                template,
+                cluster,
                 message,
                 fields,
             }
@@ -256,7 +265,7 @@ fn groups<'a>(keys: impl Iterator<Item = &'a str>) -> Vec<Vec<usize>> {
     out
 }
 
-fn evaluate(pred: &[Prediction], truth: &[Truth]) -> [f64; 5] {
+fn evaluate(pred: &[Prediction], truth: &[Truth]) -> [f64; 7] {
     assert_eq!(pred.len(), truth.len());
     let n = truth.len() as f64;
     let ma = pred
@@ -270,7 +279,18 @@ fn evaluate(pred: &[Prediction], truth: &[Truth]) -> [f64; 5] {
         .filter(|(p, t)| norm(&p.template) == norm(&t.template))
         .count();
 
-    let pred_groups = groups(pred.iter().map(|p| p.template.as_str()));
+    let (ga, fga, fta) = grouping(pred.iter().map(|p| p.template.as_str()), pred, truth);
+    let (cga, cfga, _) = grouping(pred.iter().map(|p| p.cluster.as_str()), pred, truth);
+    [ma as f64 / n, ga, fga, pa as f64 / n, fta, cga, cfga]
+}
+
+/// GA, FGA and FTA for predicted groups given by `keys`, one per line.
+fn grouping<'a>(
+    keys: impl Iterator<Item = &'a str>,
+    pred: &[Prediction],
+    truth: &[Truth],
+) -> (f64, f64, f64) {
+    let pred_groups = groups(keys);
     let truth_groups = groups(truth.iter().map(|t| t.template.as_str()));
     let mut truth_of_line = vec![0; truth.len()];
     for (g, lines) in truth_groups.iter().enumerate() {
@@ -289,13 +309,11 @@ fn evaluate(pred: &[Prediction], truth: &[Truth]) -> [f64; 5] {
             }
         }
     }
-    [
-        ma as f64 / n,
-        ga_lines as f64 / n,
+    (
+        ga_lines as f64 / truth.len() as f64,
         f1(groups_ok, pred_groups.len(), truth_groups.len()),
-        pa as f64 / n,
         f1(templates_ok, pred_groups.len(), truth_groups.len()),
-    ]
+    )
 }
 
 /// FA and TA (see module docs). `expected[c]` is the expected type of header column `c`.
@@ -630,9 +648,9 @@ fn main() -> ExitCode {
         };
         let name = dir.file_name().unwrap().to_string_lossy().into_owned();
         let pred = predict(&lines);
-        let [ma, ga, fga, pa, fta] = evaluate(&pred, &truth);
+        let [ma, ga, fga, pa, fta, cga, cfga] = evaluate(&pred, &truth);
         let [fa, ta] = field_metrics(&pred, &truth, &expected);
-        results.push((name, vec![ma, ga, fga, pa, fta, fa, ta]));
+        results.push((name, vec![ma, ga, fga, pa, fta, fa, ta, cga, cfga]));
     }
     println!("\nLoghub-2.0");
     regressed |= report(&METRICS, results, &root.join("baseline.tsv"), save);
@@ -651,6 +669,7 @@ mod tests {
         Prediction {
             message: template.into(),
             template: template.into(),
+            cluster: template.into(),
             fields: Vec::new(),
         }
     }
@@ -667,7 +686,7 @@ mod tests {
     fn perfect_prediction_scores_one() {
         let truth = [t("a <*>"), t("b"), t("a <*>")];
         let pred = [p("a <*>"), p("b"), p("a <*>")];
-        assert_eq!(evaluate(&pred, &truth), [1.0; 5]);
+        assert_eq!(evaluate(&pred, &truth), [1.0; 7]);
     }
 
     #[test]
@@ -675,7 +694,7 @@ mod tests {
         // Same partition, different template strings: GA/FGA perfect, PA/FTA zero.
         let truth = [t("a <*>"), t("b"), t("a <*>")];
         let pred = [p("x"), p("y"), p("x")];
-        let [_, ga, fga, pa, fta] = evaluate(&pred, &truth);
+        let [_, ga, fga, pa, fta, ..] = evaluate(&pred, &truth);
         assert_eq!((ga, fga, pa, fta), (1.0, 1.0, 0.0, 0.0));
     }
 
@@ -700,6 +719,17 @@ mod tests {
     }
 
     #[test]
+    fn clusters_with_equal_text_are_separate_groups() {
+        // Two templates render the same text: one group by text, two by template id.
+        let truth = [t("a"), t("a")];
+        let mut pred = [p("a"), p("a")];
+        pred[1].cluster = "other".into();
+        let [_, ga, fga, _, fta, cga, cfga] = evaluate(&pred, &truth);
+        assert_eq!((ga, fga, fta), (1.0, 1.0, 1.0));
+        assert_eq!((cga, cfga), (0.0, 0.0));
+    }
+
+    #[test]
     fn whitespace_is_normalized() {
         let truth = [Truth {
             content: "x  y ".into(),
@@ -709,9 +739,10 @@ mod tests {
         let pred = [Prediction {
             message: "x y".into(),
             template: " a  <*>".into(),
+            cluster: String::new(),
             fields: Vec::new(),
         }];
-        let [ma, _, _, pa, _] = evaluate(&pred, &truth);
+        let [ma, _, _, pa, ..] = evaluate(&pred, &truth);
         assert_eq!((ma, pa), (1.0, 1.0));
     }
 
@@ -753,6 +784,7 @@ mod tests {
         let pred = |fields: &[(&str, &'static str)]| Prediction {
             message: String::new(),
             template: String::new(),
+            cluster: String::new(),
             fields: fields.iter().map(|(v, t)| (v.to_string(), *t)).collect(),
         };
         // Columns: Time (timestamp expected), Pid (int expected), Host (no type), Empty.

@@ -43,6 +43,7 @@ Loghub datasets are free for research and academic work; see https://github.com/
 | FTA | F1 over templates: group correct *and* template string correct |
 | FA | Field accuracy: per ground-truth header column, share of lines whose value is among the detected header fields (a detected timestamp also offers its parts, so `Jun 14 15:16:01` covers `Month`, `Date`, `Time`) |
 | TA | Type accuracy: for columns with an unambiguous expected type (`EXPECTED_TYPES` in `examples/benchmark.rs`), share of lines where the matching field has that type |
+| CGA, CFGA | GA and FGA grouped by template id instead of template text: templates with equal text count as separate groups, as in the JSONL output |
 
 Strings are compared after collapsing whitespace. Header values are additionally normalized for
 pandas artifacts in the ground truth (`20883.0`, lost leading zeros); empty values are skipped.
