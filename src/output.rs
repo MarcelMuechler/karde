@@ -199,6 +199,8 @@ pub fn format_name(format: Format) -> &'static str {
         Format::Syslog3164 => "syslog3164",
         Format::Syslog5424 => "syslog5424",
         Format::AccessLog => "access",
+        Format::Cef => "cef",
+        Format::Leef => "leef",
         Format::Text => "text",
     }
 }

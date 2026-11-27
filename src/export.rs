@@ -91,6 +91,12 @@ pub fn export(schema: &Schema, dialect: Dialect) -> Result<Export, String> {
                     .into(),
             );
         }
+        (_, Format::Cef | Format::Leef) => {
+            return Err(
+                "CEF/LEEF attributes have no fixed order; use a CEF/LEEF parser (e.g. Logstash cef codec) instead"
+                    .into(),
+            );
+        }
         (
             ParserSpec::Text {
                 boundary,
@@ -176,6 +182,11 @@ fn vrl(schema: &Schema) -> Result<Export, String> {
     let (call, limitations) = match schema.format {
         Format::JsonLines => ("parse_json(.message)".to_string(), Vec::new()),
         Format::Logfmt => ("parse_logfmt(.message)".to_string(), Vec::new()),
+        Format::Cef => (
+            "parse_cef(.message)".to_string(),
+            vec!["fields before CEF: (syslog header, prefix) are dropped".to_string()],
+        ),
+        Format::Leef => return Err("VRL has no LEEF parser".into()),
         _ => {
             let e = export(schema, Dialect::Regex)?;
             // A raw string cannot contain its own quote; no pattern above produces one.

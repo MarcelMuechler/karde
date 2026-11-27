@@ -60,14 +60,14 @@ One crate with `lib` (engine) and `bin` (CLI). A workspace only once a second cr
 - `src/tokens.rs` – type of a single token (timestamp, IP, UUID, …), compound timestamps, levels
 - `src/time.rs` – timestamp normalization (ISO 8601, complete/partial)
 - `src/format.rs` – `FormatParser` trait, format detection, schema inference, record → event
-  - `src/format/json.rs`, `src/format/logfmt.rs`, `src/format/syslog.rs`, `src/format/csv.rs`, `src/format/access.rs` – format parsers
+  - `src/format/json.rs`, `src/format/logfmt.rs`, `src/format/syslog.rs`, `src/format/csv.rs`, `src/format/access.rs`, `src/format/cef.rs` – format parsers
 - `src/text.rs` – structure of unknown text logs: header tokenizer, message boundary, field layout
 - `src/drain.rs` – template mining (Drain) on the message, typed parameters, fingerprints
 - `src/discover.rs` – end to end: input → structure + event stream (mines templates while streaming)
 - `src/output.rs` – JSONL events and schema JSON (the output contract)
 - `src/profile.rs` – schema JSON read back as a profile (parse without discovery)
-- `src/export.rs` – parser description as regex / Grok pattern
-- `src/main.rs` – CLI (`inspect`, `parse`)
+- `src/export.rs` – parser description as regex / Grok pattern / VRL program
+- `src/main.rs` – CLI (`inspect`, `parse`, `tail`, `export`)
 - `tests/golden/` – golden tests of the output; accept changes with `UPDATE_GOLDEN=1 cargo test --test golden`
 - `examples/benchmark.rs` – quality benchmark against Loghub-2.0 (see `benchmarks/README.md`)
 - `examples/perf.rs` – throughput, time to first event, peak RSS, order stability

@@ -1,0 +1,167 @@
+{
+  "version": 1,
+  "source": {
+    "name": "cef.log",
+    "encoding": "UTF-8"
+  },
+  "schemas": [
+    {
+      "format": "cef",
+      "confidence": 0.5,
+      "validation": {
+        "lines": 2,
+        "fit": 0.5
+      },
+      "message": "name",
+      "fields": [
+        {
+          "name": "priority",
+          "type": "int",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "timestamp",
+          "type": "timestamp",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0,
+          "semantic": {
+            "meaning": "timestamp",
+            "confidence": 1.0
+          }
+        },
+        {
+          "name": "hostname",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "cefVersion",
+          "type": "int",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "deviceVendor",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "deviceProduct",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "deviceVersion",
+          "type": "float",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "deviceEventClassId",
+          "type": "int",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "severity",
+          "type": "int",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "src",
+          "type": "ipv4",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "suser",
+          "type": "string",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "dst",
+          "type": "ipv4",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "dpt",
+          "type": "int",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "proto",
+          "type": "string",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "spt",
+          "type": "int",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "msg",
+          "type": "string",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        }
+      ],
+      "parser": null
+    }
+  ],
+  "templates": [
+    {
+      "id": 0,
+      "template": "worm successfully stopped",
+      "params": [],
+      "events": 2,
+      "fingerprint": "f7d5f13b53d04e20"
+    },
+    {
+      "id": 1,
+      "template": "login failed",
+      "params": [],
+      "events": 1,
+      "fingerprint": "eaf6b9ff0af125f7"
+    },
+    {
+      "id": 2,
+      "template": "connection denied",
+      "params": [],
+      "events": 2,
+      "fingerprint": "f1b9ecd268038ede"
+    }
+  ]
+}

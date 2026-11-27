@@ -5,6 +5,7 @@
 //! optionality are derived here, the same way for every format.
 
 pub mod access;
+pub mod cef;
 pub mod csv;
 pub mod json;
 pub mod logfmt;
@@ -66,6 +67,9 @@ const TEXT_MAJORITY: f32 = 0.9;
 pub const PARSERS: &[&dyn FormatParser] = &[
     &json::JsonLines,
     &logfmt::Logfmt,
+    // Before syslog: on a tie the more specific format wins (see `refines`).
+    &cef::Cef,
+    &cef::Leef,
     &syslog::Syslog5424,
     &syslog::Syslog3164,
     &access::AccessLog,
@@ -105,6 +109,18 @@ fn score(parser: &dyn FormatParser, lines: &[&str]) -> f32 {
     parsed as f32 / lines.len() as f32
 }
 
+/// `a` is carried inside `b`: CEF/LEEF events are syslog messages, so syslog parses the same
+/// lines with the event as message. Such a runner-up is no competitor.
+fn refines(a: Format, b: Format) -> bool {
+    matches!(
+        (a, b),
+        (
+            Format::Cef | Format::Leef,
+            Format::Syslog3164 | Format::Syslog5424
+        )
+    )
+}
+
 /// Picks the format by content, never by file name. Blank lines are ignored.
 ///
 /// The known formats ([`PARSERS`]) are tried first. If none is convincing, because the best
@@ -136,7 +152,11 @@ pub fn detect_explained(sample: &[&str]) -> (Option<Detection>, Vec<(Format, f32
     }
     scores.sort_by(|a, b| b.1.total_cmp(&a.1));
     let mut tried: Vec<(Format, f32)> = scores.iter().map(|(p, s)| (p.format(), *s)).collect();
-    let runner_up = scores.get(1).map_or(0.0, |s| s.1);
+    let best_format = scores[0].0.format();
+    let runner_up = scores[1..]
+        .iter()
+        .find(|(p, _)| !refines(best_format, p.format()))
+        .map_or(0.0, |s| s.1);
     let (parser, best) = scores.swap_remove(0);
     let (parser, best): (Box<dyn FormatParser>, f32) =
         if best - runner_up >= MIN_MARGIN && best >= MIN_SCORE {
