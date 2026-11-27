@@ -1,0 +1,5 @@
+<134>Nov 24 20:01:01 fw01 CEF:0|Security|threatmanager|1.0|100|worm successfully stopped|10|src=10.0.0.1 dst=2.1.2.2 spt=1232 msg=Detected a threat. No action needed
+<134>Nov 24 20:01:02 fw01 CEF:0|Security|threatmanager|1.0|101|login failed|5|src=10.0.0.7 suser=bob msg=bad password\=x
+<134>Nov 24 20:01:03 fw01 CEF:0|Security|threatmanager|1.0|100|worm successfully stopped|10|src=10.0.0.9 dst=2.1.2.3 spt=4242
+<134>Nov 24 20:01:04 fw02 CEF:0|Sec\|Corp|firewall|2.1|200|connection denied|3|src=192.168.1.4 dst=8.8.8.8 dpt=53 proto=UDP
+<134>Nov 24 20:01:05 fw02 CEF:0|Sec\|Corp|firewall|2.1|200|connection denied|3|src=192.168.1.5 dst=1.1.1.1 dpt=443 proto=TCP

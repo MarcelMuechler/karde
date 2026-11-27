@@ -1,5 +1,5 @@
-//! Export of a schema's parser description (#56) as a regular expression (#52) or a Grok
-//! pattern (#53), for tools that cannot run loglens.
+//! Export of a schema's parser description (#56) as a regular expression (#52), a Grok
+//! pattern (#53) or a Vector Remap Language program (#54), for tools that cannot run loglens.
 //!
 //! The pattern describes the most common line shape. What it cannot express exactly is reported
 //! as a limitation instead of being silently approximated; formats without a fixed field order
@@ -14,6 +14,9 @@ pub enum Dialect {
     Regex,
     /// Grok (Logstash, Elasticsearch ingest): Oniguruma `(?<name>...)`.
     Grok,
+    /// Vector Remap Language (#54): a program that parses `.message` and merges the fields into
+    /// the event; lines that do not match stay unchanged.
+    Vrl,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -37,7 +40,7 @@ impl Builder {
         match (self.dialect, name, pattern) {
             (Dialect::Grok, _, ".*") => format!("%{{GREEDYDATA:{name}}}"),
             (Dialect::Grok, _, _) => format!("(?<{name}>{pattern})"),
-            (Dialect::Regex, _, _) => format!("(?P<{name}>{pattern})"),
+            (Dialect::Regex | Dialect::Vrl, _, _) => format!("(?P<{name}>{pattern})"),
         }
     }
 
@@ -70,6 +73,9 @@ fn escape(c: char) -> String {
 }
 
 pub fn export(schema: &Schema, dialect: Dialect) -> Result<Export, String> {
+    if dialect == Dialect::Vrl {
+        return vrl(schema);
+    }
     let mut b = Builder {
         dialect,
         limitations: Vec::new(),
@@ -82,6 +88,12 @@ pub fn export(schema: &Schema, dialect: Dialect) -> Result<Export, String> {
         (_, Format::Logfmt) => {
             return Err(
                 "logfmt has no fixed key order; use a key=value parser (e.g. Logstash kv) instead"
+                    .into(),
+            );
+        }
+        (_, Format::Cef | Format::Leef) => {
+            return Err(
+                "CEF/LEEF attributes have no fixed order; use a CEF/LEEF parser (e.g. Logstash cef codec) instead"
                     .into(),
             );
         }
@@ -162,6 +174,41 @@ pub fn export(schema: &Schema, dialect: Dialect) -> Result<Export, String> {
     Ok(Export {
         pattern,
         limitations: b.limitations,
+    })
+}
+
+/// VRL: JSON Lines and logfmt have parse functions; every other format is the exported regex.
+fn vrl(schema: &Schema) -> Result<Export, String> {
+    let (call, limitations) = match schema.format {
+        Format::JsonLines => ("parse_json(.message)".to_string(), Vec::new()),
+        Format::Logfmt => ("parse_logfmt(.message)".to_string(), Vec::new()),
+        Format::Cef => (
+            "parse_cef(.message)".to_string(),
+            vec!["fields before CEF: (syslog header, prefix) are dropped".to_string()],
+        ),
+        Format::Leef => return Err("VRL has no LEEF parser".into()),
+        _ => {
+            let e = export(schema, Dialect::Regex)?;
+            // A raw string cannot contain its own quote; no pattern above produces one.
+            if e.pattern.contains('\'') {
+                return Err("the pattern contains ' and cannot be a VRL raw string".into());
+            }
+            (
+                format!("parse_regex(.message, r'{}')", e.pattern),
+                e.limitations,
+            )
+        }
+    };
+    let mut program = String::new();
+    for note in &limitations {
+        program += &format!("# note: {note}\n");
+    }
+    program += &format!(
+        "parsed, err = {call}\nif err == null && is_object(parsed) {{\n  . = merge(., object!(parsed))\n}}"
+    );
+    Ok(Export {
+        pattern: program,
+        limitations,
     })
 }
 

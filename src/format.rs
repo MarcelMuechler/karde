@@ -5,6 +5,7 @@
 //! optionality are derived here, the same way for every format.
 
 pub mod access;
+pub mod cef;
 pub mod csv;
 pub mod json;
 pub mod logfmt;
@@ -14,8 +15,8 @@ use std::collections::HashMap;
 use std::mem::{Discriminant, discriminant};
 
 use crate::model::{
-    Confidence, DataType, Event, FieldDef, FieldSource, Format, ParserSpec, Schema, SchemaId, Span,
-    Validation, Value,
+    Confidence, DataType, Event, FieldDef, FieldSource, Format, ParserSpec, Schema, SchemaId,
+    Semantic, Span, Validation, Value,
 };
 use crate::{text, tokens};
 
@@ -66,6 +67,9 @@ const TEXT_MAJORITY: f32 = 0.9;
 pub const PARSERS: &[&dyn FormatParser] = &[
     &json::JsonLines,
     &logfmt::Logfmt,
+    // Before syslog: on a tie the more specific format wins (see `refines`).
+    &cef::Cef,
+    &cef::Leef,
     &syslog::Syslog5424,
     &syslog::Syslog3164,
     &access::AccessLog,
@@ -105,6 +109,18 @@ fn score(parser: &dyn FormatParser, lines: &[&str]) -> f32 {
     parsed as f32 / lines.len() as f32
 }
 
+/// `a` is carried inside `b`: CEF/LEEF events are syslog messages, so syslog parses the same
+/// lines with the event as message. Such a runner-up is no competitor.
+fn refines(a: Format, b: Format) -> bool {
+    matches!(
+        (a, b),
+        (
+            Format::Cef | Format::Leef,
+            Format::Syslog3164 | Format::Syslog5424
+        )
+    )
+}
+
 /// Picks the format by content, never by file name. Blank lines are ignored.
 ///
 /// The known formats ([`PARSERS`]) are tried first. If none is convincing, because the best
@@ -136,7 +152,11 @@ pub fn detect_explained(sample: &[&str]) -> (Option<Detection>, Vec<(Format, f32
     }
     scores.sort_by(|a, b| b.1.total_cmp(&a.1));
     let mut tried: Vec<(Format, f32)> = scores.iter().map(|(p, s)| (p.format(), *s)).collect();
-    let runner_up = scores.get(1).map_or(0.0, |s| s.1);
+    let best_format = scores[0].0.format();
+    let runner_up = scores[1..]
+        .iter()
+        .find(|(p, _)| !refines(best_format, p.format()))
+        .map_or(0.0, |s| s.1);
     let (parser, best) = scores.swap_remove(0);
     let (parser, best): (Box<dyn FormatParser>, f32) =
         if best - runner_up >= MIN_MARGIN && best >= MIN_SCORE {
@@ -314,14 +334,38 @@ fn fits(ty: &DataType, value: &Value) -> bool {
 /// [`FormatParser::message_field`].
 pub fn infer_schema(format: Format, confidence: Confidence, records: &[Record]) -> Schema {
     let records: Vec<&[(String, Value)]> = records.iter().map(Vec::as_slice).collect();
+    let mut fields = infer_fields(&records);
+    mark(&mut fields, &DataType::Timestamp, "timestamp");
+    mark(&mut fields, &DataType::Level, "level");
     Schema {
         format,
-        fields: infer_fields(&records),
+        fields,
         message: None,
         confidence,
         validation: None,
         parser: ParserSpec::Fixed,
     }
+}
+
+/// Marks the first unmarked top-level field of type `ty` with `meaning` (#135): the event time
+/// or level, whatever the field is called. Competing fields of the same type halve the
+/// confidence, the first is then only the likelier one.
+fn mark(fields: &mut [FieldDef], ty: &DataType, meaning: &str) {
+    let mut candidates = fields
+        .iter_mut()
+        .filter(|f| f.data_type == *ty && f.semantic.is_none());
+    let Some(first) = candidates.next() else {
+        return;
+    };
+    let share = if candidates.next().is_some() {
+        0.5
+    } else {
+        1.0
+    };
+    first.semantic = Some(Semantic {
+        meaning: meaning.into(),
+        confidence: Confidence::new(first.type_confidence.get() * share).unwrap(),
+    });
 }
 
 /// Entries of a record without the ones overridden by a later duplicate key.
@@ -366,17 +410,56 @@ fn infer_fields(records: &[&[(String, Value)]]) -> Vec<FieldDef> {
         .map(|name| {
             let values = &seen[name];
             let (data_type, type_confidence) = infer_type(values);
+            let semantic = correlation(name, &data_type);
             FieldDef {
                 name: name.to_string(),
                 data_type,
                 optional: values.len() < records.len(),
                 extraction: Confidence::CERTAIN,
                 type_confidence,
-                semantic: None,
+                semantic,
                 source: None,
             }
         })
         .collect()
+}
+
+/// Names of correlation IDs (#55), lower case without separators: `traceId`, `trace.id`,
+/// `X-Request-ID` all match. Only the name counts: an ID-like value alone does not tell a
+/// correlation ID from an event ID.
+const CORRELATION_NAMES: [&str; 14] = [
+    "traceid",
+    "spanid",
+    "requestid",
+    "reqid",
+    "xrequestid",
+    "correlationid",
+    "xcorrelationid",
+    "corrid",
+    "sessionid",
+    "transactionid",
+    "txnid",
+    "txid",
+    "operationid",
+    "conversationid",
+];
+
+/// Marks a field as correlation ID by its name; the meaning only, correlating events is left to
+/// consumers. Values must be scalar identifiers, not numbers with a fraction, flags or objects.
+fn correlation(name: &str, ty: &DataType) -> Option<Semantic> {
+    let key: String = name
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    let id_like = matches!(
+        ty,
+        DataType::String | DataType::Int | DataType::Uuid | DataType::Hex
+    );
+    (id_like && CORRELATION_NAMES.contains(&key.as_str())).then(|| Semantic {
+        meaning: "correlation_id".into(),
+        confidence: Confidence::new(0.9).unwrap(),
+    })
 }
 
 /// Type of one value; arrays and objects without their content yet.
@@ -672,6 +755,54 @@ mod tests {
                 ("v", &DataType::Mixed, false, 1.0),
             ]
         );
+    }
+
+    #[test]
+    fn event_time_and_level() {
+        let records = [rec(&[
+            ("created", s("2026-11-24T20:01:01Z")),
+            ("lvl", s("WARN")),
+            ("ts", s("2026-11-24T20:01:02Z")),
+        ])];
+        let schema = infer_schema(Format::JsonLines, Confidence::CERTAIN, &records);
+        let semantic: Vec<_> = schema
+            .fields
+            .iter()
+            .map(|f| {
+                f.semantic
+                    .as_ref()
+                    .map(|s| (s.meaning.as_str(), s.confidence.get()))
+            })
+            .collect();
+        assert_eq!(
+            semantic,
+            [Some(("timestamp", 0.5)), Some(("level", 1.0)), None]
+        );
+    }
+
+    #[test]
+    fn correlation_ids_by_name() {
+        let records = [rec(&[
+            ("traceId", s("4bf92f3577b34da6a3ce929d0e0e4736")),
+            ("X-Request-ID", s("a1")),
+            (
+                "ctx",
+                Value::Object(vec![("session_id".into(), Value::Int(7))]),
+            ),
+            ("request", s("GET /")),
+            ("span_id", Value::Bool(true)),
+        ])];
+        let schema = infer_schema(Format::JsonLines, Confidence::CERTAIN, &records);
+        fn marked(f: &FieldDef) -> Option<&str> {
+            f.semantic.as_ref().map(|s| s.meaning.as_str())
+        }
+        let top: Vec<_> = schema.fields.iter().map(marked).collect();
+        let id = Some("correlation_id");
+        assert_eq!(top, [id, id, None, None, None]);
+        let DataType::Object(inner) = &schema.fields[2].data_type else {
+            panic!()
+        };
+        assert_eq!(marked(&inner[0]), id);
     }
 
     #[test]

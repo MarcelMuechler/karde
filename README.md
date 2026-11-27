@@ -8,7 +8,7 @@ Give loglens a log file. It detects format, fields, data types and recurring mes
 emits structured events together with a schema. Every detection carries a confidence; anything not
 reliably recognized is preserved unchanged as raw text.
 
-Available so far: JSON Lines, logfmt, CSV/TSV, syslog (RFC 3164/5424 with `<PRI>`), web access logs (Common/Combined) and unknown text
+Available so far: JSON Lines, logfmt, CSV/TSV, syslog (RFC 3164/5424 with `<PRI>`), web access logs (Common/Combined), CEF/LEEF and unknown text
 logs (header fields + message, templates mined from the message, stack traces joined to their event).
 Input may be UTF-8, UTF-16 or Latin-1, plain or gzip/zstd compressed. Lines without recognizable structure are passed through as raw
 events.
@@ -17,11 +17,12 @@ events.
 loglens inspect app.log [--explain]                      # What is in this file (and why)?
 loglens parse app.log --schema schema.json               # Structured events as JSON Lines on stdout
 loglens parse other.log --profile schema.json            # Reuse the schema, no discovery
-loglens export schema.json --format regex|grok           # The parser for other tools
+loglens tail app.log                                     # Like parse, then follows appended lines
+loglens export schema.json --format regex|grok|vrl       # The parser for other tools
 ```
 
 The schema document is also a profile: it holds a declarative description of the parser, so files
-of the same format can be parsed without discovery, or exported as a regex or Grok pattern
+of the same format can be parsed without discovery, or exported as a regex, a Grok pattern or a Vector (VRL) program
 (differences to loglens' own parsing are reported as notes).
 
 Detected fields can be corrected in the profile: change `name` or `type`, or say where a value

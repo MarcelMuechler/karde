@@ -99,3 +99,36 @@ fn grok_and_refused_formats() {
     let csv = export(&schema_of("csv.log"), Dialect::Regex).unwrap();
     assert!(csv.limitations.iter().any(|l| l.contains("header row")));
 }
+
+/// VRL (#54): parse functions for key-value formats, the exported regex for the others.
+/// Checked by hand with `vector vrl` (Vector 0.62) on the golden files.
+#[test]
+fn vrl_programs() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
+    let schema_of = |name: &str| {
+        let input = Input::from_reader("x", File::open(dir.join(name)).unwrap()).unwrap();
+        discover(input).unwrap().0.schemas.remove(0)
+    };
+    let json = export(&schema_of("jsonl.log"), Dialect::Vrl)
+        .unwrap()
+        .pattern;
+    assert!(
+        json.starts_with("parsed, err = parse_json(.message)\n"),
+        "{json}"
+    );
+    let logfmt = export(&schema_of("logfmt.log"), Dialect::Vrl)
+        .unwrap()
+        .pattern;
+    assert!(logfmt.contains("parse_logfmt(.message)"), "{logfmt}");
+
+    let schema = schema_of("text.log");
+    let regex = export(&schema, Dialect::Regex).unwrap();
+    let vrl = export(&schema, Dialect::Vrl).unwrap();
+    assert!(
+        vrl.pattern
+            .contains(&format!("parse_regex(.message, r'{}')", regex.pattern))
+    );
+    assert!(vrl.pattern.starts_with("# note: "), "{}", vrl.pattern);
+    assert!(vrl.pattern.ends_with("  . = merge(., object!(parsed))\n}"));
+    assert_eq!(vrl.limitations, regex.limitations);
+}

@@ -48,6 +48,21 @@ impl Input {
         Ok(input)
     }
 
+    /// A regular file read past its current end (#24): at the end, reading waits for more data
+    /// instead of ending, so it never ends.
+    pub(crate) fn follow(path: &Path) -> io::Result<Self> {
+        let caps = Capabilities {
+            seekable: false,
+            rereadable: false,
+            size: None,
+        };
+        let reader = Box::new(BufReader::with_capacity(
+            64 * 1024,
+            Follow(File::open(path)?),
+        ));
+        Self::new(path.display().to_string(), caps, reader)
+    }
+
     /// For tests and embedding: a source from any reader.
     pub fn from_reader(name: &str, reader: impl Read + 'static) -> io::Result<Self> {
         let caps = Capabilities {
@@ -92,6 +107,25 @@ impl Input {
 
     pub fn into_reader(self) -> Box<dyn BufRead> {
         self.reader
+    }
+}
+
+/// A file whose end is not the end: reading at the end polls until it has grown.
+/// ponytail: polling and no rotation/truncation handling; inotify-like notification and reopening
+/// by name if `tail -F` behaviour is needed.
+struct Follow(File);
+
+const POLL: std::time::Duration = std::time::Duration::from_millis(200);
+
+impl Read for Follow {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        loop {
+            let n = self.0.read(buf)?;
+            if n > 0 || buf.is_empty() {
+                return Ok(n);
+            }
+            std::thread::sleep(POLL);
+        }
     }
 }
 

@@ -18,7 +18,8 @@ const TOP_TEMPLATES: usize = 10;
 const USAGE: &str = "\
 usage: loglens inspect <file> [--profile <profile.json>] [--explain]
        loglens parse <file> [--schema <out.json>] [--profile <profile.json>] [--timezone ±HH:MM]
-       loglens export <schema.json> --format regex|grok
+       loglens tail <file> [--profile <profile.json>] [--timezone ±HH:MM]
+       loglens export <schema.json> --format regex|grok|vrl
 
 <file> may be `-` for stdin.
   inspect    summary of the detected format and fields;
@@ -27,7 +28,8 @@ usage: loglens inspect <file> [--profile <profile.json>] [--explain]
   --schema   write the detected schema as JSON; it is also a profile
   --profile  parse with a saved schema instead of discovering one
   --timezone offset of local times in the file, completes normalized timestamps
-  export     the schema's parser as a regex or Grok pattern on stdout,
+  tail       like parse, then waits for lines appended to the file
+  export     the schema's parser as a regex, Grok pattern or VRL program on stdout,
              limitations on stderr";
 
 /// Parsed command line.
@@ -52,7 +54,7 @@ fn args(args: &[String]) -> Option<Args<'_>> {
             "--schema" if command == "parse" => &mut schema,
             "--profile" if command != "export" => &mut profile,
             "--format" if command == "export" => &mut format,
-            "--timezone" if command == "parse" => &mut timezone,
+            "--timezone" if command == "parse" || command == "tail" => &mut timezone,
             "--explain" if command == "inspect" => {
                 explain = true;
                 continue;
@@ -66,7 +68,7 @@ fn args(args: &[String]) -> Option<Args<'_>> {
         slot.replace(it.next()?).is_none().then_some(())?;
     }
     let ok = match command.as_str() {
-        "inspect" | "parse" => true,
+        "inspect" | "parse" | "tail" => true,
         "export" => format.is_some(),
         _ => false,
     };
@@ -114,8 +116,9 @@ fn export(args: &Args) -> io::Result<()> {
     let dialect = match args.format {
         Some("regex") => Dialect::Regex,
         Some("grok") => Dialect::Grok,
+        Some("vrl") => Dialect::Vrl,
         other => {
-            let msg = format!("unknown export format {other:?}, expected regex or grok");
+            let msg = format!("unknown export format {other:?}, expected regex, grok or vrl");
             return Err(io::Error::new(io::ErrorKind::InvalidInput, msg));
         }
     };
@@ -131,6 +134,10 @@ fn export(args: &Args) -> io::Result<()> {
 
 /// Discovers the structure, or takes it from the profile.
 fn open(args: &Args) -> io::Result<(Structure, Events)> {
+    if args.command == "tail" {
+        let profile = args.profile.map(read_profile).transpose()?;
+        return loglens::discover::follow(Path::new(args.file), profile);
+    }
     let input = Input::open(Path::new(args.file))?;
     let Some(path) = args.profile else {
         return discover(input);
@@ -149,7 +156,11 @@ fn parse(args: &Args) -> io::Result<()> {
         })?;
         structure.source.time_zone = Some(zone);
     }
-    let mut out = BufWriter::new(io::stdout().lock());
+    // Followed events are shown as they come: stdout itself flushes per line.
+    let mut out: Box<dyn Write> = match args.command {
+        "tail" => Box::new(io::stdout().lock()),
+        _ => Box::new(BufWriter::new(io::stdout().lock())),
+    };
     let mut progress = Progress::new(&structure);
     output::write_events(
         &mut out,
@@ -342,18 +353,26 @@ fn summary(st: &Structure, counts: Counts) -> String {
         .max()
         .unwrap_or(0)
         .max(4);
+    let meaning = schema.fields.iter().any(|f| f.semantic.is_some());
     s += &format!(
-        "  {:width$}  {:9}  {:8}  confidence\n",
-        "name", "type", "optional"
+        "  {:width$}  {:9}  {:8}  confidence{}\n",
+        "name",
+        "type",
+        "optional",
+        if meaning { "  meaning" } else { "" }
     );
     for f in &schema.fields {
-        s += &format!(
-            "  {:width$}  {:9}  {:8}  {:.2}\n",
+        let semantic = f.semantic.as_ref().map(|m| format!("  {}", m.meaning));
+        let line = format!(
+            "  {:width$}  {:9}  {:8}  {:<10.2}{}",
             f.name,
             output::type_name(&f.data_type),
             if f.optional { "yes" } else { "no" },
-            f.type_confidence.get()
+            f.type_confidence.get(),
+            semantic.unwrap_or_default()
         );
+        s += line.trim_end();
+        s += "\n";
     }
     if !st.templates.is_empty() {
         let mut top: Vec<_> = st.templates.iter().collect();

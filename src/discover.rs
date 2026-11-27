@@ -8,12 +8,15 @@
 
 use std::collections::VecDeque;
 use std::io;
+use std::path::Path;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
+use std::time::Duration;
 
 use crate::drain::Drain;
 use crate::format::{self, FieldEvidence, FormatParser, Record};
 use crate::input::Input;
 use crate::lines::{DEFAULT_MAX_LINE_LEN, Lines, RawLine};
-use crate::model::{Event, Format, Schema, Structure, Template, Value};
+use crate::model::{Compression, Event, Format, Schema, Structure, Template, Value};
 use crate::sample::Sampled;
 
 /// Discovers the structure from a bounded sample, then streams all lines as [`Events`].
@@ -108,6 +111,63 @@ pub fn with_schema(input: Input, schema: Schema) -> io::Result<(Structure, Event
         explanation: Explanation::default(),
     };
     Ok((structure, events))
+}
+
+/// After this long without a new line, a followed file is idle and the last event is complete.
+/// ponytail: continuation lines written later than this become raw events; adapt it if real
+/// writers pause mid stack trace.
+const IDLE: Duration = Duration::from_secs(1);
+
+/// Follows a growing regular file (#24): the structure is discovered from its current content
+/// (or taken from `profile`), then every line from the start is an event, and the iterator
+/// waits for new lines instead of ending. Templates keep being mined. After the iterator is
+/// dropped, its reader thread ends with the next line written to the file.
+pub fn follow(path: &Path, profile: Option<Schema>) -> io::Result<(Structure, Events)> {
+    let input = Input::open(path)?;
+    if input.source.compression != Compression::None || !input.source.capabilities.rereadable {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "only uncompressed regular files can be followed",
+        ));
+    }
+    let (mut structure, mut events) = match profile {
+        Some(schema) => with_schema(input, schema)?,
+        None => discover(input)?,
+    };
+    // The size grows; progress would only be misleading.
+    structure.source.capabilities.size = None;
+    let (tx, rx) = sync_channel(1024);
+    let path = path.to_path_buf();
+    // A thread, so that waiting for data does not block the idle check.
+    std::thread::spawn(move || {
+        let input = match Input::follow(&path) {
+            Ok(input) => input,
+            Err(e) => return drop(tx.send(Err(e))),
+        };
+        let encoding = input.encoding;
+        for line in Lines::new(input.into_reader(), DEFAULT_MAX_LINE_LEN).with_encoding(encoding) {
+            if tx.send(line).is_err() {
+                return;
+            }
+        }
+    });
+    events.lines = Box::new(Followed(rx));
+    Ok((structure, events))
+}
+
+/// Lines of a followed file; `WouldBlock` when none arrived for [`IDLE`].
+struct Followed(Receiver<io::Result<RawLine>>);
+
+impl Iterator for Followed {
+    type Item = io::Result<RawLine>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        match self.0.recv_timeout(IDLE) {
+            Ok(line) => Some(line),
+            Err(RecvTimeoutError::Timeout) => Some(Err(io::ErrorKind::WouldBlock.into())),
+            Err(RecvTimeoutError::Disconnected) => None,
+        }
+    }
 }
 
 /// Progress and cancellation (#47): an event's span end relative to
@@ -216,6 +276,11 @@ impl Iterator for Events {
         while self.ready.is_empty() {
             let line = match self.lines.next() {
                 Some(Ok(line)) => line,
+                // A followed file is idle: what is pending is complete for now.
+                Some(Err(e)) if e.kind() == io::ErrorKind::WouldBlock => {
+                    self.flush();
+                    continue;
+                }
                 Some(Err(e)) => return Some(Err(e)),
                 None => {
                     self.flush();
@@ -362,5 +427,49 @@ mod tests {
         assert_eq!(evidence("at least one"), Evidence::None);
         assert_eq!(evidence("   "), Evidence::None);
         assert_eq!(evidence("my Error: x"), Evidence::None);
+    }
+
+    #[test]
+    fn follows_a_growing_file() {
+        use std::io::Write;
+        let path = std::env::temp_dir().join(format!("loglens-follow-{}.log", std::process::id()));
+        let line = |i: u32| format!("a={i} b=x\n");
+        let mut file = std::fs::File::create(&path).unwrap();
+        for i in 0..10 {
+            file.write_all(line(i).as_bytes()).unwrap();
+        }
+        let (st, mut events) = follow(&path, None).unwrap();
+        assert_eq!(st.schemas[0].format, Format::Logfmt);
+        assert_eq!(st.source.capabilities.size, None);
+        // The last line is released by the idle timeout, not by a following line.
+        for i in 0..10 {
+            assert_eq!(events.next().unwrap().unwrap().1.span.line, i + 1);
+        }
+        file.write_all(line(10).as_bytes()).unwrap();
+        // An incomplete line waits for its newline.
+        file.write_all(b"a=11").unwrap();
+        let (lines, e) = events.next().unwrap().unwrap();
+        assert_eq!((e.span.line, e.schema), (11, Some(0)));
+        assert_eq!(lines[0].text(), Some("a=10 b=x"));
+        file.write_all(b" b=y\n").unwrap();
+        let (lines, _) = events.next().unwrap().unwrap();
+        assert_eq!(lines[0].text(), Some("a=11 b=y"));
+        drop(events);
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn follows_only_regular_uncompressed_files() {
+        let path = std::env::temp_dir().join(format!("loglens-follow-{}.gz", std::process::id()));
+        std::fs::write(
+            &path,
+            [
+                0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            ],
+        )
+        .unwrap();
+        let err = follow(&path, None).err().unwrap();
+        assert_eq!(err.kind(), io::ErrorKind::Unsupported);
+        std::fs::remove_file(&path).unwrap();
     }
 }

@@ -95,6 +95,10 @@ pub enum Format {
     Syslog5424,
     /// Common / Combined Log Format of web servers.
     AccessLog,
+    /// ArcSight Common Event Format.
+    Cef,
+    /// QRadar Log Event Extended Format.
+    Leef,
     /// Unknown text format, structure discovered statistically.
     Text,
 }
