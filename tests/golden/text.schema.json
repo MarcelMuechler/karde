@@ -19,7 +19,11 @@
           "type": "timestamp",
           "optional": false,
           "extraction": 1.0,
-          "type_confidence": 1.0
+          "type_confidence": 1.0,
+          "semantic": {
+            "meaning": "timestamp",
+            "confidence": 1.0
+          }
         },
         {
           "name": "field_2",

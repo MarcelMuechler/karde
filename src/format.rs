@@ -314,14 +314,38 @@ fn fits(ty: &DataType, value: &Value) -> bool {
 /// [`FormatParser::message_field`].
 pub fn infer_schema(format: Format, confidence: Confidence, records: &[Record]) -> Schema {
     let records: Vec<&[(String, Value)]> = records.iter().map(Vec::as_slice).collect();
+    let mut fields = infer_fields(&records);
+    mark(&mut fields, &DataType::Timestamp, "timestamp");
+    mark(&mut fields, &DataType::Level, "level");
     Schema {
         format,
-        fields: infer_fields(&records),
+        fields,
         message: None,
         confidence,
         validation: None,
         parser: ParserSpec::Fixed,
     }
+}
+
+/// Marks the first unmarked top-level field of type `ty` with `meaning` (#135): the event time
+/// or level, whatever the field is called. Competing fields of the same type halve the
+/// confidence, the first is then only the likelier one.
+fn mark(fields: &mut [FieldDef], ty: &DataType, meaning: &str) {
+    let mut candidates = fields
+        .iter_mut()
+        .filter(|f| f.data_type == *ty && f.semantic.is_none());
+    let Some(first) = candidates.next() else {
+        return;
+    };
+    let share = if candidates.next().is_some() {
+        0.5
+    } else {
+        1.0
+    };
+    first.semantic = Some(Semantic {
+        meaning: meaning.into(),
+        confidence: Confidence::new(first.type_confidence.get() * share).unwrap(),
+    });
 }
 
 /// Entries of a record without the ones overridden by a later duplicate key.
@@ -710,6 +734,29 @@ mod tests {
                 ("obj", &obj, false, 1.0),
                 ("v", &DataType::Mixed, false, 1.0),
             ]
+        );
+    }
+
+    #[test]
+    fn event_time_and_level() {
+        let records = [rec(&[
+            ("created", s("2026-11-24T20:01:01Z")),
+            ("lvl", s("WARN")),
+            ("ts", s("2026-11-24T20:01:02Z")),
+        ])];
+        let schema = infer_schema(Format::JsonLines, Confidence::CERTAIN, &records);
+        let semantic: Vec<_> = schema
+            .fields
+            .iter()
+            .map(|f| {
+                f.semantic
+                    .as_ref()
+                    .map(|s| (s.meaning.as_str(), s.confidence.get()))
+            })
+            .collect();
+        assert_eq!(
+            semantic,
+            [Some(("timestamp", 0.5)), Some(("level", 1.0)), None]
         );
     }
 
