@@ -10,10 +10,10 @@ use std::collections::VecDeque;
 use std::io;
 
 use crate::drain::Drain;
-use crate::format::{self, FormatParser, Record};
+use crate::format::{self, FieldEvidence, FormatParser, Record};
 use crate::input::Input;
 use crate::lines::{DEFAULT_MAX_LINE_LEN, Lines, RawLine};
-use crate::model::{Event, Schema, Structure, Template, Value};
+use crate::model::{Event, Format, Schema, Structure, Template, Value};
 use crate::sample::Sampled;
 
 /// Discovers the structure from a bounded sample, then streams all lines as [`Events`].
@@ -34,11 +34,16 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
     if headers.iter().any(|t| !t.trim().is_empty()) {
         texts = headers;
     }
-    let detection = format::detect(&texts);
+    let (detection, scores) = format::detect_explained(&texts);
+    let mut explanation = Explanation {
+        scores,
+        fields: Vec::new(),
+    };
     let schemas = match &detection {
         Some(d) => {
             let records: Vec<Record> = texts.iter().filter_map(|t| d.parser.parse(t)).collect();
             let mut schema = format::infer_schema(d.parser.format(), d.confidence, &records);
+            explanation.fields = format::evidence(&schema, &records);
             format::validate(&texts, &mut schema);
             schema.parser = d.parser.spec();
             let message = d.parser.message_field();
@@ -63,8 +68,17 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
         last: None,
         block: Vec::new(),
         ready: VecDeque::new(),
+        explanation,
     };
     Ok((structure, events))
+}
+
+/// Why the structure is what it is (#48): scores of the formats tried on the sample, best
+/// first, and per field its evidence. Empty when parsing with a profile.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Explanation {
+    pub scores: Vec<(Format, f32)>,
+    pub fields: Vec<FieldEvidence>,
 }
 
 /// Parses the input with a known schema (a profile, #13) instead of discovering one: no
@@ -91,6 +105,7 @@ pub fn with_schema(input: Input, schema: Schema) -> io::Result<(Structure, Event
         last: None,
         block: Vec::new(),
         ready: VecDeque::new(),
+        explanation: Explanation::default(),
     };
     Ok((structure, events))
 }
@@ -112,6 +127,7 @@ pub struct Events {
     /// Unparsed lines after `last` that may continue it.
     block: Vec<RawLine>,
     ready: VecDeque<(Vec<RawLine>, Event)>,
+    explanation: Explanation,
 }
 
 /// Upper bound of continuation lines (and their analyzed bytes) per event; lines beyond it
@@ -164,6 +180,10 @@ impl Events {
     /// template ids index into it.
     pub fn templates(&self) -> Vec<Template> {
         self.drain.templates()
+    }
+
+    pub fn explanation(&self) -> &Explanation {
+        &self.explanation
     }
 }
 

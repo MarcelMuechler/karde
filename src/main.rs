@@ -4,11 +4,11 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use loglens::discover::{Events, discover, with_schema};
+use loglens::discover::{Events, Explanation, discover, with_schema};
 use loglens::export::{self, Dialect};
 use loglens::input::Input;
 use loglens::lines::RawLine;
-use loglens::model::{Compression, Event, Structure};
+use loglens::model::{Compression, Event, Format, Structure};
 use loglens::output::{self, Counts};
 use loglens::profile;
 
@@ -16,12 +16,13 @@ use loglens::profile;
 const TOP_TEMPLATES: usize = 10;
 
 const USAGE: &str = "\
-usage: loglens inspect <file> [--profile <profile.json>]
+usage: loglens inspect <file> [--profile <profile.json>] [--explain]
        loglens parse <file> [--schema <out.json>] [--profile <profile.json>]
        loglens export <schema.json> --format regex|grok
 
 <file> may be `-` for stdin.
-  inspect    summary of the detected format and fields
+  inspect    summary of the detected format and fields;
+             --explain adds format scores and per-field evidence
   parse      structured events as JSON Lines on stdout
   --schema   write the detected schema as JSON; it is also a profile
   --profile  parse with a saved schema instead of discovering one
@@ -35,17 +36,23 @@ struct Args<'a> {
     schema: Option<&'a str>,
     profile: Option<&'a str>,
     format: Option<&'a str>,
+    explain: bool,
 }
 
 fn args(args: &[String]) -> Option<Args<'_>> {
     let (command, rest) = args.split_first()?;
     let (mut file, mut schema, mut profile, mut format) = (None, None, None, None);
+    let mut explain = false;
     let mut it = rest.iter().map(String::as_str);
     while let Some(arg) = it.next() {
         let slot = match arg {
             "--schema" if command == "parse" => &mut schema,
             "--profile" if command != "export" => &mut profile,
             "--format" if command == "export" => &mut format,
+            "--explain" if command == "inspect" => {
+                explain = true;
+                continue;
+            }
             a if a.starts_with("--") => return None,
             a => {
                 file.replace(a).is_none().then_some(())?;
@@ -65,6 +72,7 @@ fn args(args: &[String]) -> Option<Args<'_>> {
         schema,
         profile,
         format,
+        explain,
     })
 }
 
@@ -203,7 +211,81 @@ fn inspect(args: &Args) -> io::Result<()> {
     progress.done();
     structure.templates = events.templates();
     let mut out = io::stdout().lock();
-    write!(out, "{}", summary(&structure, counts))
+    write!(out, "{}", summary(&structure, counts))?;
+    if args.explain {
+        write!(out, "{}", explain(&structure, events.explanation()))?;
+    }
+    Ok(())
+}
+
+fn explain(st: &Structure, e: &Explanation) -> String {
+    let mut s = String::from("\nwhy this format:\n");
+    if args_from_profile(e) {
+        return s + "  taken from the profile, not discovered\n";
+    }
+    let scores: Vec<String> = e
+        .scores
+        .iter()
+        .map(|(f, sc)| format!("{} {sc:.2}", output::format_name(*f)))
+        .collect();
+    s += &format!(
+        "  share of sample lines each format parses: {}\n",
+        scores.join(", ")
+    );
+    s += "  a known format needs >= 0.90 and a lead of 0.10 over the next; otherwise the header\n";
+    s += "  structure of a text log is discovered; below 0.90 everything stays raw\n";
+    if let Some(v) = st.schemas.first().and_then(|sc| sc.validation) {
+        s += &format!(
+            "  held-out check: a schema derived from half of the sample fits {:.0}% of the other {} lines\n",
+            v.fit.get() * 100.0,
+            v.lines
+        );
+    }
+    if st.schemas.is_empty() {
+        let text = e.scores.iter().any(|(f, _)| *f == Format::Text);
+        s += match text {
+            true => "  the discovered text structure fits too few lines: all lines stay raw\n",
+            false => "  no text header structure found either: all lines stay raw\n",
+        };
+    }
+    if e.fields.is_empty() {
+        return s;
+    }
+    s += "\nwhy these fields:\n";
+    let width = e.fields.iter().map(|f| f.name.len()).max().unwrap_or(0);
+    let types = st.schemas.first().map(|sc| &sc.fields);
+    for f in &e.fields {
+        let ty = types
+            .and_then(|t| t.iter().find(|d| d.name == f.name))
+            .map_or("?", |d| d.data_type.name());
+        s += &format!(
+            "  {:width$}  in {}/{} sample lines; {ty}: {}",
+            f.name,
+            f.present,
+            f.records,
+            quoted(&f.examples)
+        );
+        if !f.counter_examples.is_empty() {
+            s += &format!("; not {ty}: {}", quoted(&f.counter_examples));
+        }
+        s += "\n";
+    }
+    s
+}
+
+fn args_from_profile(e: &Explanation) -> bool {
+    e.scores.is_empty() && e.fields.is_empty()
+}
+
+fn quoted(values: &[String]) -> String {
+    let shown: Vec<String> = values
+        .iter()
+        .map(|v| {
+            let v: String = v.chars().take(40).collect();
+            format!("{v:?}")
+        })
+        .collect();
+    shown.join(", ")
 }
 
 fn summary(st: &Structure, counts: Counts) -> String {
