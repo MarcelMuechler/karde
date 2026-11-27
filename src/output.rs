@@ -21,6 +21,12 @@
 //! [`crate::format::logfmt::pairs`]); the message itself stays verbatim. A repeated key keeps
 //! its last value.
 //!
+//! `params` (only with `parse --params`, #87) holds the parameter values of the message in its
+//! *final* template, in template order: `{"value", "offset", "len"}` with byte offsets into the
+//! message field's value. `value` is the original text (a compound timestamp keeps its inner
+//! whitespace); for `key=<*>` it is the part after `=`, for a parameter in punctuation
+//! (`[<*>]`) the part inside. Missing when the message does not have its template's shape.
+//!
 //! Raw events carry the original line: as `raw` text, or as `raw_hex` when it is not valid
 //! UTF-8. `truncated: true` marks a line over the analysis limit; `raw` then holds only its
 //! prefix and `offset`/`len` locate the whole line in the source. For a multiline event (e.g. a
@@ -35,13 +41,14 @@ use std::io::{self, Write};
 
 use serde_json::{Map, Value as J, json};
 
+use crate::drain::{self, Drain};
 use crate::format::logfmt;
 use crate::lines::RawLine;
 use crate::model::{
     Confidence, DataType, Event, FieldDef, FieldSource, Format, ParserSpec, Structure,
     TemplateToken, TextBoundary, TokenKind, Value,
 };
-use crate::{drain, time, tokens};
+use crate::{time, tokens};
 
 /// Version of the schema document as a profile (#49). Reading rejects other versions.
 pub const PROFILE_VERSION: u64 = 1;
@@ -68,6 +75,17 @@ fn value(v: &Value) -> J {
 
 /// One event as a JSON object; `lines` are the event's lines (first line, then continuation).
 pub fn event(structure: &Structure, lines: &[RawLine], event: &Event) -> J {
+    event_with(structure, lines, event, None)
+}
+
+/// [`event`] with `params` (#87): the parameter values of the message in its template of
+/// `miner`, which must be the miner of a finished run over the same input.
+pub fn event_with(
+    structure: &Structure,
+    lines: &[RawLine],
+    event: &Event,
+    miner: Option<&Drain>,
+) -> J {
     let line = &lines[0];
     let mut out = Map::new();
     out.insert("line".into(), json!(event.span.line));
@@ -105,6 +123,15 @@ pub fn event(structure: &Structure, lines: &[RawLine], event: &Event) -> J {
             }
             if let Some(t) = event.template {
                 out.insert("template".into(), json!(t));
+                if let (Some(miner), Some(Value::Str(m))) = (miner, message)
+                    && let Some(ranges) = miner.params(t, m)
+                {
+                    let params = ranges
+                        .into_iter()
+                        .map(|r| json!({"value": &m[r.clone()], "offset": r.start, "len": r.len()}))
+                        .collect();
+                    out.insert("params".into(), J::Array(params));
+                }
             }
             if lines.len() > 1 {
                 // Continuation lines are valid UTF-8 by construction (#8); hex keeps it lossless
@@ -177,6 +204,7 @@ pub fn write_events(
     out: &mut impl Write,
     structure: &Structure,
     events: impl Iterator<Item = io::Result<(Vec<RawLine>, Event)>>,
+    miner: Option<&Drain>,
 ) -> io::Result<Counts> {
     let mut counts = Counts::default();
     for item in events {
@@ -185,7 +213,7 @@ pub fn write_events(
             Some(_) => counts.structured += 1,
             None => counts.raw += 1,
         }
-        serde_json::to_writer(&mut *out, &event(structure, &lines, &e))?;
+        serde_json::to_writer(&mut *out, &event_with(structure, &lines, &e, miner))?;
         out.write_all(b"\n")?;
     }
     Ok(counts)

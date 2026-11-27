@@ -43,9 +43,14 @@ fn run(data: Vec<u8>) -> Timing {
         discover(Input::from_reader("perf", Cursor::new(data)).unwrap()).unwrap();
     let first_event = events.next().map(Result::unwrap);
     let first = start.elapsed();
-    let mut counts =
-        output::write_events(&mut io::sink(), &structure, first_event.into_iter().map(Ok)).unwrap();
-    let rest = output::write_events(&mut io::sink(), &structure, &mut events).unwrap();
+    let mut counts = output::write_events(
+        &mut io::sink(),
+        &structure,
+        first_event.into_iter().map(Ok),
+        None,
+    )
+    .unwrap();
+    let rest = output::write_events(&mut io::sink(), &structure, &mut events, None).unwrap();
     counts.structured += rest.structured;
     counts.raw += rest.raw;
     Timing {

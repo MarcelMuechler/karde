@@ -10,6 +10,7 @@
 
 use std::collections::HashMap;
 use std::mem::{Discriminant, discriminant};
+use std::ops::Range;
 
 use crate::model::{DataType, Template, TemplateToken};
 use crate::tokens;
@@ -77,6 +78,8 @@ struct Unit<'a> {
     text: std::borrow::Cow<'a, str>,
     ty: DataType,
     slot: Slot,
+    /// Byte range in the message.
+    span: Range<usize>,
 }
 
 /// `key=value` with a plain key and a non-empty value.
@@ -90,6 +93,8 @@ fn key_value(token: &str) -> Option<(&str, &str)> {
 /// parameters from the start; a `key=value` with a typed or digit-bearing value keeps its key.
 fn units(message: &str) -> Vec<Unit<'_>> {
     let words: Vec<&str> = message.split_whitespace().collect();
+    let at = |w: &str| w.as_ptr() as usize - message.as_ptr() as usize;
+    let span = |a: &str, b: &str| at(a)..at(b) + b.len();
     let mut out = Vec::with_capacity(words.len());
     let mut i = 0;
     while i < words.len() {
@@ -99,6 +104,7 @@ fn units(message: &str) -> Vec<Unit<'_>> {
                 text: words[i..i + n].join(" ").into(),
                 ty: DataType::Timestamp,
                 slot: Slot::Param,
+                span: span(words[i], words[i + n - 1]),
             });
             i += n;
             continue;
@@ -116,6 +122,7 @@ fn units(message: &str) -> Vec<Unit<'_>> {
                     text: word.into(),
                     ty: inner_ty,
                     slot: Slot::Wrapped(word[..start].into(), word[start + inner.len()..].into()),
+                    span: span(word, word),
                 });
                 i += 1;
                 continue;
@@ -139,6 +146,7 @@ fn units(message: &str) -> Vec<Unit<'_>> {
             text: word.into(),
             ty,
             slot,
+            span: span(word, word),
         });
         i += 1;
     }
@@ -275,6 +283,40 @@ impl Drain {
         Some(id)
     }
 
+    /// Byte ranges of the parameter values of `message` in template `id` as it is now, in
+    /// template order (#87): the whole unit for `<*>`, the value after `key=`, the part inside
+    /// the punctuation of a wrapped parameter. `None` if the message does not have the
+    /// template's shape: no values are guessed.
+    pub fn params(&self, id: usize, message: &str) -> Option<Vec<Range<usize>>> {
+        let cluster = self.clusters.get(id)?;
+        let units = units(message);
+        if units.len() != cluster.slots.len() {
+            return None;
+        }
+        let mut out = Vec::new();
+        for (slot, unit) in cluster.slots.iter().zip(&units) {
+            let Range { start, end } = unit.span.clone();
+            let text = &message[unit.span.clone()];
+            match slot {
+                Slot::Literal(l) if *l == unit.text => {}
+                Slot::Param => out.push(start..end),
+                Slot::Keyed(k) => {
+                    let (key, _) = key_value(text).filter(|(key, _)| key == k)?;
+                    out.push(start + key.len() + 1..end);
+                }
+                Slot::Wrapped(pre, post)
+                    if text.len() > pre.len() + post.len()
+                        && text.starts_with(pre.as_str())
+                        && text.ends_with(post.as_str()) =>
+                {
+                    out.push(start + pre.len()..end - post.len());
+                }
+                _ => return None,
+            }
+        }
+        Some(out)
+    }
+
     /// Current templates, indexed by the ids [`Drain::add`] returned. Literals carry the
     /// separating spaces, so the template text is the concatenation of its tokens.
     pub fn templates(&self) -> Vec<Template> {
@@ -366,6 +408,36 @@ mod tests {
         let mut drain = Drain::default();
         let ids = messages.iter().map(|m| drain.add(m)).collect();
         (ids, drain.templates().iter().map(text).collect())
+    }
+
+    #[test]
+    fn params_against_the_final_template() {
+        let mut drain = Drain::default();
+        let first = "session 7 opened for root at 2026-11-24 10:00:00 uid=0 [10.0.0.1]";
+        drain.add(first);
+        // Generalizes `root` after the first message was seen.
+        drain.add("session 8 opened for bob at 2026-11-24 10:00:01 uid=1000 [10.0.0.2]");
+        let values = |m: &str| {
+            drain
+                .params(0, m)
+                .map(|r| r.into_iter().map(|r| m[r].to_string()).collect::<Vec<_>>())
+        };
+        assert_eq!(
+            values(first).unwrap(),
+            ["7", "root", "2026-11-24 10:00:00", "0", "10.0.0.1"]
+        );
+        // Whitespace inside a compound timestamp is kept; spans index the original message.
+        assert_eq!(
+            values("session  9 opened for x at 2026-11-24  10:00:02 uid=5 [10.0.0.3]").unwrap(),
+            ["9", "x", "2026-11-24  10:00:02", "5", "10.0.0.3"]
+        );
+        // Another shape: no values.
+        assert_eq!(
+            values("session 9 closed for x at now uid=5 [10.0.0.3]"),
+            None
+        );
+        assert_eq!(values("session 9"), None);
+        assert_eq!(drain.params(5, first), None);
     }
 
     #[test]
