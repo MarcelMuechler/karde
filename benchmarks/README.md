@@ -43,6 +43,7 @@ Loghub datasets are free for research and academic work; see https://github.com/
 | FTA | F1 over templates: group correct *and* template string correct |
 | FA | Field accuracy: per ground-truth header column, share of lines whose value is among the detected header fields (a detected timestamp also offers its parts, so `Jun 14 15:16:01` covers `Month`, `Date`, `Time`) |
 | TA | Type accuracy: for columns with an unambiguous expected type (`EXPECTED_TYPES` in `examples/benchmark.rs`), share of lines where the matching field has that type |
+| FP, FR, FF1 | Field precision, recall, F1 with one-to-one matching: a detected field is correct if it equals one ground-truth header value or adjacent ones joined by a space; each value matches once, so extra and duplicated fields cost precision |
 | CGA, CFGA | GA and FGA grouped by template id instead of template text: templates with equal text count as separate groups, as in the JSONL output |
 
 Strings are compared after collapsing whitespace. Header values are additionally normalized for
@@ -56,6 +57,11 @@ and commit the new baseline together with the change.
 - **Proxifier FA ≈ 0.82 by design:** the ground truth treats `chrome.exe *64` as one program
   name; loglens makes `*64` a separate optional field. Separate fields can be joined downstream,
   a wrongly merged field cannot be split again.
+- **OpenSSH FP = 0.75:** the process name (`sshd` of `sshd[24200]`) is a field in the line but
+  no ground-truth column, so it counts as an extra field.
+- **Zookeeper FA/FR ≈ 0.67, FP = 0.75:** the ground truth splits
+  `QuorumPeer[myid=1]/0:0:0:0:0:0:0:0:2181:FastLeaderElection` into node and component at the
+  last `:`; loglens keeps it as one field, as `:` also occurs inside the node.
 
 ## Performance
 
