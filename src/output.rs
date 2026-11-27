@@ -36,8 +36,8 @@ use serde_json::{Map, Value as J, json};
 use crate::format::logfmt;
 use crate::lines::RawLine;
 use crate::model::{
-    Confidence, DataType, Event, FieldDef, Format, ParserSpec, Structure, TemplateToken,
-    TextBoundary, TokenKind, Value,
+    Confidence, DataType, Event, FieldDef, FieldSource, Format, ParserSpec, Structure,
+    TemplateToken, TextBoundary, TokenKind, Value,
 };
 use crate::{drain, time, tokens};
 
@@ -215,6 +215,25 @@ fn field(f: &FieldDef) -> J {
     out.insert("optional".into(), json!(f.optional));
     out.insert("extraction".into(), confidence(f.extraction));
     out.insert("type_confidence".into(), confidence(f.type_confidence));
+    match &f.source {
+        None => {}
+        Some(FieldSource::Key(k)) => {
+            out.insert("source".into(), json!(k));
+        }
+        Some(FieldSource::Join { keys, separator }) => {
+            out.insert("source".into(), json!(keys));
+            out.insert("join".into(), json!(separator));
+        }
+        Some(FieldSource::Part {
+            key,
+            separator,
+            index,
+        }) => {
+            out.insert("source".into(), json!(key));
+            out.insert("split".into(), json!(separator));
+            out.insert("part".into(), json!(index));
+        }
+    }
     if let Some(s) = &f.semantic {
         out.insert(
             "semantic".into(),

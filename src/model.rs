@@ -201,6 +201,27 @@ pub struct FieldDef {
     pub type_confidence: Confidence,
     /// Meaning of the field. `None` explicitly means: unknown.
     pub semantic: Option<Semantic>,
+    /// Where the value comes from, if a profile corrected the field (#50); `None`: the parsed
+    /// value of the same name.
+    pub source: Option<FieldSource>,
+}
+
+/// A field corrected in a profile (#50): its value is taken from the parsed record differently.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FieldSource {
+    /// The value of another key: a renamed field.
+    Key(String),
+    /// Text values of several keys joined by a separator, missing ones skipped: merged fields.
+    Join {
+        keys: Vec<String>,
+        separator: String,
+    },
+    /// One part of a text value split by a separator: a split field.
+    Part {
+        key: String,
+        separator: String,
+        index: usize,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -445,6 +466,7 @@ mod tests {
             extraction: Confidence::CERTAIN,
             type_confidence: c(0.9),
             semantic: None,
+            source: None,
         }
     }
 

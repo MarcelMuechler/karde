@@ -7,8 +7,8 @@
 use serde_json::Value as J;
 
 use crate::model::{
-    Confidence, DataType, FieldDef, Format, ParserSpec, Schema, Semantic, TextBoundary, TextColumn,
-    TokenKind,
+    Confidence, DataType, FieldDef, FieldSource, Format, ParserSpec, Schema, Semantic,
+    TextBoundary, TextColumn, TokenKind,
 };
 use crate::output::{PROFILE_VERSION, format_name, token_kind_name};
 
@@ -126,7 +126,40 @@ fn field(j: &J) -> Result<FieldDef> {
         extraction: confidence(j, "extraction")?,
         type_confidence: confidence(j, "type_confidence")?,
         semantic,
+        source: source(j).map_err(|e| format!("field {name:?}: {e}"))?,
     })
+}
+
+/// A correction (#50): `"source": "key"` renames, `"source": ["a", "b"], "join": " "` merges,
+/// `"source": "key", "split": " ", "part": 1` splits.
+fn source(j: &J) -> Result<Option<FieldSource>> {
+    let text = |key: &str, default: &str| match j.get(key) {
+        None => Ok(default.to_string()),
+        Some(v) => v
+            .as_str()
+            .map(String::from)
+            .ok_or(format!("{key:?} must be a string")),
+    };
+    match j.get("source") {
+        None | Some(J::Null) => Ok(None),
+        Some(J::String(key)) if j.get("split").is_some() => Ok(Some(FieldSource::Part {
+            key: key.clone(),
+            separator: text("split", " ")?,
+            index: j.get("part").map_or(Ok(0), |_| usize_of(j, "part"))?,
+        })),
+        Some(J::String(key)) => Ok(Some(FieldSource::Key(key.clone()))),
+        Some(J::Array(keys)) => {
+            let keys: Option<Vec<String>> =
+                keys.iter().map(|k| k.as_str().map(String::from)).collect();
+            Ok(Some(FieldSource::Join {
+                keys: keys
+                    .filter(|k| !k.is_empty())
+                    .ok_or("\"source\" must list key names")?,
+                separator: text("join", " ")?,
+            }))
+        }
+        Some(_) => Err("\"source\" must be a key name or a list of key names".into()),
+    }
 }
 
 fn data_type(j: &J) -> Result<DataType> {
