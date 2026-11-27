@@ -215,7 +215,9 @@ impl Drain {
             units.len(),
             units.iter().take(PREFIX).map(key_token).collect(),
         );
-        let group = self.groups.entry(key).or_default();
+        // Looked up, not inserted: only a new cluster creates a group, so keys of messages
+        // rejected at the template limit do not accumulate (#76).
+        let group = self.groups.get(&key).map_or(&[][..], Vec::as_slice);
         let best = group
             .iter()
             .map(|&id| (id, self.clusters[id].similarity(&units)))
@@ -238,7 +240,7 @@ impl Drain {
                     types: vec![TypeCounts::default(); units.len()],
                     count: 0,
                 });
-                group.push(id);
+                self.groups.entry(key).or_default().push(id);
                 id
             }
         };
@@ -467,5 +469,33 @@ mod tests {
         assert_ne!(fingerprint(&c), fingerprint(&d));
         // Pinned value: changing the hash breaks stored profiles (#13).
         assert_eq!(fingerprint(&a), 0x3e36739892e7efa6);
+    }
+
+    #[test]
+    fn rejected_messages_leave_no_groups() {
+        let word = |mut i: usize| {
+            let mut w = String::new();
+            loop {
+                w.push(char::from(b'a' + (i % 26) as u8));
+                i /= 26;
+                if i == 0 {
+                    return w;
+                }
+            }
+        };
+        let mut d = Drain::default();
+        for i in 0..MAX_TEMPLATES {
+            assert!(d.add(&format!("{} end", word(i))).is_some());
+        }
+        let groups = d.groups.len();
+        for i in 0..1000 {
+            assert_eq!(
+                d.add(&format!("{} {} end", word(i + 20_000), word(i))),
+                None
+            );
+        }
+        assert_eq!(d.groups.len(), groups);
+        // Existing templates still match.
+        assert_eq!(d.add("a end"), Some(0));
     }
 }
