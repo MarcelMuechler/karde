@@ -185,13 +185,17 @@ fn share(count: usize, total: usize) -> f32 {
     count as f32 / total.max(1) as f32
 }
 
-/// Most common value and its count.
+/// Most common value and its count; on a tie the value seen first (#78), so that the same
+/// input always gives the same structure.
 fn mode<T: std::hash::Hash + Eq + Copy>(items: impl Iterator<Item = T>) -> Option<(T, usize)> {
-    let mut counts: HashMap<T, usize> = HashMap::new();
-    for item in items {
-        *counts.entry(item).or_default() += 1;
+    let mut counts: HashMap<T, (usize, usize)> = HashMap::new();
+    for (i, item) in items.enumerate() {
+        counts.entry(item).or_insert((0, i)).0 += 1;
     }
-    counts.into_iter().max_by_key(|&(_, n)| n)
+    counts
+        .into_iter()
+        .max_by_key(|&(_, (n, first))| (n, std::cmp::Reverse(first)))
+        .map(|(item, (n, _))| (item, n))
 }
 
 /// Header boundary of a sample (#45). `None` if there is no convincing one: the lines are then
@@ -1003,5 +1007,26 @@ mod tests {
         );
         assert_eq!(split_suffix("user@example.com"), None);
         assert_eq!(split_suffix("@762"), None);
+    }
+
+    #[test]
+    fn ties_resolve_to_the_first_value() {
+        assert_eq!(mode([3, 4, 4, 3].into_iter()), Some((3, 2)));
+        assert_eq!(mode([4, 3, 3, 4].into_iter()), Some((4, 2)));
+        assert_eq!(mode([1, 2, 2].into_iter()), Some((2, 2)));
+        // Same input, same structure: header lengths tie 10:10.
+        let lines: Vec<String> = (0..10)
+            .flat_map(|i| {
+                [
+                    format!("2026-11-24 20:01:{i:02} INFO a: msg {i}"),
+                    format!("2026-11-24 20:01:{i:02} INFO b c: msg {i}"),
+                ]
+            })
+            .collect();
+        let sample: Vec<&str> = lines.iter().map(String::as_str).collect();
+        let first = TextParser::discover(&sample).unwrap().spec();
+        for _ in 0..50 {
+            assert_eq!(TextParser::discover(&sample).unwrap().spec(), first);
+        }
     }
 }
