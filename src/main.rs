@@ -18,6 +18,7 @@ const TOP_TEMPLATES: usize = 10;
 const USAGE: &str = "\
 usage: loglens inspect <file> [--profile <profile.json>] [--explain]
        loglens parse <file> [--schema <out.json>] [--profile <profile.json>] [--timezone ±HH:MM]
+                    [--params]
        loglens tail <file> [--profile <profile.json>] [--timezone ±HH:MM]
        loglens export <schema.json> --format regex|grok|vrl
 
@@ -28,6 +29,7 @@ usage: loglens inspect <file> [--profile <profile.json>] [--explain]
   --schema   write the detected schema as JSON; it is also a profile
   --profile  parse with a saved schema instead of discovering one
   --timezone offset of local times in the file, completes normalized timestamps
+  --params   parameter values of each message in its final template; reads the file twice
   tail       like parse, then waits for lines appended to the file
   export     the schema's parser as a regex, Grok pattern or VRL program on stdout,
              limitations on stderr";
@@ -40,13 +42,14 @@ struct Args<'a> {
     profile: Option<&'a str>,
     format: Option<&'a str>,
     explain: bool,
+    params: bool,
     timezone: Option<&'a str>,
 }
 
 fn args(args: &[String]) -> Option<Args<'_>> {
     let (command, rest) = args.split_first()?;
     let (mut file, mut schema, mut profile, mut format) = (None, None, None, None);
-    let mut explain = false;
+    let (mut explain, mut params) = (false, false);
     let mut timezone = None;
     let mut it = rest.iter().map(String::as_str);
     while let Some(arg) = it.next() {
@@ -57,6 +60,10 @@ fn args(args: &[String]) -> Option<Args<'_>> {
             "--timezone" if command == "parse" || command == "tail" => &mut timezone,
             "--explain" if command == "inspect" => {
                 explain = true;
+                continue;
+            }
+            "--params" if command == "parse" => {
+                params = true;
                 continue;
             }
             a if a.starts_with("--") => return None,
@@ -79,6 +86,7 @@ fn args(args: &[String]) -> Option<Args<'_>> {
         profile,
         format,
         explain,
+        params,
         timezone,
     })
 }
@@ -153,6 +161,22 @@ fn open(args: &Args) -> io::Result<(Structure, Events)> {
 }
 
 fn parse(args: &Args) -> io::Result<()> {
+    // Parameter values need the final templates (#87): a first run mines them, the second one
+    // writes the events. Template ids are the same, as both runs see the same input.
+    let first = match args.params {
+        true if args.file == "-" => {
+            let msg = "--params needs a file: the input is read twice";
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, msg));
+        }
+        true => {
+            let (_, mut events) = open(args)?;
+            for item in &mut events {
+                item?;
+            }
+            Some(events)
+        }
+        false => None,
+    };
     let (mut structure, mut events) = open(args)?;
     if let Some(z) = args.timezone {
         let zone = loglens::time::parse_zone(z).ok_or_else(|| {
@@ -173,9 +197,13 @@ fn parse(args: &Args) -> io::Result<()> {
         &mut out,
         &structure,
         (&mut events).inspect(|e| progress.update(e)),
+        first.as_ref().map(Events::miner),
     )?;
     progress.done();
     out.flush()?;
+    if let Some(note) = unmined(&events) {
+        eprintln!("note: {note}");
+    }
     // Templates are complete only after the last event, so the schema is written last.
     if let Some(path) = args.schema {
         structure.templates = events.templates();
@@ -185,6 +213,17 @@ fn parse(args: &Args) -> io::Result<()> {
         w.flush()?;
     }
     Ok(())
+}
+
+/// Saturation of the template miner (#89), if any message got no template because of a limit.
+fn unmined(events: &Events) -> Option<String> {
+    let n = events.miner().unmined();
+    (n > 0).then(|| {
+        format!(
+            "{n} messages without template: over {} words or the template memory limit reached",
+            loglens::drain::MAX_UNITS
+        )
+    })
 }
 
 /// Percentage on stderr for long runs (#47): only on a terminal and with a known size.
@@ -248,6 +287,9 @@ fn inspect(args: &Args) -> io::Result<()> {
     structure.templates = events.templates();
     let mut out = io::stdout().lock();
     write!(out, "{}", summary(&structure, counts))?;
+    if let Some(note) = unmined(&events) {
+        writeln!(out, "  {note}")?;
+    }
     if args.explain {
         write!(out, "{}", explain(&structure, events.explanation()))?;
     }

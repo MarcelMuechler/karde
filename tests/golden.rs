@@ -18,7 +18,7 @@ fn render(path: &Path) -> (String, String) {
     let input = Input::from_reader(name, File::open(path).unwrap()).unwrap();
     let (mut structure, mut events) = discover(input).unwrap();
     let mut jsonl = Vec::new();
-    output::write_events(&mut jsonl, &structure, &mut events).unwrap();
+    output::write_events(&mut jsonl, &structure, &mut events, None).unwrap();
     structure.templates = events.templates();
     let schema = serde_json::to_string_pretty(&output::schema(&structure)).unwrap() + "\n";
     (String::from_utf8(jsonl).unwrap(), schema)
@@ -68,7 +68,7 @@ fn schema_is_a_profile() {
         let input = Input::from_reader("x", File::open(&path).unwrap()).unwrap();
         let (structure, mut events) = loglens::discover::with_schema(input, schema).unwrap();
         let mut again = Vec::new();
-        output::write_events(&mut again, &structure, &mut events).unwrap();
+        output::write_events(&mut again, &structure, &mut events, None).unwrap();
         assert_eq!(String::from_utf8(again).unwrap(), jsonl, "{path:?}");
     }
 }
@@ -100,7 +100,7 @@ fn corrected_profile() {
     let input = Input::from_reader("x", File::open(&path).unwrap()).unwrap();
     let (structure, mut events) = loglens::discover::with_schema(input, schema).unwrap();
     let mut out = Vec::new();
-    output::write_events(&mut out, &structure, &mut events).unwrap();
+    output::write_events(&mut out, &structure, &mut events, None).unwrap();
     let lines: Vec<serde_json::Value> = String::from_utf8(out)
         .unwrap()
         .lines()

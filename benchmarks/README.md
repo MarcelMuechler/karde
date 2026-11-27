@@ -27,6 +27,7 @@ benchmarks/fetch-loghub.sh                              # downloads into benchma
 cargo run --release --example benchmark                 # report, with deltas to baseline.tsv
 cargo run --release --example benchmark -- --save       # accept current results as new baseline
 cargo run --release --example benchmark -- --check      # exit 1 on any regression (used in CI)
+cargo run --release --example benchmark -- --diagnose   # plus rare-template breakdown: merged/split groups by size
 ```
 
 Data: the 14 Loghub-2.0 `2k_dataset`s with the corrected ground truth

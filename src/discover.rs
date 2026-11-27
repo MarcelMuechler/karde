@@ -269,6 +269,12 @@ impl Events {
         self.drain.templates()
     }
 
+    /// The template miner: after the last event it holds the final templates, against which
+    /// [`Drain::params`] extracts parameter values (#87).
+    pub fn miner(&self) -> &Drain {
+        &self.drain
+    }
+
     pub fn explanation(&self) -> &Explanation {
         &self.explanation
     }

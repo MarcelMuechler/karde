@@ -83,6 +83,7 @@
       "id": 0,
       "template": "An application event log entry",
       "params": [],
+      "names": [],
       "events": 1,
       "fingerprint": "27922cfba65db814"
     },
@@ -90,6 +91,7 @@
       "id": 1,
       "template": "Another application event",
       "params": [],
+      "names": [],
       "events": 1,
       "fingerprint": "12e62e04eb49f1e4"
     },
@@ -97,6 +99,7 @@
       "id": 2,
       "template": "Accepted publickey for bob",
       "params": [],
+      "names": [],
       "events": 1,
       "fingerprint": "d04fc0e2f036562a"
     }

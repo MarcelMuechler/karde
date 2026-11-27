@@ -10,6 +10,7 @@
 
 use std::collections::HashMap;
 use std::mem::{Discriminant, discriminant};
+use std::ops::Range;
 
 use crate::model::{DataType, Template, TemplateToken};
 use crate::tokens;
@@ -17,6 +18,13 @@ use crate::tokens;
 /// Upper bound of templates. When it is reached, messages that fit no template get none
 /// instead of growing memory without bound.
 pub const MAX_TEMPLATES: usize = 10_000;
+/// Messages with more whitespace-separated words get no template (#89): every word costs a slot
+/// and type counts (≈ 270 bytes measured), so a 1 MiB message alone could hold hundreds of MB.
+/// Loghub messages have at most 123.
+pub const MAX_UNITS: usize = 512;
+/// Upper bound of slots over all templates (#89), ≈ 135 MB at the measured cost. Typical logs
+/// stay far below (10 000 templates of 15 words are 150 000 slots).
+pub const MAX_SLOTS: usize = 500_000;
 /// Leading tokens that select the group (Drain's tree depth minus the length level and root).
 const PREFIX: usize = 2;
 /// Minimum share of equal literal tokens to join a template.
@@ -77,6 +85,8 @@ struct Unit<'a> {
     text: std::borrow::Cow<'a, str>,
     ty: DataType,
     slot: Slot,
+    /// Byte range in the message.
+    span: Range<usize>,
 }
 
 /// `key=value` with a plain key and a non-empty value.
@@ -90,6 +100,8 @@ fn key_value(token: &str) -> Option<(&str, &str)> {
 /// parameters from the start; a `key=value` with a typed or digit-bearing value keeps its key.
 fn units(message: &str) -> Vec<Unit<'_>> {
     let words: Vec<&str> = message.split_whitespace().collect();
+    let at = |w: &str| w.as_ptr() as usize - message.as_ptr() as usize;
+    let span = |a: &str, b: &str| at(a)..at(b) + b.len();
     let mut out = Vec::with_capacity(words.len());
     let mut i = 0;
     while i < words.len() {
@@ -99,6 +111,7 @@ fn units(message: &str) -> Vec<Unit<'_>> {
                 text: words[i..i + n].join(" ").into(),
                 ty: DataType::Timestamp,
                 slot: Slot::Param,
+                span: span(words[i], words[i + n - 1]),
             });
             i += n;
             continue;
@@ -116,6 +129,7 @@ fn units(message: &str) -> Vec<Unit<'_>> {
                     text: word.into(),
                     ty: inner_ty,
                     slot: Slot::Wrapped(word[..start].into(), word[start + inner.len()..].into()),
+                    span: span(word, word),
                 });
                 i += 1;
                 continue;
@@ -139,6 +153,7 @@ fn units(message: &str) -> Vec<Unit<'_>> {
             text: word.into(),
             ty,
             slot,
+            span: span(word, word),
         });
         i += 1;
     }
@@ -211,6 +226,10 @@ impl Cluster {
 pub struct Drain {
     clusters: Vec<Cluster>,
     groups: HashMap<(usize, Vec<String>), Vec<usize>>,
+    /// Slots over all clusters, bounded by [`MAX_SLOTS`].
+    slots: usize,
+    /// Messages that got no template because of a limit.
+    unmined: u64,
 }
 
 /// Group key token: parameters and tokens with digits vary too often to select a group
@@ -224,9 +243,24 @@ fn key_token(unit: &Unit) -> String {
 }
 
 impl Drain {
-    /// Adds a message and returns its template id, or `None` when the template limit is reached
-    /// and no existing template fits.
+    /// Adds a message and returns its template id, or `None` when it is over [`MAX_UNITS`], or
+    /// a limit ([`MAX_TEMPLATES`], [`MAX_SLOTS`]) is reached and no existing template fits.
     pub fn add(&mut self, message: &str) -> Option<usize> {
+        let id = self.mine(message);
+        self.unmined += u64::from(id.is_none());
+        id
+    }
+
+    /// Messages that got no template because of a limit: the template list is incomplete.
+    pub fn unmined(&self) -> u64 {
+        self.unmined
+    }
+
+    fn mine(&mut self, message: &str) -> Option<usize> {
+        // Counted before anything is allocated per word.
+        if message.split_whitespace().nth(MAX_UNITS).is_some() {
+            return None;
+        }
         let units = units(message);
         let key = (
             units.len(),
@@ -255,9 +289,14 @@ impl Drain {
                 }
                 id
             }
-            None if self.clusters.len() >= MAX_TEMPLATES => return None,
+            None if self.clusters.len() >= MAX_TEMPLATES
+                || self.slots + units.len() > MAX_SLOTS =>
+            {
+                return None;
+            }
             None => {
                 let id = self.clusters.len();
+                self.slots += units.len();
                 self.clusters.push(Cluster {
                     slots: units.iter().map(|u| u.slot.clone()).collect(),
                     types: vec![TypeCounts::default(); units.len()],
@@ -273,6 +312,40 @@ impl Drain {
             counts.add(unit.ty);
         }
         Some(id)
+    }
+
+    /// Byte ranges of the parameter values of `message` in template `id` as it is now, in
+    /// template order (#87): the whole unit for `<*>`, the value after `key=`, the part inside
+    /// the punctuation of a wrapped parameter. `None` if the message does not have the
+    /// template's shape: no values are guessed.
+    pub fn params(&self, id: usize, message: &str) -> Option<Vec<Range<usize>>> {
+        let cluster = self.clusters.get(id)?;
+        let units = units(message);
+        if units.len() != cluster.slots.len() {
+            return None;
+        }
+        let mut out = Vec::new();
+        for (slot, unit) in cluster.slots.iter().zip(&units) {
+            let Range { start, end } = unit.span.clone();
+            let text = &message[unit.span.clone()];
+            match slot {
+                Slot::Literal(l) if *l == unit.text => {}
+                Slot::Param => out.push(start..end),
+                Slot::Keyed(k) => {
+                    let (key, _) = key_value(text).filter(|(key, _)| key == k)?;
+                    out.push(start + key.len() + 1..end);
+                }
+                Slot::Wrapped(pre, post)
+                    if text.len() > pre.len() + post.len()
+                        && text.starts_with(pre.as_str())
+                        && text.ends_with(post.as_str()) =>
+                {
+                    out.push(start + pre.len()..end - post.len());
+                }
+                _ => return None,
+            }
+        }
+        Some(out)
     }
 
     /// Current templates, indexed by the ids [`Drain::add`] returned. Literals carry the
@@ -332,6 +405,47 @@ pub fn text(template: &Template) -> String {
         .collect()
 }
 
+/// Words before a parameter that say nothing about it.
+const FILLER: [&str; 14] = [
+    "a", "an", "and", "as", "at", "by", "for", "in", "is", "of", "on", "or", "the", "with",
+];
+
+/// Name of each parameter from its context (#136): the word directly before it (`port <*>` →
+/// `port`, `uid=<*>` → `uid`, `user: [<*>]` → `user`), verbatim. `None` without such a word,
+/// for filler words, and for a name the template uses twice: no meaning is guessed.
+pub fn param_names(template: &Template) -> Vec<Option<String>> {
+    let mut names = Vec::new();
+    let mut before = "";
+    for token in &template.tokens {
+        match token {
+            TemplateToken::Literal(l) => before = l,
+            TemplateToken::Param(_) => {
+                // `key= <*>`: the key has an empty value, the parameter is something else.
+                let empty_key = before.trim_end() != before && before.trim_end().ends_with('=');
+                let word = before
+                    .trim_end_matches(|c: char| c.is_whitespace() || "=:[(\"'<#".contains(c))
+                    .split_whitespace()
+                    .next_back()
+                    .map(|w| w.trim_start_matches(|c: char| !c.is_ascii_alphanumeric()))
+                    .filter(|_| !empty_key)
+                    .filter(|w| {
+                        w.starts_with(|c: char| c.is_ascii_alphabetic())
+                            && w.chars()
+                                .all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c))
+                            && !FILLER.contains(&w.to_ascii_lowercase().as_str())
+                    });
+                names.push(word.map(str::to_string));
+                before = "";
+            }
+        }
+    }
+    let twice = |n: &String| names.iter().flatten().filter(|m| *m == n).count() > 1;
+    names
+        .iter()
+        .map(|n| n.clone().filter(|n| !twice(n)))
+        .collect()
+}
+
 /// Stable identification of a finished template (#46): FNV-1a over the literals and parameter
 /// types. Independent of the template id, the run and the Rust version (unlike `DefaultHasher`).
 pub fn fingerprint(tokens: &[TemplateToken]) -> u64 {
@@ -366,6 +480,60 @@ mod tests {
         let mut drain = Drain::default();
         let ids = messages.iter().map(|m| drain.add(m)).collect();
         (ids, drain.templates().iter().map(text).collect())
+    }
+
+    #[test]
+    fn params_against_the_final_template() {
+        let mut drain = Drain::default();
+        let first = "session 7 opened for root at 2026-11-24 10:00:00 uid=0 [10.0.0.1]";
+        drain.add(first);
+        // Generalizes `root` after the first message was seen.
+        drain.add("session 8 opened for bob at 2026-11-24 10:00:01 uid=1000 [10.0.0.2]");
+        let values = |m: &str| {
+            drain
+                .params(0, m)
+                .map(|r| r.into_iter().map(|r| m[r].to_string()).collect::<Vec<_>>())
+        };
+        assert_eq!(
+            values(first).unwrap(),
+            ["7", "root", "2026-11-24 10:00:00", "0", "10.0.0.1"]
+        );
+        // Whitespace inside a compound timestamp is kept; spans index the original message.
+        assert_eq!(
+            values("session  9 opened for x at 2026-11-24  10:00:02 uid=5 [10.0.0.3]").unwrap(),
+            ["9", "x", "2026-11-24  10:00:02", "5", "10.0.0.3"]
+        );
+        // Another shape: no values.
+        assert_eq!(
+            values("session 9 closed for x at now uid=5 [10.0.0.3]"),
+            None
+        );
+        assert_eq!(values("session 9"), None);
+        assert_eq!(drain.params(5, first), None);
+    }
+
+    #[test]
+    fn parameter_names_from_context() {
+        let mut drain = Drain::default();
+        drain.add("Failed password for root from 10.0.0.1 port 22 uid=0 user: [41] 5 6 ssh2");
+        drain.add("Failed password for bob from 10.0.0.2 port 23 uid=1 user: [42] 7 8 ssh2");
+        let names = param_names(&drain.templates()[0]);
+        let n = |s: &str| Some(s.to_string());
+        assert_eq!(
+            text(&drain.templates()[0]),
+            "Failed password for <*> from <*> port <*> uid=<*> user: [<*>] <*> <*> ssh2"
+        );
+        // `for` is a filler; the last two have no word before them.
+        assert_eq!(
+            names,
+            [None, n("from"), n("port"), n("uid"), n("user"), None, None]
+        );
+        drain.add("x ruser= 10.0.0.1 [client 10.0.0.2]");
+        drain.add("x ruser= 10.0.0.3 [client 10.0.0.4]");
+        assert_eq!(param_names(&drain.templates()[1]), [None, n("client")]);
+        drain.add("copy from 1 to 2 from 3");
+        drain.add("copy from 4 to 5 from 6");
+        assert_eq!(param_names(&drain.templates()[2]), [None, n("to"), None]);
     }
 
     #[test]
@@ -520,6 +688,32 @@ mod tests {
         assert_eq!(d.groups.len(), groups);
         // Existing templates still match.
         assert_eq!(d.add("a end"), Some(0));
+    }
+
+    #[test]
+    fn long_messages_and_slot_budget() {
+        let mut d = Drain::default();
+        let long = vec!["a"; MAX_UNITS + 1].join(" ");
+        assert_eq!(d.add(&long), None);
+        assert_eq!(d.add(&long[2..]), Some(0), "MAX_UNITS words are fine");
+        // Fill the slot budget with distinct long templates.
+        let mut n = 1;
+        while d.slots + MAX_UNITS <= MAX_SLOTS {
+            // Letters only: words with digits do not select a group.
+            let w: String = n
+                .to_string()
+                .bytes()
+                .map(|b| char::from(b - b'0' + b'c'))
+                .collect();
+            let m = format!("{w} {w} {}", vec!["b"; MAX_UNITS - 2].join(" "));
+            assert_eq!(d.add(&m), Some(n));
+            n += 1;
+        }
+        let m = format!("zz zz {}", vec!["b"; MAX_UNITS - 2].join(" "));
+        assert_eq!(d.add(&m), None);
+        assert_eq!(d.unmined(), 2);
+        // Existing templates still match.
+        assert_eq!(d.add(&long[2..]), Some(0));
     }
 
     #[test]

@@ -21,6 +21,16 @@
 //! [`crate::format::logfmt::pairs`]); the message itself stays verbatim. A repeated key keeps
 //! its last value.
 //!
+//! `params` (only with `parse --params`, #87) holds the parameter values of the message in its
+//! *final* template, in template order: `{"value", "offset", "len"}` with byte offsets into the
+//! message field's value. `value` is the original text (a compound timestamp keeps its inner
+//! whitespace); for `key=<*>` it is the part after `=`, for a parameter in punctuation
+//! (`[<*>]`) the part inside. Missing when the message does not have its template's shape.
+//!
+//! A schema template lists per parameter its type (`params`) and a name from its context
+//! (`names`, #136): the word directly before it, verbatim (`port <*>` → `port`, `uid=<*>` →
+//! `uid`), or `null` when there is none, it is a filler word or the name repeats.
+//!
 //! Raw events carry the original line: as `raw` text, or as `raw_hex` when it is not valid
 //! UTF-8. `truncated: true` marks a line over the analysis limit; `raw` then holds only its
 //! prefix and `offset`/`len` locate the whole line in the source. For a multiline event (e.g. a
@@ -31,20 +41,40 @@
 //! {"line":4,"offset":30,"len":52,"schema":0,"fields":{…},"template":1,"continuation":["\tat a.B.c(B.java:1)"]}
 //! ```
 
+//!
+//! # Contract (#97)
+//!
+//! Events and the schema document form one contract with one version, the schema's
+//! `"version"` ([`CONTRACT_VERSION`]). Event lines carry no version of their own; a consumer that
+//! needs it reads the schema written with `parse --schema`.
+//!
+//! - **Compatible changes** keep the version: new optional keys in events or the schema (as
+//!   `params`, #87), new formats, types or meanings. Consumers ignore keys they do not know.
+//! - **Incompatible changes** raise it: removed or renamed keys, a changed meaning of a key.
+//!   Reading a profile of another version fails with a message naming both versions.
+//! - **Ids** (`schema`, `template`) index the schema document of the same run, nothing else.
+//!   Across runs, templates are identified by `fingerprint`.
+//! - **Completion:** templates are final only after the last event, so the schema is written
+//!   after the event stream. If a run is interrupted (error, closed stdout, Ctrl-C), no schema is
+//!   written; events already written stay valid, but their template ids cannot be resolved.
+//! - **Raw events** keep the original bytes as described above; nothing is dropped.
+
 use std::io::{self, Write};
 
 use serde_json::{Map, Value as J, json};
 
+use crate::drain::{self, Drain};
 use crate::format::logfmt;
 use crate::lines::RawLine;
 use crate::model::{
     Confidence, DataType, Event, FieldDef, FieldSource, Format, ParserSpec, Structure,
     TemplateToken, TextBoundary, TokenKind, Value,
 };
-use crate::{drain, time, tokens};
+use crate::{time, tokens};
 
-/// Version of the schema document as a profile (#49). Reading rejects other versions.
-pub const PROFILE_VERSION: u64 = 1;
+/// Version of the output contract: schema document, profile (#49) and event lines (#97).
+/// Reading a profile rejects other versions.
+pub const CONTRACT_VERSION: u64 = 1;
 
 /// Confidences rounded to 4 digits, so f32 noise does not show up as `0.8999999761581421`.
 fn confidence(c: Confidence) -> J {
@@ -68,6 +98,17 @@ fn value(v: &Value) -> J {
 
 /// One event as a JSON object; `lines` are the event's lines (first line, then continuation).
 pub fn event(structure: &Structure, lines: &[RawLine], event: &Event) -> J {
+    event_with(structure, lines, event, None)
+}
+
+/// [`event`] with `params` (#87): the parameter values of the message in its template of
+/// `miner`, which must be the miner of a finished run over the same input.
+pub fn event_with(
+    structure: &Structure,
+    lines: &[RawLine],
+    event: &Event,
+    miner: Option<&Drain>,
+) -> J {
     let line = &lines[0];
     let mut out = Map::new();
     out.insert("line".into(), json!(event.span.line));
@@ -105,6 +146,15 @@ pub fn event(structure: &Structure, lines: &[RawLine], event: &Event) -> J {
             }
             if let Some(t) = event.template {
                 out.insert("template".into(), json!(t));
+                if let (Some(miner), Some(Value::Str(m))) = (miner, message)
+                    && let Some(ranges) = miner.params(t, m)
+                {
+                    let params = ranges
+                        .into_iter()
+                        .map(|r| json!({"value": &m[r.clone()], "offset": r.start, "len": r.len()}))
+                        .collect();
+                    out.insert("params".into(), J::Array(params));
+                }
             }
             if lines.len() > 1 {
                 // Continuation lines are valid UTF-8 by construction (#8); hex keeps it lossless
@@ -177,6 +227,7 @@ pub fn write_events(
     out: &mut impl Write,
     structure: &Structure,
     events: impl Iterator<Item = io::Result<(Vec<RawLine>, Event)>>,
+    miner: Option<&Drain>,
 ) -> io::Result<Counts> {
     let mut counts = Counts::default();
     for item in events {
@@ -185,7 +236,7 @@ pub fn write_events(
             Some(_) => counts.structured += 1,
             None => counts.raw += 1,
         }
-        serde_json::to_writer(&mut *out, &event(structure, &lines, &e))?;
+        serde_json::to_writer(&mut *out, &event_with(structure, &lines, &e, miner))?;
         out.write_all(b"\n")?;
     }
     Ok(counts)
@@ -354,6 +405,7 @@ pub fn schema(structure: &Structure) -> J {
                 "id": id,
                 "template": drain::text(t),
                 "params": params,
+                "names": drain::param_names(t),
                 "events": t.events,
                 // Hex string: u64 does not fit a JSON number safely.
                 "fingerprint": t.fingerprint.map(|f| format!("{f:016x}")),
@@ -361,7 +413,7 @@ pub fn schema(structure: &Structure) -> J {
         })
         .collect();
     json!({
-        "version": PROFILE_VERSION,
+        "version": CONTRACT_VERSION,
         "source": {"name": structure.source.name, "encoding": structure.source.encoding},
         "schemas": schemas,
         "templates": templates,

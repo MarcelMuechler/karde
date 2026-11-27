@@ -106,12 +106,14 @@ fn raw_bytes_stay_raw_and_inspect_summarizes() {
 
 #[test]
 fn closed_stdout_is_not_an_error() {
+    // An interrupted stream writes no schema (#97): its templates would be incomplete.
+    let schema = std::env::temp_dir().join(format!("loglens closed {}.json", std::process::id()));
     let mut data = Vec::new();
     for i in 0..200_000 {
         data.extend(format!("ts=2026-11-24T20:01:01Z level=info n={i}\n").bytes());
     }
     let mut child = Command::new(env!("CARGO_BIN_EXE_loglens"))
-        .args(["parse", "-"])
+        .args(["parse", "-", "--schema", schema.to_str().unwrap()])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -134,4 +136,72 @@ fn closed_stdout_is_not_an_error() {
     let mut err = String::new();
     child.stderr.unwrap().read_to_string(&mut err).unwrap();
     assert!(status.success(), "{status:?} {err}");
+    assert!(!schema.exists());
+}
+
+#[test]
+fn params_rebuild_the_message_from_the_final_template() {
+    let dir = std::env::temp_dir().join(format!("loglens params {}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let schema = dir.join("schema.json");
+    let mut checked = 0;
+    for name in ["text.log", "jsonl.log", "syslog3164.log", "multiline.log"] {
+        let log = golden(name);
+        let out = loglens(
+            &[
+                "parse",
+                log.to_str().unwrap(),
+                "--params",
+                "--schema",
+                schema.to_str().unwrap(),
+            ],
+            b"",
+        );
+        assert!(out.status.success(), "{}", text(&out.stderr));
+        let doc: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&schema).unwrap()).unwrap();
+        let schemas = doc["schemas"].as_array().unwrap();
+        for line in text(&out.stdout).lines() {
+            let event: serde_json::Value = serde_json::from_str(line).unwrap();
+            let Some(t) = event["template"].as_u64() else {
+                continue;
+            };
+            let field = schemas[event["schema"].as_u64().unwrap() as usize]["message"]
+                .as_str()
+                .unwrap();
+            let message = event["fields"][field].as_str().unwrap();
+            let params = event["params"]
+                .as_array()
+                .expect("params of a templated event");
+            // Literals and parameter values in template order give the message back.
+            let mut values = params.iter();
+            let mut rebuilt = String::new();
+            for token in doc["templates"][t as usize]["template"]
+                .as_str()
+                .unwrap()
+                .split("<*>")
+                .enumerate()
+            {
+                if token.0 > 0 {
+                    let p = values.next().unwrap();
+                    let (offset, len) = (
+                        p["offset"].as_u64().unwrap() as usize,
+                        p["len"].as_u64().unwrap() as usize,
+                    );
+                    assert_eq!(&message[offset..offset + len], p["value"].as_str().unwrap());
+                    rebuilt += p["value"].as_str().unwrap();
+                }
+                rebuilt += token.1;
+            }
+            assert!(values.next().is_none(), "{line}");
+            let ws = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+            assert_eq!(ws(&rebuilt), ws(message), "{line}");
+            checked += 1;
+        }
+    }
+    assert!(checked > 20, "{checked}");
+    // stdin cannot be read twice.
+    let out = loglens(&["parse", "-", "--params"], b"a=1\n");
+    assert_eq!(out.status.code(), Some(1));
+    std::fs::remove_dir_all(&dir).unwrap();
 }

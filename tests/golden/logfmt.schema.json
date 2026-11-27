@@ -108,6 +108,7 @@
       "id": 0,
       "template": "server started",
       "params": [],
+      "names": [],
       "events": 1,
       "fingerprint": "8334ed27931d950f"
     },
@@ -117,6 +118,9 @@
       "params": [
         "path"
       ],
+      "names": [
+        "GET"
+      ],
       "events": 1,
       "fingerprint": "c5dcbc07e005f985"
     },
@@ -124,6 +128,7 @@
       "id": 2,
       "template": "upstream failed",
       "params": [],
+      "names": [],
       "events": 1,
       "fingerprint": "d6e7837c6c0e1bf1"
     },
@@ -131,6 +136,7 @@
       "id": 3,
       "template": "ok",
       "params": [],
+      "names": [],
       "events": 9,
       "fingerprint": "4f0cedb48a51debf"
     }

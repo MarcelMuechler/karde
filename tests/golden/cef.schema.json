@@ -146,6 +146,7 @@
       "id": 0,
       "template": "worm successfully stopped",
       "params": [],
+      "names": [],
       "events": 2,
       "fingerprint": "f7d5f13b53d04e20"
     },
@@ -153,6 +154,7 @@
       "id": 1,
       "template": "login failed",
       "params": [],
+      "names": [],
       "events": 1,
       "fingerprint": "eaf6b9ff0af125f7"
     },
@@ -160,6 +162,7 @@
       "id": 2,
       "template": "connection denied",
       "params": [],
+      "names": [],
       "events": 2,
       "fingerprint": "f1b9ecd268038ede"
     }

@@ -80,6 +80,9 @@
       "params": [
         "int"
       ],
+      "names": [
+        null
+      ],
       "events": 1,
       "fingerprint": "77f07425e0873134"
     },
@@ -89,6 +92,9 @@
       "params": [
         "int"
       ],
+      "names": [
+        "voll"
+      ],
       "events": 1,
       "fingerprint": "18152ead1a84e781"
     },
@@ -96,6 +102,7 @@
       "id": 2,
       "template": "Dienst läuft",
       "params": [],
+      "names": [],
       "events": 1,
       "fingerprint": "245a3f860ee06468"
     }

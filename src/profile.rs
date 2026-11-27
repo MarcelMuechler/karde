@@ -10,7 +10,7 @@ use crate::model::{
     Confidence, DataType, FieldDef, FieldSource, Format, ParserSpec, Schema, Semantic,
     TextBoundary, TextColumn, TokenKind,
 };
-use crate::output::{PROFILE_VERSION, format_name, token_kind_name};
+use crate::output::{CONTRACT_VERSION, format_name, token_kind_name};
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -26,10 +26,10 @@ pub fn read(doc: &J) -> Result<Schema> {
 /// All schemas of a profile document, in schema id order (#62): at least one.
 pub fn read_all(doc: &J) -> Result<Vec<Schema>> {
     match doc.get("version").and_then(J::as_u64) {
-        Some(PROFILE_VERSION) => {}
+        Some(CONTRACT_VERSION) => {}
         Some(v) => {
             return Err(format!(
-                "unsupported profile version {v}, expected {PROFILE_VERSION}"
+                "unsupported profile version {v}, expected {CONTRACT_VERSION}"
             ));
         }
         None => return Err("not a profile: missing \"version\"".into()),
@@ -269,7 +269,7 @@ mod tests {
     use serde_json::json;
 
     fn doc(schema: J) -> J {
-        json!({"version": PROFILE_VERSION, "schemas": [schema]})
+        json!({"version": CONTRACT_VERSION, "schemas": [schema]})
     }
 
     fn field(name: &str, ty: &str) -> J {
