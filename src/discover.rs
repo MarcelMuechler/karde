@@ -41,6 +41,7 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
     let mut explanation = Explanation {
         scores,
         fields: Vec::new(),
+        excluded: sampled.excluded,
     };
     // Every line belongs to the first schema that parses it, as when streaming.
     let owner = |t: &str| detections.iter().position(|d| d.parser.parse(t).is_some());
@@ -98,6 +99,9 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
 pub struct Explanation {
     pub scores: Vec<(Format, f32)>,
     pub fields: Vec<FieldEvidence>,
+    /// Sample lines left out of the analysis (#79): invalid in the encoding or over the
+    /// analysis limit. They become raw events.
+    pub excluded: usize,
 }
 
 /// Parses the input with a known schema (a profile, #13) instead of discovering one: no
@@ -503,6 +507,27 @@ mod tests {
         assert_eq!(ids("[db]"), [Some(2); 3]);
         // The stack trace line still joins the event before it.
         assert_eq!(events.last().unwrap().span.line, 39);
+    }
+
+    #[test]
+    fn lines_that_stay_raw_do_not_shape_the_schema() {
+        let mut data = Vec::new();
+        for i in 0..20 {
+            data.extend(format!("2026-11-24 20:01:{i:02} INFO {} job {i}\n", 100 + i).bytes());
+            if i % 2 == 0 {
+                data.extend(format!("2026-11-24 20:02:{i:02} INFO 1").bytes());
+                data.push(0xff);
+                data.extend(format!("{i} job {i}\n").bytes());
+            }
+        }
+        let (st, events) =
+            discover(Input::from_reader("t", data.leak() as &[u8]).unwrap()).unwrap();
+        assert_eq!(events.explanation().excluded, 10);
+        assert_eq!(st.schemas[0].fields[2].data_type, DataType::Int);
+        let raw = events
+            .filter(|e| e.as_ref().unwrap().1.schema.is_none())
+            .count();
+        assert_eq!(raw, 10, "the invalid lines are still events");
     }
 
     #[test]

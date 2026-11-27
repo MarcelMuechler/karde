@@ -473,20 +473,32 @@ fn corpus_results(dir: &Path) -> Result<Vec<(String, Vec<f64>)>, String> {
     Ok(out)
 }
 
-fn parse_baseline(text: &str, columns: usize) -> HashMap<String, Vec<f64>> {
-    text.lines()
-        .skip(1)
-        .filter_map(|l| {
-            let mut cols = l.split('\t');
-            let name = cols.next()?.to_string();
-            let v: Vec<f64> = cols.filter_map(|c| c.parse().ok()).collect();
-            (v.len() == columns).then_some((name, v))
-        })
-        .collect()
+/// Baseline rows by dataset. Every row must have `columns` scores in `0..=1` and a unique name
+/// (#75): a broken baseline must not pass the regression check by having nothing to compare.
+fn parse_baseline(text: &str, columns: usize) -> Result<HashMap<String, Vec<f64>>, String> {
+    let mut rows = HashMap::new();
+    for l in text.lines().skip(1).filter(|l| !l.trim().is_empty()) {
+        let mut cols = l.split('\t');
+        let name = cols.next().unwrap_or_default().to_string();
+        let v: Vec<f64> = cols
+            .map(|c| {
+                c.parse()
+                    .map_err(|_| format!("bad score {c:?} in row {name:?}"))
+            })
+            .collect::<Result<_, _>>()?;
+        if v.len() != columns || v.iter().any(|x| !(0.0..=1.0).contains(x)) {
+            return Err(format!("row {name:?}: expected {columns} scores in 0..=1"));
+        }
+        if rows.insert(name.clone(), v).is_some() {
+            return Err(format!("duplicate row {name:?}"));
+        }
+    }
+    Ok(rows)
 }
 
 /// Adds the average row, prints the table with deltas to the baseline, saves it on `save`.
-/// Returns whether any metric regressed.
+/// Returns whether any metric regressed, or the results cannot be compared: a missing or broken
+/// baseline, or datasets missing from or not yet in it (#75).
 fn report(
     metrics: &[&str],
     mut results: Vec<(String, Vec<f64>)>,
@@ -504,11 +516,33 @@ fn report(
         r.iter_mut().for_each(|v| *v = round4(*v));
     }
 
-    let baseline = parse_baseline(
-        &fs::read_to_string(baseline_path).unwrap_or_default(),
-        metrics.len(),
-    );
     let mut regressed = false;
+    let mut problem = |msg: String| {
+        eprintln!("{}: {msg}", baseline_path.display());
+        regressed = true;
+    };
+    let baseline = fs::read_to_string(baseline_path)
+        .map_err(|e| e.to_string())
+        .and_then(|t| parse_baseline(&t, metrics.len()))
+        .unwrap_or_else(|e| {
+            problem(e);
+            HashMap::new()
+        });
+    for name in baseline.keys() {
+        if !results.iter().any(|(n, _)| n == name) {
+            problem(format!("dataset {name} is in the baseline but was not run"));
+        }
+    }
+    for (name, r) in &results {
+        if !baseline.contains_key(name) {
+            problem(format!(
+                "dataset {name} is not in the baseline; accept it with --save"
+            ));
+        }
+        if r.iter().any(|v| !(0.0..=1.0).contains(v)) {
+            problem(format!("dataset {name}: score outside 0..=1 {r:?}"));
+        }
+    }
     print!("{:<12}", "Dataset");
     for m in metrics {
         print!("{m:>18}");
@@ -683,12 +717,20 @@ mod tests {
 
     #[test]
     fn baseline_roundtrip() {
-        let b = parse_baseline(
-            "dataset\tMA\tGA\tFGA\tPA\tFTA\tFA\tTA\nHDFS\t0.1\t0.2\t0.3\t0.4\t0.5\t0.6\t0.7\nold\t1\t1\t1\t1\t1\n",
-            7,
-        );
-        assert_eq!(b.len(), 1, "rows with a different column count are ignored");
-        assert_eq!(b["HDFS"], vec![0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7]);
+        let head = "dataset\tMA\tGA\n";
+        let b = parse_baseline(&format!("{head}HDFS\t0.1\t0.2\nBGL\t1\t0\n"), 2).unwrap();
+        assert_eq!(b["HDFS"], vec![0.1, 0.2]);
+        for bad in [
+            "old\t1\n",
+            "x\t0.5\tNaN\n",
+            "x\t0.5\t1.5\n",
+            "x\t1\t1\nx\t1\t1\n",
+        ] {
+            assert!(
+                parse_baseline(&format!("{head}{bad}"), 2).is_err(),
+                "{bad:?}"
+            );
+        }
     }
 
     #[test]

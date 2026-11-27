@@ -22,9 +22,13 @@ const REGIONS: usize = 3;
 
 pub struct Sampled {
     pub source: Source,
-    /// Sampled lines as text. Invalid UTF-8 is replaced; that only affects analysis, events
-    /// for those lines are raw anyway.
+    /// Sampled lines as text: only lines that can become structured events, i.e. complete and
+    /// validly decoded (#79). The others would be raw events anyway and must not shape the
+    /// schema.
     pub sample: Vec<String>,
+    /// Sampled lines left out of [`Sampled::sample`]: invalid in the encoding, or longer than
+    /// the analysis limit.
+    pub excluded: usize,
     head: Vec<RawLine>,
     rest: Lines<Box<dyn BufRead>>,
 }
@@ -54,11 +58,18 @@ fn fill(
     Ok(false)
 }
 
-fn text(line: &RawLine) -> String {
-    match line.text() {
-        Some(t) => t.to_string(),
-        None => String::from_utf8_lossy(&line.bytes).into_owned(),
-    }
+/// The line's text, if it can be parsed: complete and validly decoded.
+fn text(line: &RawLine) -> Option<String> {
+    line.text()
+        .filter(|_| !line.truncated())
+        .map(str::to_string)
+}
+
+/// Adds the eligible lines to `sample`; returns how many were left out.
+fn add(lines: &[RawLine], sample: &mut Vec<String>) -> usize {
+    let before = sample.len();
+    sample.extend(lines.iter().filter_map(text));
+    lines.len() - (sample.len() - before)
 }
 
 impl Sampled {
@@ -73,7 +84,8 @@ impl Sampled {
             Lines::new(input.into_reader(), DEFAULT_MAX_LINE_LEN).with_encoding(encoding);
         let mut head = Vec::new();
         let ended = fill(&mut rest, budget, &mut head)?;
-        let mut sample: Vec<String> = head.iter().map(text).collect();
+        let mut sample = Vec::new();
+        let mut excluded = add(&head, &mut sample);
 
         if let (false, Some(path), Some(size)) = (ended, &path, source.capabilities.size) {
             // The head's byte length estimates how long a region is, so the last region can
@@ -85,12 +97,17 @@ impl Sampled {
                 if encoding.is_utf16() {
                     start &= !1; // regions start on a code unit
                 }
-                start = sample_region(path, start, budget, encoding, &mut sample)?;
+                let region = sample_region(path, start, budget, encoding)?;
+                excluded += add(&region, &mut sample);
+                start = region
+                    .last()
+                    .map_or(start, |l| start + l.span.offset + l.span.len);
             }
         }
         Ok(Self {
             source,
             sample,
+            excluded,
             head,
             rest,
         })
@@ -103,14 +120,13 @@ impl Sampled {
 }
 
 /// Samples lines starting at byte `start`. The first line is skipped because `start` usually
-/// falls inside it. Returns the offset where the region ended.
+/// falls inside it. Spans are relative to `start`.
 fn sample_region(
     path: &Path,
     start: u64,
     budget: Budget,
     encoding: Encoding,
-    out: &mut Vec<String>,
-) -> io::Result<u64> {
+) -> io::Result<Vec<RawLine>> {
     let mut file = File::open(path)?;
     file.seek(SeekFrom::Start(start))?;
     let mut lines = Lines::new(BufReader::new(file), DEFAULT_MAX_LINE_LEN)
@@ -118,10 +134,7 @@ fn sample_region(
         .skip(1);
     let mut region = Vec::new();
     fill(&mut lines, budget, &mut region)?;
-    out.extend(region.iter().map(text));
-    Ok(region
-        .last()
-        .map_or(start, |l| start + l.span.offset + l.span.len))
+    Ok(region)
 }
 
 #[cfg(test)]
