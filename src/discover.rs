@@ -506,6 +506,24 @@ mod tests {
     }
 
     #[test]
+    fn format_switch_within_a_file() {
+        let mut data = String::new();
+        for i in 0..40 {
+            data += &format!("2026-11-24 20:01:{i:02} INFO job {i} done\n");
+        }
+        for i in 0..40 {
+            data += &format!("{{\"level\":\"info\",\"job\":{i}}}\n");
+        }
+        let (st, events) = run(data.leak().as_bytes());
+        assert_eq!(st.schemas.len(), 2);
+        let ids: Vec<Option<usize>> = events.iter().map(|e| e.schema).collect();
+        let (text, json) = (ids[0], ids[40]);
+        assert!(text.is_some() && json.is_some() && text != json);
+        assert!(ids[..40].iter().all(|&i| i == text));
+        assert!(ids[40..].iter().all(|&i| i == json));
+    }
+
+    #[test]
     fn follows_a_growing_file() {
         use std::io::Write;
         let path = std::env::temp_dir().join(format!("loglens-follow-{}.log", std::process::id()));
