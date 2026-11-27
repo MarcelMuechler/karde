@@ -12,7 +12,7 @@
         "lines": 10,
         "fit": 0.7
       },
-      "message": null,
+      "message": "msg",
       "fields": [
         {
           "name": "ts",
@@ -122,5 +122,139 @@
       "parser": null
     }
   ],
-  "templates": []
+  "templates": [
+    {
+      "id": 0,
+      "template": "server started",
+      "params": [],
+      "events": 1,
+      "fingerprint": "8334ed27931d950f"
+    },
+    {
+      "id": 1,
+      "template": "slow request",
+      "params": [],
+      "events": 1,
+      "fingerprint": "66323d03557ae0e9"
+    },
+    {
+      "id": 2,
+      "template": "upstream failed",
+      "params": [],
+      "events": 1,
+      "fingerprint": "d6e7837c6c0e1bf1"
+    },
+    {
+      "id": 3,
+      "template": "big id",
+      "params": [],
+      "events": 1,
+      "fingerprint": "f6a51064bb9eae44"
+    },
+    {
+      "id": 4,
+      "template": "unicode ü é",
+      "params": [],
+      "events": 1,
+      "fingerprint": "e8ce59a09ae22345"
+    },
+    {
+      "id": 5,
+      "template": "last wins",
+      "params": [],
+      "events": 1,
+      "fingerprint": "4a6bc6a1e883886e"
+    },
+    {
+      "id": 6,
+      "template": "cache hit",
+      "params": [],
+      "events": 1,
+      "fingerprint": "b34a9a3ced5ca4e6"
+    },
+    {
+      "id": 7,
+      "template": "cache miss",
+      "params": [],
+      "events": 1,
+      "fingerprint": "c84b97334100f2d3"
+    },
+    {
+      "id": 8,
+      "template": "done",
+      "params": [],
+      "events": 1,
+      "fingerprint": "52e3e3c22c9eca15"
+    },
+    {
+      "id": 9,
+      "template": "bye",
+      "params": [],
+      "events": 1,
+      "fingerprint": "2b5d56f0f1ec448b"
+    },
+    {
+      "id": 10,
+      "template": "last",
+      "params": [],
+      "events": 1,
+      "fingerprint": "6e5f77bf81e3fd61"
+    },
+    {
+      "id": 11,
+      "template": "x",
+      "params": [],
+      "events": 1,
+      "fingerprint": "2526ae19b8b0bf0b"
+    },
+    {
+      "id": 12,
+      "template": "y",
+      "params": [],
+      "events": 1,
+      "fingerprint": "25234819b8addbe2"
+    },
+    {
+      "id": 13,
+      "template": "z",
+      "params": [],
+      "events": 1,
+      "fingerprint": "251fe219b8aaf8b9"
+    },
+    {
+      "id": 14,
+      "template": "w",
+      "params": [],
+      "events": 1,
+      "fingerprint": "25454419b8cabb7c"
+    },
+    {
+      "id": 15,
+      "template": "v",
+      "params": [],
+      "events": 1,
+      "fingerprint": "2548aa19b8cd9ea5"
+    },
+    {
+      "id": 16,
+      "template": "u",
+      "params": [],
+      "events": 1,
+      "fingerprint": "254c1019b8d081ce"
+    },
+    {
+      "id": 17,
+      "template": "t",
+      "params": [],
+      "events": 1,
+      "fingerprint": "254f7619b8d364f7"
+    },
+    {
+      "id": 18,
+      "template": "s",
+      "params": [],
+      "events": 1,
+      "fingerprint": "2537ac19b8bf2ed8"
+    }
+  ]
 }

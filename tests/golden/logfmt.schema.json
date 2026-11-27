@@ -12,7 +12,7 @@
         "lines": 6,
         "fit": 0.6667
       },
-      "message": null,
+      "message": "msg",
       "fields": [
         {
           "name": "ts",
@@ -103,5 +103,36 @@
       "parser": null
     }
   ],
-  "templates": []
+  "templates": [
+    {
+      "id": 0,
+      "template": "server started",
+      "params": [],
+      "events": 1,
+      "fingerprint": "8334ed27931d950f"
+    },
+    {
+      "id": 1,
+      "template": "slow \"GET <*>",
+      "params": [
+        "path"
+      ],
+      "events": 1,
+      "fingerprint": "c5dcbc07e005f985"
+    },
+    {
+      "id": 2,
+      "template": "upstream failed",
+      "params": [],
+      "events": 1,
+      "fingerprint": "d6e7837c6c0e1bf1"
+    },
+    {
+      "id": 3,
+      "template": "ok",
+      "params": [],
+      "events": 9,
+      "fingerprint": "4f0cedb48a51debf"
+    }
+  ]
 }

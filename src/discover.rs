@@ -65,11 +65,10 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
             .collect();
         format::validate(&check, &mut schema);
         schema.parser = d.parser.spec();
-        let message = d.parser.message_field();
-        schema.message = schema
-            .fields
-            .iter()
-            .position(|f| Some(f.name.as_str()) == message);
+        schema.message = match d.parser.message_field() {
+            Some(m) => schema.fields.iter().position(|f| f.name == m),
+            None => format::message_by_name(&schema.fields),
+        };
         schemas.push(schema);
     }
     let structure = Structure {
