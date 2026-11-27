@@ -179,8 +179,40 @@ fn merge(slot: &Slot, unit: &Unit) -> Slot {
         {
             Slot::Keyed(key(slot, a).unwrap())
         }
+        // Differing words in the same punctuation (`[ldap]`, `[nis]`): the punctuation stays
+        // literal, as for typed values (#98).
+        (Slot::Literal(a), Slot::Literal(b)) => match wrapper(a, b) {
+            Some((pre, post)) => Slot::Wrapped(pre.into(), post.into()),
+            None => Slot::Param,
+        },
+        (Slot::Wrapped(pre, post), _)
+            if unit.text.len() > pre.len() + post.len()
+                && unit.text.starts_with(pre.as_str())
+                && unit.text.ends_with(post.as_str()) =>
+        {
+            slot.clone()
+        }
         _ => Slot::Param,
     }
+}
+
+/// Punctuation both words start and end with, around non-empty different inner parts; `None`
+/// without any. The punctuation is what [`units`] keeps literal around typed values.
+fn wrapper<'a>(a: &'a str, b: &str) -> Option<(&'a str, &'a str)> {
+    let punct = |c: char| "[](){},;:'\"".contains(c);
+    let common = |x: &str, y: &str| -> usize {
+        x.chars()
+            .zip(y.chars())
+            .take_while(|(c, d)| c == d && punct(*c))
+            .map(|(c, _)| c.len_utf8())
+            .sum()
+    };
+    let pre = common(a, b);
+    let rev = |s: &str| s.chars().rev().collect::<String>();
+    let post = common(&rev(&a[pre..]), &rev(&b[pre..]));
+    let (inner_a, inner_b) = (&a[pre..a.len() - post], &b[pre..b.len() - post]);
+    (pre + post > 0 && !inner_a.is_empty() && !inner_b.is_empty() && inner_a != inner_b)
+        .then(|| (&a[..pre], &a[a.len() - post..]))
 }
 
 #[derive(Debug, Clone)]
@@ -566,6 +598,35 @@ mod tests {
             templates,
             ["worker <*> in error state", "set log level to <*> now"]
         );
+    }
+
+    #[test]
+    fn shared_punctuation_stays_when_words_vary() {
+        let mut d = Drain::default();
+        let m = [
+            "lookup in [ldap] failed",
+            "lookup in [nis] failed",
+            "lookup in [files] failed",
+        ];
+        for m in m {
+            d.add(m);
+        }
+        assert_eq!(text(&d.templates()[0]), "lookup in [<*>] failed");
+        let values: Vec<&str> = d
+            .params(0, m[1])
+            .unwrap()
+            .into_iter()
+            .map(|r| &m[1][r])
+            .collect();
+        assert_eq!(values, ["nis"]);
+        // Without the brackets the position becomes a plain parameter.
+        d.add("lookup in dns failed");
+        assert_eq!(text(&d.templates()[0]), "lookup in <*> failed");
+        assert_eq!(wrapper("(a)", "(b)"), Some(("(", ")")));
+        assert_eq!(wrapper("(a)", "(b),"), Some(("(", "")));
+        assert_eq!(wrapper("[a]", "[a]"), None);
+        assert_eq!(wrapper("[]", "[x]"), None);
+        assert_eq!(wrapper("a", "b"), None);
     }
 
     #[test]
