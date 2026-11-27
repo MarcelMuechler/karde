@@ -266,6 +266,12 @@ fn explain(st: &Structure, e: &Explanation) -> String {
     );
     s += "  a known format needs >= 0.90 and a lead of 0.10 over the next; otherwise the header\n";
     s += "  structure of a text log is discovered; below 0.90 everything stays raw\n";
+    if e.excluded > 0 {
+        s += &format!(
+            "  {} sample lines left out: invalid in the encoding or over the analysis limit (kept raw)\n",
+            e.excluded
+        );
+    }
     if let Some(v) = st.schemas.first().and_then(|sc| sc.validation) {
         s += &format!(
             "  held-out check: a schema derived from half of the sample fits {:.0}% of the other {} lines\n",
