@@ -34,6 +34,10 @@ pub struct Source {
     pub encoding: String,
     pub compression: Compression,
     pub capabilities: Capabilities,
+    /// Last modification of a regular file; completes partial timestamps (#128).
+    pub modified: Option<std::time::SystemTime>,
+    /// Declared offset of local times in the source (`Z` or `±HH:MM`), never guessed (#128).
+    pub time_zone: Option<String>,
 }
 
 /// What a source allows. Sampling and access to original data depend on it.
@@ -537,6 +541,8 @@ mod tests {
                     rereadable: true,
                     size: None,
                 },
+                modified: None,
+                time_zone: None,
             },
             schemas: vec![text_a, text_b, json],
             templates: vec![Template {

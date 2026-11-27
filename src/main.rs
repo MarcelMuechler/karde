@@ -17,7 +17,7 @@ const TOP_TEMPLATES: usize = 10;
 
 const USAGE: &str = "\
 usage: loglens inspect <file> [--profile <profile.json>] [--explain]
-       loglens parse <file> [--schema <out.json>] [--profile <profile.json>]
+       loglens parse <file> [--schema <out.json>] [--profile <profile.json>] [--timezone ±HH:MM]
        loglens export <schema.json> --format regex|grok
 
 <file> may be `-` for stdin.
@@ -26,6 +26,7 @@ usage: loglens inspect <file> [--profile <profile.json>] [--explain]
   parse      structured events as JSON Lines on stdout
   --schema   write the detected schema as JSON; it is also a profile
   --profile  parse with a saved schema instead of discovering one
+  --timezone offset of local times in the file, completes normalized timestamps
   export     the schema's parser as a regex or Grok pattern on stdout,
              limitations on stderr";
 
@@ -37,18 +38,21 @@ struct Args<'a> {
     profile: Option<&'a str>,
     format: Option<&'a str>,
     explain: bool,
+    timezone: Option<&'a str>,
 }
 
 fn args(args: &[String]) -> Option<Args<'_>> {
     let (command, rest) = args.split_first()?;
     let (mut file, mut schema, mut profile, mut format) = (None, None, None, None);
     let mut explain = false;
+    let mut timezone = None;
     let mut it = rest.iter().map(String::as_str);
     while let Some(arg) = it.next() {
         let slot = match arg {
             "--schema" if command == "parse" => &mut schema,
             "--profile" if command != "export" => &mut profile,
             "--format" if command == "export" => &mut format,
+            "--timezone" if command == "parse" => &mut timezone,
             "--explain" if command == "inspect" => {
                 explain = true;
                 continue;
@@ -73,6 +77,7 @@ fn args(args: &[String]) -> Option<Args<'_>> {
         profile,
         format,
         explain,
+        timezone,
     })
 }
 
@@ -135,6 +140,15 @@ fn open(args: &Args) -> io::Result<(Structure, Events)> {
 
 fn parse(args: &Args) -> io::Result<()> {
     let (mut structure, mut events) = open(args)?;
+    if let Some(z) = args.timezone {
+        let zone = loglens::time::parse_zone(z).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("--timezone {z:?}: expected Z or ±HH:MM"),
+            )
+        })?;
+        structure.source.time_zone = Some(zone);
+    }
     let mut out = BufWriter::new(io::stdout().lock());
     let mut progress = Progress::new(&structure);
     output::write_events(

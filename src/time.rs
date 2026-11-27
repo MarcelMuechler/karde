@@ -17,6 +17,47 @@ pub struct Normalized {
     pub value: String,
     /// Year, date, time and zone were all in the original.
     pub complete: bool,
+    /// What was added from outside the value (#128): `"file_mtime"` (year), `"option"` (zone).
+    pub supplemented: Vec<&'static str>,
+}
+
+/// Information beyond the value that may complete a partial timestamp (#128).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Context {
+    /// Modification date (UTC) of the source file: year, month, day.
+    pub modified: Option<(i64, u32, u32)>,
+    /// Declared offset of the source's local times, `Z` or `±HH:MM`.
+    pub zone: Option<String>,
+}
+
+impl Context {
+    pub fn new(modified: Option<std::time::SystemTime>, zone: Option<&str>) -> Self {
+        let modified = modified
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| civil((d.as_secs() / 86_400) as i64));
+        Self {
+            modified,
+            zone: zone.map(String::from),
+        }
+    }
+}
+
+/// Calendar date of a day count since 1970-01-01 (H. Hinnant's `civil_from_days`).
+fn civil(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (yoe + era * 400 + i64::from(m <= 2), m, d)
+}
+
+/// A declared zone as `Z` or `±HH:MM`; `None` if it is neither.
+pub fn parse_zone(z: &str) -> Option<String> {
+    zone(z)
 }
 
 #[derive(Default)]
@@ -176,7 +217,24 @@ fn parse(ts: &str) -> Option<Parts> {
 
 /// ISO 8601 form of a timestamp value, or `None` if it is not fully understood.
 pub fn normalize(ts: &str) -> Option<Normalized> {
-    let p = parse(ts)?;
+    normalize_with(ts, &Context::default())
+}
+
+/// [`normalize`], completing a missing year from the file date and a missing zone from the
+/// declared one (#128). The year is the file's, or the year before for a date after the file's
+/// date (a December line in a file last written in January).
+pub fn normalize_with(ts: &str, ctx: &Context) -> Option<Normalized> {
+    let mut p = parse(ts)?;
+    let mut supplemented = Vec::new();
+    if let (None, Some((m, d)), Some((year, fm, fd))) = (&p.year, p.date, ctx.modified) {
+        let year = if (m, d) > (fm, fd) { year - 1 } else { year };
+        p.year = Some(year.to_string());
+        supplemented.push("file_mtime");
+    }
+    if let (None, Some(_), Some(z)) = (&p.zone, &p.time, &ctx.zone) {
+        p.zone = Some(z.clone());
+        supplemented.push("option");
+    }
     let mut value = match (&p.year, p.date) {
         (Some(y), Some((m, d))) => format!("{y}-{m:02}-{d:02}"),
         (None, Some((m, d))) => format!("--{m:02}-{d:02}"),
@@ -195,8 +253,12 @@ pub fn normalize(ts: &str) -> Option<Normalized> {
         value += z;
     }
     Some(Normalized {
-        complete: p.year.is_some() && p.time.is_some() && p.zone.is_some(),
+        complete: supplemented.is_empty()
+            && p.year.is_some()
+            && p.time.is_some()
+            && p.zone.is_some(),
         value,
+        supplemented,
     })
 }
 
@@ -257,6 +319,35 @@ mod tests {
         assert_eq!(n("20:01:03"), ok("20:01:03", false));
         assert_eq!(n("20:01:03.123456"), ok("20:01:03.123456", false));
         assert_eq!(n("2026-11-24"), ok("2026-11-24", false));
+    }
+
+    #[test]
+    fn supplemented_year_and_zone() {
+        let ctx = Context {
+            modified: Some((2026, 1, 15)),
+            zone: Some("+01:00".into()),
+        };
+        let s = |ts| normalize_with(ts, &ctx).map(|n| (n.value, n.complete, n.supplemented));
+        assert_eq!(
+            s("Jan  5 07:02:08"),
+            Some((
+                "2026-01-05T07:02:08+01:00".into(),
+                false,
+                vec!["file_mtime", "option"]
+            ))
+        );
+        // After the file date: the year before.
+        assert_eq!(s("Dec 31 23:59:59").unwrap().0, "2025-12-31T23:59:59+01:00");
+        // Present parts are never replaced.
+        assert_eq!(
+            s("2015-10-18 18:01:47,978 +0100"),
+            Some(("2015-10-18T18:01:47.978+01:00".into(), true, vec![]))
+        );
+        assert_eq!(s("2015-10-18 18:01:47").unwrap().2, vec!["option"]);
+        assert_eq!(civil(0), (1970, 1, 1));
+        assert_eq!(civil(20_000), (2024, 10, 4));
+        assert_eq!(parse_zone("+0530"), Some("+05:30".into()));
+        assert_eq!(parse_zone("Europe/Berlin"), None);
     }
 
     #[test]

@@ -11,8 +11,10 @@
 //! ```
 //!
 //! `normalized` holds normalized forms of field values where they are understood, keyed like
-//! `fields` (#14): timestamps as `{"value": ISO 8601, "status": "complete" | "partial"}`
-//! (see [`crate::time`]); a partial value contains only what the original has. Levels as one of
+//! `fields` (#14): timestamps as `{"value": ISO 8601, "status": "complete" | "partial" |
+//! "supplemented"}` (see [`crate::time`]); a partial value contains only what the original has, a
+//! supplemented one names what completed it in `"from"`: `"file_mtime"` (year), `"option"`
+//! (declared zone). Levels as one of
 //! `trace`, `debug`, `info`, `notice`, `warning`, `error`, `critical`, `alert`, `emergency` (#15).
 //!
 //! `pairs` holds `key=value` pairs found in the message (#18, see
@@ -93,7 +95,11 @@ pub fn event(structure: &Structure, lines: &[RawLine], event: &Event) -> J {
                     out.insert("pairs".into(), J::Object(pairs));
                 }
             }
-            let normalized = normalized(fields, &event.values);
+            let ctx = time::Context::new(
+                structure.source.modified,
+                structure.source.time_zone.as_deref(),
+            );
+            let normalized = normalized(fields, &event.values, &ctx);
             if !normalized.is_empty() {
                 out.insert("normalized".into(), J::Object(normalized));
             }
@@ -124,15 +130,27 @@ pub fn event(structure: &Structure, lines: &[RawLine], event: &Event) -> J {
 }
 
 /// Normalized forms of top-level field values (#14); the original values stay in `fields`.
-fn normalized(fields: &[FieldDef], values: &[Option<Value>]) -> Map<String, J> {
+fn normalized(
+    fields: &[FieldDef],
+    values: &[Option<Value>],
+    ctx: &time::Context,
+) -> Map<String, J> {
     let mut out = Map::new();
     for (f, v) in fields.iter().zip(values) {
         let Some(Value::Str(s)) = v else { continue };
         if f.data_type == DataType::Timestamp
-            && let Some(n) = time::normalize(s)
+            && let Some(n) = time::normalize_with(s, ctx)
         {
-            let status = if n.complete { "complete" } else { "partial" };
-            out.insert(f.name.clone(), json!({"value": n.value, "status": status}));
+            let status = match (n.complete, n.supplemented.is_empty()) {
+                (true, _) => "complete",
+                (false, true) => "partial",
+                (false, false) => "supplemented",
+            };
+            let mut v = json!({"value": n.value, "status": status});
+            if !n.supplemented.is_empty() {
+                v["from"] = json!(n.supplemented);
+            }
+            out.insert(f.name.clone(), v);
         }
         if f.data_type == DataType::Level
             && let Some(level) = tokens::level(s)
