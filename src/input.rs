@@ -51,16 +51,13 @@ impl Input {
     /// A regular file read past its current end (#24): at the end, reading waits for more data
     /// instead of ending, so it never ends.
     pub(crate) fn follow(path: &Path) -> io::Result<Self> {
-        let caps = Capabilities {
-            seekable: false,
-            rereadable: false,
-            size: None,
-        };
-        let reader = Box::new(BufReader::with_capacity(
+        // Sniffed on the current content: reading ahead on a followed file would wait for data.
+        let mut input = Self::open(path)?;
+        input.reader = Box::new(BufReader::with_capacity(
             64 * 1024,
             Follow(File::open(path)?),
         ));
-        Self::new(path.display().to_string(), caps, reader)
+        Ok(input)
     }
 
     /// For tests and embedding: a source from any reader.
@@ -78,6 +75,7 @@ impl Input {
         mut capabilities: Capabilities,
         mut reader: Box<dyn BufRead>,
     ) -> io::Result<Self> {
+        reader = buffered(reader)?;
         let compression = sniff_compression(reader.fill_buf()?);
         if compression != Compression::None {
             // Offsets refer to the decompressed stream; regions cannot be sampled by seeking.
@@ -88,6 +86,7 @@ impl Input {
                 _ => Box::new(BufReader::new(Zstd::new(reader))),
             };
         }
+        reader = buffered(reader)?;
         let encoding = sniff_encoding(reader.fill_buf()?);
         let source = Source {
             name,
@@ -182,6 +181,33 @@ impl Read for Zstd {
 }
 
 /// Detection by magic bytes, not by file extension.
+/// Bytes the sniffers should see at once.
+const SNIFF_BYTES: usize = 4096;
+
+/// A reader whose next `fill_buf` holds at least [`SNIFF_BYTES`] bytes, or everything up to the
+/// end (#94): a pipe may deliver fewer bytes per read than a magic number or BOM is long.
+/// The bytes read ahead are replayed unchanged.
+fn buffered(mut reader: Box<dyn BufRead>) -> io::Result<Box<dyn BufRead>> {
+    if reader.fill_buf()?.len() >= SNIFF_BYTES {
+        return Ok(reader);
+    }
+    let mut head = Vec::new();
+    while head.len() < SNIFF_BYTES {
+        let buf = match reader.fill_buf() {
+            Ok(buf) => buf,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        if buf.is_empty() {
+            break;
+        }
+        let n = buf.len();
+        head.extend_from_slice(buf);
+        reader.consume(n);
+    }
+    Ok(Box::new(io::Cursor::new(head).chain(reader)))
+}
+
 fn sniff_compression(head: &[u8]) -> Compression {
     match head {
         [0x1f, 0x8b, ..] => Compression::Gzip,
@@ -364,5 +390,37 @@ mod tests {
     #[test]
     fn empty_input_is_fine() {
         assert!(Input::from_reader("empty", &b""[..]).is_ok());
+    }
+
+    /// A reader that returns one byte per read, like a slow pipe.
+    struct Trickle(Vec<u8>, usize);
+
+    impl Read for Trickle {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let Some(&b) = self.0.get(self.1).filter(|_| !buf.is_empty()) else {
+                return Ok(0);
+            };
+            buf[0] = b;
+            self.1 += 1;
+            Ok(1)
+        }
+    }
+
+    #[test]
+    fn short_reads_still_show_magic_bytes_and_boms() {
+        let gzip = vec![
+            0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        ];
+        let input = Input::from_reader("pipe", Trickle(gzip, 0)).unwrap();
+        assert_eq!(input.source.compression, Compression::Gzip);
+        let input = Input::from_reader("pipe", Trickle(b"\xff\xfea\0\n\0".to_vec(), 0)).unwrap();
+        assert_eq!(input.source.encoding, "UTF-16LE");
+        // Every byte is replayed.
+        let mut out = Vec::new();
+        let input = Input::from_reader("pipe", Trickle(b"ab\ncd".to_vec(), 0)).unwrap();
+        input.into_reader().read_to_end(&mut out).unwrap();
+        assert_eq!(out, b"ab\ncd");
+        let input = Input::from_reader("pipe", Trickle(Vec::new(), 0)).unwrap();
+        assert_eq!(input.source.compression, Compression::None);
     }
 }
