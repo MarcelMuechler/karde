@@ -18,6 +18,7 @@ const TOP_TEMPLATES: usize = 10;
 const USAGE: &str = "\
 usage: loglens inspect <file> [--profile <profile.json>] [--explain]
        loglens parse <file> [--schema <out.json>] [--profile <profile.json>] [--timezone ±HH:MM]
+       loglens tail <file> [--profile <profile.json>] [--timezone ±HH:MM]
        loglens export <schema.json> --format regex|grok|vrl
 
 <file> may be `-` for stdin.
@@ -27,6 +28,7 @@ usage: loglens inspect <file> [--profile <profile.json>] [--explain]
   --schema   write the detected schema as JSON; it is also a profile
   --profile  parse with a saved schema instead of discovering one
   --timezone offset of local times in the file, completes normalized timestamps
+  tail       like parse, then waits for lines appended to the file
   export     the schema's parser as a regex, Grok pattern or VRL program on stdout,
              limitations on stderr";
 
@@ -52,7 +54,7 @@ fn args(args: &[String]) -> Option<Args<'_>> {
             "--schema" if command == "parse" => &mut schema,
             "--profile" if command != "export" => &mut profile,
             "--format" if command == "export" => &mut format,
-            "--timezone" if command == "parse" => &mut timezone,
+            "--timezone" if command == "parse" || command == "tail" => &mut timezone,
             "--explain" if command == "inspect" => {
                 explain = true;
                 continue;
@@ -66,7 +68,7 @@ fn args(args: &[String]) -> Option<Args<'_>> {
         slot.replace(it.next()?).is_none().then_some(())?;
     }
     let ok = match command.as_str() {
-        "inspect" | "parse" => true,
+        "inspect" | "parse" | "tail" => true,
         "export" => format.is_some(),
         _ => false,
     };
@@ -132,6 +134,10 @@ fn export(args: &Args) -> io::Result<()> {
 
 /// Discovers the structure, or takes it from the profile.
 fn open(args: &Args) -> io::Result<(Structure, Events)> {
+    if args.command == "tail" {
+        let profile = args.profile.map(read_profile).transpose()?;
+        return loglens::discover::follow(Path::new(args.file), profile);
+    }
     let input = Input::open(Path::new(args.file))?;
     let Some(path) = args.profile else {
         return discover(input);
@@ -150,7 +156,11 @@ fn parse(args: &Args) -> io::Result<()> {
         })?;
         structure.source.time_zone = Some(zone);
     }
-    let mut out = BufWriter::new(io::stdout().lock());
+    // Followed events are shown as they come: stdout itself flushes per line.
+    let mut out: Box<dyn Write> = match args.command {
+        "tail" => Box::new(io::stdout().lock()),
+        _ => Box::new(BufWriter::new(io::stdout().lock())),
+    };
     let mut progress = Progress::new(&structure);
     output::write_events(
         &mut out,

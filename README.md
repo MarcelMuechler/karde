@@ -17,6 +17,7 @@ events.
 loglens inspect app.log [--explain]                      # What is in this file (and why)?
 loglens parse app.log --schema schema.json               # Structured events as JSON Lines on stdout
 loglens parse other.log --profile schema.json            # Reuse the schema, no discovery
+loglens tail app.log                                     # Like parse, then follows appended lines
 loglens export schema.json --format regex|grok|vrl       # The parser for other tools
 ```
 
