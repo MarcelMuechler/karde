@@ -18,6 +18,13 @@ use crate::tokens;
 /// Upper bound of templates. When it is reached, messages that fit no template get none
 /// instead of growing memory without bound.
 pub const MAX_TEMPLATES: usize = 10_000;
+/// Messages with more whitespace-separated words get no template (#89): every word costs a slot
+/// and type counts (≈ 270 bytes measured), so a 1 MiB message alone could hold hundreds of MB.
+/// Loghub messages have at most 123.
+pub const MAX_UNITS: usize = 512;
+/// Upper bound of slots over all templates (#89), ≈ 135 MB at the measured cost. Typical logs
+/// stay far below (10 000 templates of 15 words are 150 000 slots).
+pub const MAX_SLOTS: usize = 500_000;
 /// Leading tokens that select the group (Drain's tree depth minus the length level and root).
 const PREFIX: usize = 2;
 /// Minimum share of equal literal tokens to join a template.
@@ -219,6 +226,10 @@ impl Cluster {
 pub struct Drain {
     clusters: Vec<Cluster>,
     groups: HashMap<(usize, Vec<String>), Vec<usize>>,
+    /// Slots over all clusters, bounded by [`MAX_SLOTS`].
+    slots: usize,
+    /// Messages that got no template because of a limit.
+    unmined: u64,
 }
 
 /// Group key token: parameters and tokens with digits vary too often to select a group
@@ -232,9 +243,24 @@ fn key_token(unit: &Unit) -> String {
 }
 
 impl Drain {
-    /// Adds a message and returns its template id, or `None` when the template limit is reached
-    /// and no existing template fits.
+    /// Adds a message and returns its template id, or `None` when it is over [`MAX_UNITS`], or
+    /// a limit ([`MAX_TEMPLATES`], [`MAX_SLOTS`]) is reached and no existing template fits.
     pub fn add(&mut self, message: &str) -> Option<usize> {
+        let id = self.mine(message);
+        self.unmined += u64::from(id.is_none());
+        id
+    }
+
+    /// Messages that got no template because of a limit: the template list is incomplete.
+    pub fn unmined(&self) -> u64 {
+        self.unmined
+    }
+
+    fn mine(&mut self, message: &str) -> Option<usize> {
+        // Counted before anything is allocated per word.
+        if message.split_whitespace().nth(MAX_UNITS).is_some() {
+            return None;
+        }
         let units = units(message);
         let key = (
             units.len(),
@@ -263,9 +289,14 @@ impl Drain {
                 }
                 id
             }
-            None if self.clusters.len() >= MAX_TEMPLATES => return None,
+            None if self.clusters.len() >= MAX_TEMPLATES
+                || self.slots + units.len() > MAX_SLOTS =>
+            {
+                return None;
+            }
             None => {
                 let id = self.clusters.len();
+                self.slots += units.len();
                 self.clusters.push(Cluster {
                     slots: units.iter().map(|u| u.slot.clone()).collect(),
                     types: vec![TypeCounts::default(); units.len()],
@@ -657,6 +688,32 @@ mod tests {
         assert_eq!(d.groups.len(), groups);
         // Existing templates still match.
         assert_eq!(d.add("a end"), Some(0));
+    }
+
+    #[test]
+    fn long_messages_and_slot_budget() {
+        let mut d = Drain::default();
+        let long = vec!["a"; MAX_UNITS + 1].join(" ");
+        assert_eq!(d.add(&long), None);
+        assert_eq!(d.add(&long[2..]), Some(0), "MAX_UNITS words are fine");
+        // Fill the slot budget with distinct long templates.
+        let mut n = 1;
+        while d.slots + MAX_UNITS <= MAX_SLOTS {
+            // Letters only: words with digits do not select a group.
+            let w: String = n
+                .to_string()
+                .bytes()
+                .map(|b| char::from(b - b'0' + b'c'))
+                .collect();
+            let m = format!("{w} {w} {}", vec!["b"; MAX_UNITS - 2].join(" "));
+            assert_eq!(d.add(&m), Some(n));
+            n += 1;
+        }
+        let m = format!("zz zz {}", vec!["b"; MAX_UNITS - 2].join(" "));
+        assert_eq!(d.add(&m), None);
+        assert_eq!(d.unmined(), 2);
+        // Existing templates still match.
+        assert_eq!(d.add(&long[2..]), Some(0));
     }
 
     #[test]

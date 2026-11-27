@@ -201,6 +201,9 @@ fn parse(args: &Args) -> io::Result<()> {
     )?;
     progress.done();
     out.flush()?;
+    if let Some(note) = unmined(&events) {
+        eprintln!("note: {note}");
+    }
     // Templates are complete only after the last event, so the schema is written last.
     if let Some(path) = args.schema {
         structure.templates = events.templates();
@@ -210,6 +213,17 @@ fn parse(args: &Args) -> io::Result<()> {
         w.flush()?;
     }
     Ok(())
+}
+
+/// Saturation of the template miner (#89), if any message got no template because of a limit.
+fn unmined(events: &Events) -> Option<String> {
+    let n = events.miner().unmined();
+    (n > 0).then(|| {
+        format!(
+            "{n} messages without template: over {} words or the template memory limit reached",
+            loglens::drain::MAX_UNITS
+        )
+    })
 }
 
 /// Percentage on stderr for long runs (#47): only on a terminal and with a known size.
@@ -273,6 +287,9 @@ fn inspect(args: &Args) -> io::Result<()> {
     structure.templates = events.templates();
     let mut out = io::stdout().lock();
     write!(out, "{}", summary(&structure, counts))?;
+    if let Some(note) = unmined(&events) {
+        writeln!(out, "  {note}")?;
+    }
     if args.explain {
         write!(out, "{}", explain(&structure, events.explanation()))?;
     }
