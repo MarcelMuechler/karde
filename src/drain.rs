@@ -187,6 +187,23 @@ impl Cluster {
         let params = self.slots.iter().filter(|s| **s == Slot::Param).count();
         (equal as f32 / self.slots.len().max(1) as f32, params)
     }
+
+    /// The message has exactly this template's shape: equal literals and keys, parameters of the
+    /// same type in the same punctuation. Such a message belongs here even when it has too few
+    /// literals for [`SIMILARITY`], e.g. `42` or `200 350ms` (#77).
+    fn same_shape(&self, units: &[Unit]) -> bool {
+        self.slots.len() == units.len()
+            && self
+                .slots
+                .iter()
+                .zip(units)
+                .zip(&self.types)
+                .all(|((s, u), t)| {
+                    *s == u.slot
+                        && (!matches!(s, Slot::Param | Slot::Wrapped(..))
+                            || discriminant(&t.get()) == discriminant(&u.ty))
+                })
+    }
 }
 
 /// Online template miner.
@@ -223,7 +240,13 @@ impl Drain {
             .map(|&id| (id, self.clusters[id].similarity(&units)))
             .max_by(|a, b| a.1.0.total_cmp(&b.1.0).then(a.1.1.cmp(&b.1.1)))
             .filter(|(_, (sim, _))| *sim >= SIMILARITY || units.is_empty())
-            .map(|(id, _)| id);
+            .map(|(id, _)| id)
+            .or_else(|| {
+                group
+                    .iter()
+                    .copied()
+                    .find(|&id| self.clusters[id].same_shape(&units))
+            });
         let id = match best {
             Some(id) => {
                 let cluster = &mut self.clusters[id];
@@ -497,5 +520,26 @@ mod tests {
         assert_eq!(d.groups.len(), groups);
         // Existing templates still match.
         assert_eq!(d.add("a end"), Some(0));
+    }
+
+    #[test]
+    fn parameter_only_messages_join_their_template() {
+        let mut d = Drain::default();
+        let ids: Vec<_> = [
+            "42",
+            "42",
+            "7",
+            "200 350ms",
+            "201 12ms",
+            "1.5",
+            "a 1 2 3 4",
+            "a 5 6 7 8",
+        ]
+        .iter()
+        .map(|m| d.add(m).unwrap())
+        .collect();
+        assert_eq!(ids, [0, 0, 0, 1, 1, 2, 3, 3]);
+        // Same punctuation, other type: no match.
+        assert_ne!(d.add("[42]"), d.add("[10.0.0.1]"));
     }
 }
