@@ -117,7 +117,12 @@ fn units(message: &str) -> Vec<Unit<'_>> {
             continue;
         }
         let word = words[i];
-        let ty = tokens::classify(word);
+        // A level word in a message is mostly prose (`in error state`): it stays literal and
+        // becomes a parameter only when it varies, like any word (#84).
+        let ty = match tokens::classify(word) {
+            DataType::Level => DataType::String,
+            ty => ty,
+        };
         // A typed value in punctuation (`[uuid]`, `(10.0.0.1)`, `42,`) varies like the value
         // itself; the punctuation stays literal (#123).
         let inner = word.trim_matches(|c| "[](){},;:'\"".contains(c));
@@ -547,6 +552,20 @@ mod tests {
         drain.add("copy from 1 to 2 from 3");
         drain.add("copy from 4 to 5 from 6");
         assert_eq!(param_names(&drain.templates()[2]), [None, n("to"), None]);
+    }
+
+    #[test]
+    fn level_words_stay_literal_until_they_vary() {
+        let (_, templates) = mine(&[
+            "worker 1 in error state",
+            "worker 2 in error state",
+            "set log level to debug now",
+            "set log level to warning now",
+        ]);
+        assert_eq!(
+            templates,
+            ["worker <*> in error state", "set log level to <*> now"]
+        );
     }
 
     #[test]
