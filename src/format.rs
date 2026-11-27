@@ -176,6 +176,68 @@ pub fn detect_explained(sample: &[&str]) -> (Option<Detection>, Vec<(Format, f32
     (detection, tried)
 }
 
+/// Most schemas per source (#62).
+const MAX_SCHEMAS: usize = 4;
+/// Fewest lines of one layout a further text or logfmt schema is derived from (#62). Formats
+/// whose syntax defines the fields (JSON, syslog, CEF, …) need no minimum.
+// ponytail: fixed; calibration belongs to #63.
+const MIN_GROUP: usize = 3;
+/// Leading tokens whose shapes form a layout.
+const SIGNATURE_TOKENS: usize = 2;
+
+/// Layout of a line for grouping a mixed file: the known format that parses it, else the shapes
+/// of its first tokens.
+#[derive(PartialEq)]
+enum Layout {
+    Format(Format),
+    Text(Vec<text::Shape>),
+}
+
+fn layout(line: &str) -> Layout {
+    match PARSERS.iter().find(|p| p.parse(line).is_some()) {
+        Some(p) => Layout::Format(p.format()),
+        None => Layout::Text(text::signature(line, SIGNATURE_TOKENS)),
+    }
+}
+
+/// All formats of a sample (#62): [`detect_explained`] on the whole sample, then the lines no
+/// schema parses are grouped by [`layout`] and each group, largest first, is detected on its
+/// own with the same thresholds. A file in one format gets one schema as before.
+pub fn detect_all(sample: &[&str]) -> (Vec<Detection>, Vec<(Format, f32)>) {
+    let (first, scores) = detect_explained(sample);
+    let mut found: Vec<Detection> = first.into_iter().collect();
+    let parsed = |found: &[Detection], l: &str| found.iter().any(|d| d.parser.parse(l).is_some());
+    let mut groups: Vec<(Layout, Vec<&str>)> = Vec::new();
+    for &line in sample {
+        if line.trim().is_empty() || parsed(&found, line) {
+            continue;
+        }
+        let key = layout(line);
+        match groups.iter_mut().find(|(k, _)| *k == key) {
+            Some((_, g)) => g.push(line),
+            None => groups.push((key, vec![line])),
+        }
+    }
+    groups.sort_by_key(|(_, g)| std::cmp::Reverse(g.len()));
+    for (key, group) in groups {
+        if found.len() >= MAX_SCHEMAS {
+            break;
+        }
+        let min = match key {
+            Layout::Format(f) if f != Format::Logfmt => 1,
+            _ => MIN_GROUP,
+        };
+        // A schema of an earlier group may already parse some of these lines.
+        let group: Vec<&str> = group.into_iter().filter(|l| !parsed(&found, l)).collect();
+        if group.len() >= min
+            && let Some(d) = detect(&group)
+        {
+            found.push(d);
+        }
+    }
+    (found, scores)
+}
+
 /// Why a field has its type (#48): how often it occurs in the sample, values that fit the
 /// type and values that do not.
 #[derive(Debug, Clone, PartialEq)]

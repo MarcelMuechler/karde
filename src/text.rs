@@ -253,7 +253,16 @@ fn column_boundary(lines: &[(&str, Vec<Token>)]) -> Option<Boundary> {
 }
 
 /// What alignment compares: token kind and value type.
-type Shape = (Kind, Discriminant<DataType>);
+pub(crate) type Shape = (Kind, Discriminant<DataType>);
+
+/// Shapes of the first `n` tokens of a line: groups lines of a mixed file by layout (#62).
+pub(crate) fn signature(line: &str, n: usize) -> Vec<Shape> {
+    tokenize(line)
+        .into_iter()
+        .take(n)
+        .map(|t| shape(line, t))
+        .collect()
+}
 
 fn shape(line: &str, t: Token) -> Shape {
     (t.kind, discriminant(&tokens::classify(t.value(line))))

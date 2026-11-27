@@ -17,7 +17,7 @@ The benchmark runs them first (no download needed) and compares with `corpus-bas
 | RA | Raw accuracy: EA and the raw/structured decision agrees |
 | XA | Exact accuracy: RA and, for structured events, every expected field value is among the detected header fields and the message equals |
 
-`mixed` describes the ideal result (#62) and is expected to score low until then. `prose`, `code` and
+`mixed` mixes two text layouts and JSON (#62). `prose`, `code` and
 `commas` are negative examples without log structure: every line must stay raw.
 
 ## Quality: Loghub-2.0

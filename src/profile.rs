@@ -14,8 +14,17 @@ use crate::output::{PROFILE_VERSION, format_name, token_kind_name};
 
 type Result<T> = std::result::Result<T, String>;
 
-/// The schema of a profile document. Errors name what is missing or invalid.
+/// The schema of a profile document with exactly one. Errors name what is missing or invalid.
 pub fn read(doc: &J) -> Result<Schema> {
+    let mut schemas = read_all(doc)?;
+    match schemas.len() {
+        1 => Ok(schemas.remove(0)),
+        n => Err(format!("a profile needs exactly one schema, found {n}")),
+    }
+}
+
+/// All schemas of a profile document, in schema id order (#62): at least one.
+pub fn read_all(doc: &J) -> Result<Vec<Schema>> {
     match doc.get("version").and_then(J::as_u64) {
         Some(PROFILE_VERSION) => {}
         Some(v) => {
@@ -29,12 +38,13 @@ pub fn read(doc: &J) -> Result<Schema> {
         .get("schemas")
         .and_then(J::as_array)
         .ok_or("missing \"schemas\"")?;
-    let [schema] = schemas.as_slice() else {
-        return Err(format!(
-            "a profile needs exactly one schema, found {}",
-            schemas.len()
-        ));
-    };
+    if schemas.is_empty() {
+        return Err("a profile needs at least one schema, found 0".into());
+    }
+    schemas.iter().map(schema).collect()
+}
+
+fn schema(schema: &J) -> Result<Schema> {
     let format = str_of(schema, "format")?;
     let format = [
         Format::JsonLines,
@@ -300,7 +310,7 @@ mod tests {
                 json!({"version": 2, "schemas": [ok.clone()]}),
                 "unsupported profile version 2",
             ),
-            (json!({"version": 1, "schemas": []}), "exactly one schema"),
+            (json!({"version": 1, "schemas": []}), "at least one schema"),
             (
                 doc(json!({"format": "xml", "confidence": 1.0, "fields": []})),
                 "unknown format",
