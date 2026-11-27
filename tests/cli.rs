@@ -1,0 +1,137 @@
+//! The compiled `loglens` binary as a process (#102): exit codes, stdin, usage errors, the schema
+//! sidecar and a closed stdout. The library behind it is tested elsewhere.
+
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+fn loglens(args: &[&str], stdin: &[u8]) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_loglens"))
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(stdin).unwrap();
+    child.wait_with_output().unwrap()
+}
+
+fn golden(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/golden")
+        .join(name)
+}
+
+fn text(bytes: &[u8]) -> &str {
+    std::str::from_utf8(bytes).unwrap()
+}
+
+#[test]
+fn parse_from_stdin_equals_parse_from_file() {
+    let data = std::fs::read(golden("logfmt.log")).unwrap();
+    let file = golden("logfmt.log");
+    let from_file = loglens(&["parse", file.to_str().unwrap()], b"");
+    let from_stdin = loglens(&["parse", "-"], &data);
+    assert!(from_file.status.success() && from_stdin.status.success());
+    let lines = |o: &Output| text(&o.stdout).lines().count();
+    assert_eq!(lines(&from_file), lines(&from_stdin));
+    assert!(lines(&from_file) > 0);
+    // Only the source name differs, and it is not part of the events.
+    assert_eq!(from_file.stdout, from_stdin.stdout);
+}
+
+#[test]
+fn usage_errors_exit_2_and_io_errors_exit_1() {
+    for args in [
+        &[][..],
+        &["frobnicate", "x"],
+        &["parse"],
+        &["parse", "a", "b"],
+        &["parse", "x", "--nope"],
+    ] {
+        let out = loglens(args, b"");
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert!(text(&out.stderr).starts_with("usage:"), "{args:?}");
+    }
+    let out = loglens(&["inspect", "/does/not/exist.log"], b"");
+    assert_eq!(out.status.code(), Some(1));
+    assert!(text(&out.stderr).starts_with("loglens: "));
+    let out = loglens(&["parse", "-", "--timezone", "nowhere"], b"a=1\n");
+    assert_eq!(out.status.code(), Some(1));
+}
+
+#[test]
+fn schema_sidecar_is_a_profile_for_the_next_run() {
+    let dir = std::env::temp_dir().join(format!("loglens cli ü {}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let schema = dir.join("schema.json");
+    let log = golden("text.log");
+    let first = loglens(
+        &[
+            "parse",
+            log.to_str().unwrap(),
+            "--schema",
+            schema.to_str().unwrap(),
+        ],
+        b"",
+    );
+    assert!(first.status.success(), "{}", text(&first.stderr));
+    let again = loglens(
+        &[
+            "parse",
+            log.to_str().unwrap(),
+            "--profile",
+            schema.to_str().unwrap(),
+        ],
+        b"",
+    );
+    assert!(again.status.success());
+    let structured = |o: &Output| text(&o.stdout).matches("\"schema\":0").count();
+    assert_eq!(structured(&first), structured(&again));
+    let regex = loglens(
+        &["export", schema.to_str().unwrap(), "--format", "regex"],
+        b"",
+    );
+    assert!(regex.status.success() && regex.stdout.starts_with(b"^"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn raw_bytes_stay_raw_and_inspect_summarizes() {
+    let out = loglens(&["inspect", "-"], b"\xff\xfe\x00garbage\x80\n\x01\x02\n");
+    assert!(out.status.success());
+    assert!(text(&out.stdout).contains("not detected"));
+}
+
+#[test]
+fn closed_stdout_is_not_an_error() {
+    let mut data = Vec::new();
+    for i in 0..200_000 {
+        data.extend(format!("ts=2026-11-24T20:01:01Z level=info n={i}\n").bytes());
+    }
+    let mut child = Command::new(env!("CARGO_BIN_EXE_loglens"))
+        .args(["parse", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let writer = std::thread::spawn(move || {
+        let _ = stdin.write_all(&data);
+    });
+    let mut first = [0u8; 100];
+    child
+        .stdout
+        .as_mut()
+        .unwrap()
+        .read_exact(&mut first)
+        .unwrap();
+    drop(child.stdout.take());
+    let status = child.wait().unwrap();
+    writer.join().unwrap();
+    let mut err = String::new();
+    child.stderr.unwrap().read_to_string(&mut err).unwrap();
+    assert!(status.success(), "{status:?} {err}");
+}

@@ -15,7 +15,9 @@ use crate::model::Source;
 
 /// Upper bound of sampled lines.
 pub const SAMPLE_LINES: usize = 10_000;
-/// Upper bound of sampled bytes (each line counts with at most the analysis limit).
+/// Upper bound of sampled bytes, the raw bytes of the lines (each line counts with at most the
+/// analysis limit). A hard bound (#95); the decoded text of the sample comes on top, at most
+/// about twice as much for UTF-16 or Latin-1.
 pub const SAMPLE_BYTES: usize = 16 * 1024 * 1024;
 /// Regions of a regular file: start, middle, end.
 const REGIONS: usize = 3;
@@ -37,25 +39,27 @@ pub struct Sampled {
 #[derive(Clone, Copy)]
 struct Budget(usize, usize);
 
-/// Reads lines until the budget is used up. `true` if the input ended first.
+/// Reads lines until the budget is used up. Returns whether the input ended first, and how many
+/// of the lines in `out` are within the budget: a line that would exceed it is still read (it
+/// must be replayed), but not sampled.
 fn fill(
     lines: &mut impl Iterator<Item = io::Result<RawLine>>,
     Budget(max_lines, max_bytes): Budget,
     out: &mut Vec<RawLine>,
-) -> io::Result<bool> {
+) -> io::Result<(bool, usize)> {
     let mut bytes = 0;
     for _ in 0..max_lines {
-        if bytes >= max_bytes {
-            return Ok(false);
-        }
         let Some(line) = lines.next() else {
-            return Ok(true);
+            return Ok((true, out.len()));
         };
         let line = line?;
         bytes += line.bytes.len();
         out.push(line);
+        if bytes > max_bytes {
+            return Ok((false, out.len() - 1));
+        }
     }
-    Ok(false)
+    Ok((false, out.len()))
 }
 
 /// The line's text, if it can be parsed: complete and validly decoded.
@@ -83,9 +87,9 @@ impl Sampled {
         let mut rest =
             Lines::new(input.into_reader(), DEFAULT_MAX_LINE_LEN).with_encoding(encoding);
         let mut head = Vec::new();
-        let ended = fill(&mut rest, budget, &mut head)?;
+        let (ended, within) = fill(&mut rest, budget, &mut head)?;
         let mut sample = Vec::new();
-        let mut excluded = add(&head, &mut sample);
+        let mut excluded = add(&head[..within], &mut sample);
 
         if let (false, Some(path), Some(size)) = (ended, &path, source.capabilities.size) {
             // The head's byte length estimates how long a region is, so the last region can
@@ -133,7 +137,9 @@ fn sample_region(
         .with_encoding(encoding)
         .skip(1);
     let mut region = Vec::new();
-    fill(&mut lines, budget, &mut region)?;
+    let (_, within) = fill(&mut lines, budget, &mut region)?;
+    // Regions are only sampled, not replayed: a line over the budget is just dropped.
+    region.truncate(within);
     Ok(region)
 }
 
@@ -213,5 +219,17 @@ mod tests {
         let sampled = Sampled::take(Input::open(&path).unwrap()).unwrap();
         std::fs::remove_file(&path).unwrap();
         assert_eq!(sampled.sample.len(), 100);
+    }
+
+    #[test]
+    fn byte_budget_is_a_hard_bound() {
+        let data = "123456789\n".repeat(10);
+        let mut lines = Lines::new(data.as_bytes(), DEFAULT_MAX_LINE_LEN);
+        let mut out = Vec::new();
+        let (ended, within) = fill(&mut lines, Budget(100, 25), &mut out).unwrap();
+        // 9 bytes per line: the third line would make 27 > 25; it is read for replay only.
+        assert_eq!((ended, within, out.len()), (false, 2, 3));
+        let (ended, within) = fill(&mut lines, Budget(100, 1000), &mut out).unwrap();
+        assert_eq!((ended, within, out.len()), (true, 10, 10));
     }
 }

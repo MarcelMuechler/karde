@@ -30,7 +30,8 @@ cargo run --release --example benchmark -- --check      # exit 1 on any regressi
 ```
 
 Data: the 14 Loghub-2.0 `2k_dataset`s with the corrected ground truth
-(`*_structured_corrected.csv`) from https://github.com/logpai/loghub-2.0.
+(`*_structured_corrected.csv`) from https://github.com/logpai/loghub-2.0, pinned to one upstream
+revision and checked against `loghub.sha256` (#80).
 Loghub datasets are free for research and academic work; see https://github.com/logpai/loghub.
 
 | Metric | Meaning |
