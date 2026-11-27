@@ -11,7 +11,7 @@ pub mod logfmt;
 pub mod syslog;
 
 use std::collections::HashMap;
-use std::mem::discriminant;
+use std::mem::{Discriminant, discriminant};
 
 use crate::model::{
     Confidence, DataType, Event, FieldDef, Format, ParserSpec, Schema, SchemaId, Span, Validation,
@@ -343,12 +343,11 @@ fn infer_type(values: &[&Value]) -> (DataType, Confidence) {
             *k = DataType::Float;
         }
     }
-    let count = |k: &DataType| {
-        kinds
-            .iter()
-            .filter(|o| discriminant(*o) == discriminant(k))
-            .count()
-    };
+    let mut counts: HashMap<Discriminant<DataType>, usize> = HashMap::new();
+    for k in &kinds {
+        *counts.entry(discriminant(k)).or_default() += 1;
+    }
+    let count = |k: &DataType| counts[&discriminant(k)];
     let top = kinds.iter().max_by_key(|k| count(k)).unwrap().clone();
     let share = count(&top) as f32 / kinds.len() as f32;
     let all_text = values.iter().all(|v| matches!(v, Value::Str(_)));
