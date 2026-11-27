@@ -106,12 +106,14 @@ fn raw_bytes_stay_raw_and_inspect_summarizes() {
 
 #[test]
 fn closed_stdout_is_not_an_error() {
+    // An interrupted stream writes no schema (#97): its templates would be incomplete.
+    let schema = std::env::temp_dir().join(format!("loglens closed {}.json", std::process::id()));
     let mut data = Vec::new();
     for i in 0..200_000 {
         data.extend(format!("ts=2026-11-24T20:01:01Z level=info n={i}\n").bytes());
     }
     let mut child = Command::new(env!("CARGO_BIN_EXE_loglens"))
-        .args(["parse", "-"])
+        .args(["parse", "-", "--schema", schema.to_str().unwrap()])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -134,6 +136,7 @@ fn closed_stdout_is_not_an_error() {
     let mut err = String::new();
     child.stderr.unwrap().read_to_string(&mut err).unwrap();
     assert!(status.success(), "{status:?} {err}");
+    assert!(!schema.exists());
 }
 
 #[test]

@@ -37,6 +37,24 @@
 //! {"line":4,"offset":30,"len":52,"schema":0,"fields":{…},"template":1,"continuation":["\tat a.B.c(B.java:1)"]}
 //! ```
 
+//!
+//! # Contract (#97)
+//!
+//! Events and the schema document form one contract with one version, the schema's
+//! `"version"` ([`CONTRACT_VERSION`]). Event lines carry no version of their own; a consumer that
+//! needs it reads the schema written with `parse --schema`.
+//!
+//! - **Compatible changes** keep the version: new optional keys in events or the schema (as
+//!   `params`, #87), new formats, types or meanings. Consumers ignore keys they do not know.
+//! - **Incompatible changes** raise it: removed or renamed keys, a changed meaning of a key.
+//!   Reading a profile of another version fails with a message naming both versions.
+//! - **Ids** (`schema`, `template`) index the schema document of the same run, nothing else.
+//!   Across runs, templates are identified by `fingerprint`.
+//! - **Completion:** templates are final only after the last event, so the schema is written
+//!   after the event stream. If a run is interrupted (error, closed stdout, Ctrl-C), no schema is
+//!   written; events already written stay valid, but their template ids cannot be resolved.
+//! - **Raw events** keep the original bytes as described above; nothing is dropped.
+
 use std::io::{self, Write};
 
 use serde_json::{Map, Value as J, json};
@@ -50,8 +68,9 @@ use crate::model::{
 };
 use crate::{time, tokens};
 
-/// Version of the schema document as a profile (#49). Reading rejects other versions.
-pub const PROFILE_VERSION: u64 = 1;
+/// Version of the output contract: schema document, profile (#49) and event lines (#97).
+/// Reading a profile rejects other versions.
+pub const CONTRACT_VERSION: u64 = 1;
 
 /// Confidences rounded to 4 digits, so f32 noise does not show up as `0.8999999761581421`.
 fn confidence(c: Confidence) -> J {
@@ -389,7 +408,7 @@ pub fn schema(structure: &Structure) -> J {
         })
         .collect();
     json!({
-        "version": PROFILE_VERSION,
+        "version": CONTRACT_VERSION,
         "source": {"name": structure.source.name, "encoding": structure.source.encoding},
         "schemas": schemas,
         "templates": templates,
