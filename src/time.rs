@@ -160,6 +160,14 @@ fn parse(ts: &str) -> Option<Parts> {
             parts.year = Some(y.to_string());
             rest = &rest[1..];
         }
+    } else if let Some(m) = MONTHS.iter().position(|m| rest.get(1) == Some(m)) {
+        // `24 Nov 2026 10:00:07` (#157).
+        parts.date = Some((m as u32 + 1, number(first, 1..=2, 31)?));
+        let year = rest.get(2)?;
+        number(year, 4..=4, 9999)?;
+        parts.year = Some(year.to_string());
+        time_text = Some(rest.get(3)?);
+        rest = &rest[4..];
     } else if let Some((y, m, d, after)) = ymd(first) {
         parts.year = Some(y);
         parts.date = Some((m, d));
@@ -294,6 +302,12 @@ mod tests {
             ok("2015-07-29T17:41:44.747", false)
         );
         assert_eq!(n("2026/11/24 20:01:01"), ok("2026-11-24T20:01:01", false));
+        assert_eq!(
+            n("24 Nov 2026 00:00:07.635"),
+            ok("2026-11-24T00:00:07.635", false)
+        );
+        // Month-day or day-month: ambiguous.
+        assert_eq!(n("11-24 00:00:07.177"), None);
         assert_eq!(n("Jun 14 15:16:01"), ok("--06-14T15:16:01", false));
         assert_eq!(n("Feb  5 07:02:08"), ok("--02-05T07:02:08", false));
         assert_eq!(

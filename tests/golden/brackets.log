@@ -1,0 +1,5 @@
+[2026-11-24T10:00:07,750][ERROR][o.e.c.m.Meta] [node-3] retrying, attempt 1 of 5
+[2026-11-24T10:00:14,115][INFO ][o.e.c.r.Alloc] [node-2] cluster health changed
+[2026-11-24T10:00:15,001][WARN ][o.e.c.m.Meta] [node-1] retrying, attempt 2 of 5
+[2026-11-24T10:00:16,320][INFO ][o.e.c.r.Alloc] [node-2] cluster health changed
+[2026-11-24T10:00:21,999][ERROR][o.e.c.m.Meta] [node-3] retrying, attempt 3 of 5

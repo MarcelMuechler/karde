@@ -1,0 +1,135 @@
+{
+  "version": 1,
+  "source": {
+    "name": "brackets.log",
+    "encoding": "UTF-8"
+  },
+  "schemas": [
+    {
+      "format": "text",
+      "confidence": 1.0,
+      "validation": {
+        "lines": 2,
+        "fit": 1.0
+      },
+      "message": "message",
+      "fields": [
+        {
+          "name": "field_1",
+          "type": "timestamp",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0,
+          "semantic": {
+            "meaning": "timestamp",
+            "confidence": 1.0
+          }
+        },
+        {
+          "name": "field_2",
+          "type": "level",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0,
+          "semantic": {
+            "meaning": "level",
+            "confidence": 1.0
+          }
+        },
+        {
+          "name": "field_3",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "field_4",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "message",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        }
+      ],
+      "parser": {
+        "boundary": {
+          "after": "bracket",
+          "k": 4
+        },
+        "columns": [
+          {
+            "token": "bracket",
+            "type": "timestamp",
+            "optional": false,
+            "split": false,
+            "extras_before": 0,
+            "separators": [],
+            "words": 1
+          },
+          {
+            "token": "bracket",
+            "type": "level",
+            "optional": false,
+            "split": false,
+            "extras_before": 0,
+            "separators": [],
+            "words": 2
+          },
+          {
+            "token": "bracket",
+            "type": "string",
+            "optional": false,
+            "split": false,
+            "extras_before": 0,
+            "separators": [],
+            "words": 1
+          },
+          {
+            "token": "bracket",
+            "type": "string",
+            "optional": false,
+            "split": false,
+            "extras_before": 0,
+            "separators": [],
+            "words": 1
+          }
+        ],
+        "extras_after": 0,
+        "trailing": []
+      }
+    }
+  ],
+  "templates": [
+    {
+      "id": 0,
+      "template": "retrying, attempt <*> of <*>",
+      "params": [
+        "int",
+        "int"
+      ],
+      "names": [
+        "attempt",
+        null
+      ],
+      "events": 3,
+      "fingerprint": "e1c27e161686db07",
+      "structure_fingerprint": "e75bfe5d024cd347"
+    },
+    {
+      "id": 1,
+      "template": "cluster health changed",
+      "params": [],
+      "names": [],
+      "events": 2,
+      "fingerprint": "12db68de06b24a6d",
+      "structure_fingerprint": "12db68de06b24a6d"
+    }
+  ]
+}

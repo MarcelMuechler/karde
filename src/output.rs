@@ -227,7 +227,7 @@ fn normalized(
             out.insert(f.name.clone(), v);
         }
         if f.data_type == DataType::Level
-            && let Some(level) = tokens::level(s)
+            && let Some(level) = tokens::level(s.trim())
         {
             out.insert(f.name.clone(), json!(level));
         }

@@ -258,6 +258,8 @@ struct Atom {
     pattern: String,
     optional: bool,
     pipe: bool,
+    /// A bracket column without separators before it.
+    bracket: bool,
 }
 
 fn text(
@@ -280,6 +282,7 @@ fn text(
                 pattern: b.group(&field(*slot), WORD),
                 optional: true,
                 pipe: false,
+                bracket: false,
             });
             *slot += 1;
         }
@@ -293,6 +296,7 @@ fn text(
                 pattern: separator(k).into(),
                 optional: false,
                 pipe: k == TokenKind::Pipe,
+                bracket: false,
             })
             .collect();
         let name = field(slot);
@@ -333,6 +337,7 @@ fn text(
             pattern: value,
             optional: false,
             pipe: false,
+            bracket: false,
         }]) {
             if let Some(prev) = prev_pipe {
                 joined += if prev || p.pipe { r"[ \t]*" } else { r"[ \t]+" };
@@ -344,6 +349,7 @@ fn text(
             pattern: joined,
             optional: c.optional,
             pipe: c.separators.first() == Some(&TokenKind::Pipe),
+            bracket: c.separators.is_empty() && c.token == TokenKind::Bracket,
         });
     }
     extra(b, &mut atoms, extras_after, &mut slot);
@@ -352,12 +358,19 @@ fn text(
             pattern: separator(k).into(),
             optional: false,
             pipe: k == TokenKind::Pipe,
+            bracket: false,
         });
     }
     let mut out = String::from(r"^[ \t]*");
     let mut glue = false;
-    for a in &atoms {
-        let g = if a.pipe { r"[ \t]*" } else { r"[ \t]+" };
+    for (i, a) in atoms.iter().enumerate() {
+        // `[a][b]` (#156): no blank needed between brackets.
+        let after_bracket = i > 0 && atoms[i - 1].bracket && !atoms[i - 1].optional;
+        let g = if a.pipe || (a.bracket && after_bracket) {
+            r"[ \t]*"
+        } else {
+            r"[ \t]+"
+        };
         match (a.optional, glue) {
             (true, true) => out += &format!("(?:{g}{})?", a.pattern),
             (true, false) => out += &format!(r"(?:{}[ \t]+)?", a.pattern),
