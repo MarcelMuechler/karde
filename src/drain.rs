@@ -8,7 +8,9 @@
 //! then compared to the templates in that group; the most similar one above a threshold absorbs
 //! the message, positions that differ become parameters.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::mem::{Discriminant, discriminant};
 use std::ops::Range;
 
@@ -196,6 +198,18 @@ fn merge(slot: &Slot, unit: &Unit) -> Slot {
     }
 }
 
+/// `merge(slot, unit) == slot` for literals and keys, without allocating: it runs for every
+/// position of every template in a group (#151).
+fn keeps(slot: &Slot, unit: &Unit) -> bool {
+    match (slot, &unit.slot) {
+        (a, b) if a == b => true,
+        (Slot::Keyed(k), Slot::Literal(_)) => {
+            key_value(&unit.text).is_some_and(|(key, _)| key == k)
+        }
+        _ => false,
+    }
+}
+
 /// Punctuation both words start and end with, around non-empty different inner parts; `None`
 /// without any. The punctuation is what [`units`] keeps literal around typed values.
 fn wrapper<'a>(a: &'a str, b: &str) -> Option<(&'a str, &'a str)> {
@@ -233,7 +247,7 @@ impl Cluster {
             .zip(units)
             .filter(|(s, u)| match s {
                 Slot::Param | Slot::Wrapped(..) => false,
-                _ => merge(s, u) == **s,
+                _ => keeps(s, u),
             })
             .count();
         let params = self.slots.iter().filter(|s| **s == Slot::Param).count();
@@ -258,11 +272,94 @@ impl Cluster {
     }
 }
 
+/// Templates with the same [`Drain`] group key, in id order.
+#[derive(Debug, Default)]
+struct Group {
+    ids: Vec<usize>,
+    /// Templates by the hash of a literal or key behind the prefix and its position; only kept
+    /// for large groups (#151). Entries may be outdated (the literal became a parameter later)
+    /// or collide, never missing: candidates are always compared in full.
+    index: Option<HashMap<u64, Vec<u32>>>,
+}
+
+/// Groups of this many templates get an index; smaller ones are compared linearly.
+const INDEXED: usize = 64;
+
+/// Index key of a literal word (or `key`, for `key=<*>`) at a position.
+fn posting(position: usize, keyed: bool, word: &str) -> u64 {
+    let mut h = DefaultHasher::new();
+    (position, keyed, word).hash(&mut h);
+    h.finish()
+}
+
+fn slot_posting(position: usize, slot: &Slot) -> Option<u64> {
+    match slot {
+        Slot::Literal(w) => Some(posting(position, false, w)),
+        Slot::Keyed(k) => Some(posting(position, true, k)),
+        Slot::Param | Slot::Wrapped(..) => None,
+    }
+}
+
+impl Group {
+    fn push(&mut self, id: usize, clusters: &[Cluster]) {
+        self.ids.push(id);
+        if self.index.is_some() {
+            self.add_postings(id, &clusters[id].slots);
+        } else if self.ids.len() >= INDEXED {
+            self.index = Some(HashMap::new());
+            for id in self.ids.clone() {
+                self.add_postings(id, &clusters[id].slots);
+            }
+        }
+    }
+
+    fn add_postings(&mut self, id: usize, slots: &[Slot]) {
+        for (i, slot) in slots.iter().enumerate().skip(PREFIX) {
+            self.add_posting(id, i, slot);
+        }
+    }
+
+    fn add_posting(&mut self, id: usize, position: usize, slot: &Slot) {
+        if let (Some(index), Some(key)) = (&mut self.index, slot_posting(position, slot)) {
+            index.entry(key).or_default().push(id as u32);
+        }
+    }
+
+    /// Templates that can match `units`, in id order. Without literals behind the prefix, or
+    /// when an equal prefix alone reaches [`SIMILARITY`], that is every template of the group.
+    fn candidates(&self, units: &[Unit]) -> Cow<'_, [usize]> {
+        let literal = |u: &Unit| matches!(u.slot, Slot::Literal(_) | Slot::Keyed(_));
+        let Some(index) = &self.index else {
+            return Cow::Borrowed(&self.ids);
+        };
+        if PREFIX as f32 / units.len() as f32 >= SIMILARITY
+            || !units.iter().skip(PREFIX).any(literal)
+        {
+            return Cow::Borrowed(&self.ids);
+        }
+        let mut out = Vec::new();
+        for (i, unit) in units.iter().enumerate().skip(PREFIX) {
+            // Like `keeps`: an equal slot, or a key that stays for a literal `key=word`.
+            let equal = slot_posting(i, &unit.slot);
+            let key = match &unit.slot {
+                Slot::Literal(w) => key_value(w).map(|(k, _)| posting(i, true, k)),
+                _ => None,
+            };
+            for key in [equal, key].into_iter().flatten() {
+                out.extend(index.get(&key).into_iter().flatten().map(|&id| id as usize));
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+        Cow::Owned(out)
+    }
+}
+
 /// Online template miner.
 #[derive(Debug, Default)]
 pub struct Drain {
     clusters: Vec<Cluster>,
-    groups: HashMap<(usize, Vec<String>), Vec<usize>>,
+    groups: HashMap<(usize, Vec<String>), Group>,
     /// Slots over all clusters, bounded by [`MAX_SLOTS`].
     slots: usize,
     /// Messages that got no template because of a limit.
@@ -305,7 +402,8 @@ impl Drain {
         );
         // Looked up, not inserted: only a new cluster creates a group, so keys of messages
         // rejected at the template limit do not accumulate (#76).
-        let group = self.groups.get(&key).map_or(&[][..], Vec::as_slice);
+        let candidates = self.groups.get(&key).map(|g| g.candidates(&units));
+        let group = candidates.as_deref().unwrap_or_default();
         let best = group
             .iter()
             .map(|&id| (id, self.clusters[id].similarity(&units)))
@@ -321,8 +419,15 @@ impl Drain {
         let id = match best {
             Some(id) => {
                 let cluster = &mut self.clusters[id];
-                for (slot, unit) in cluster.slots.iter_mut().zip(&units) {
-                    *slot = merge(slot, unit);
+                let group = self.groups.get_mut(&key).expect("template of this group");
+                for (i, (slot, unit)) in cluster.slots.iter_mut().zip(&units).enumerate() {
+                    let merged = merge(slot, unit);
+                    if merged != *slot {
+                        *slot = merged;
+                        if i >= PREFIX {
+                            group.add_posting(id, i, slot);
+                        }
+                    }
                 }
                 id
             }
@@ -339,7 +444,8 @@ impl Drain {
                     types: vec![TypeCounts::default(); units.len()],
                     count: 0,
                 });
-                self.groups.entry(key).or_default().push(id);
+                let group = self.groups.entry(key).or_default();
+                group.push(id, &self.clusters);
                 id
             }
         };
@@ -757,6 +863,57 @@ mod tests {
         assert_eq!(structure_fingerprint(&a), structure_fingerprint(&b));
         assert_ne!(structure_fingerprint(&a), structure_fingerprint(&c));
         assert_ne!(structure_fingerprint(&a), fingerprint(&a));
+    }
+
+    /// The index only leaves out templates that cannot match: a miner without it gives the same
+    /// ids and templates (#151).
+    #[test]
+    fn index_finds_what_a_scan_finds() {
+        let mut x: u64 = 0x9e37_79b9_7f4a_7c15;
+        let mut below = |n: u64| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x % n
+        };
+        let (mut indexed, mut scan) = (Drain::default(), Drain::default());
+        for _ in 0..5000 {
+            let mut m = String::from("process item");
+            for _ in 0..below(8) {
+                let w = char::from(b'a' + below(20) as u8);
+                m += &match below(6) {
+                    0 => format!(" {w}={w}"),
+                    1 => format!(" k{w}={}", below(9)),
+                    2 => format!(" [{w}]"),
+                    3 => format!(" {}", below(99)),
+                    _ => format!(" {w}{w}"),
+                };
+            }
+            let expected = scan.add(&m);
+            scan.groups.values_mut().for_each(|g| g.index = None);
+            assert_eq!(indexed.add(&m), expected, "{m}");
+        }
+        assert!(indexed.groups.values().any(|g| g.index.is_some()));
+        assert_eq!(indexed.templates(), scan.templates());
+    }
+
+    #[test]
+    fn keeps_is_merge_without_change() {
+        let words = [
+            "a", "b", "a=1", "a=x", "a=y", "b=1", "a=", "[x]", "[y]", "[1]", "42", "10.0.0.1",
+        ];
+        let units: Vec<Unit> = words.iter().flat_map(|w| units(w)).collect();
+        for a in &units {
+            for b in &units {
+                if matches!(a.slot, Slot::Literal(_) | Slot::Keyed(_)) {
+                    assert_eq!(
+                        keeps(&a.slot, b),
+                        merge(&a.slot, b) == a.slot,
+                        "{a:?} {b:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

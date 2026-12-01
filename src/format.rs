@@ -10,6 +10,7 @@ pub mod csv;
 pub mod json;
 pub mod logfmt;
 pub mod syslog;
+pub mod xml;
 
 use std::collections::HashMap;
 use std::mem::{Discriminant, discriminant};
@@ -66,6 +67,7 @@ const TEXT_MAJORITY: f32 = 0.9;
 /// All format parsers, in the order [`detect`] tries them.
 pub const PARSERS: &[&dyn FormatParser] = &[
     &json::JsonLines,
+    &xml::Xml,
     &logfmt::Logfmt,
     // Before syslog: on a tie the more specific format wins (see `refines`).
     &cef::Cef,
@@ -253,6 +255,10 @@ pub struct FieldEvidence {
 /// Evidence per field of a schema from the sample records it was inferred from.
 pub fn evidence(schema: &Schema, records: &[Record]) -> Vec<FieldEvidence> {
     const SHOWN: usize = 3;
+    let records: Vec<HashMap<&str, &Value>> = records
+        .iter()
+        .map(|r| r.iter().map(|(k, v)| (k.as_str(), v)).collect())
+        .collect();
     schema
         .fields
         .iter()
@@ -264,8 +270,8 @@ pub fn evidence(schema: &Schema, records: &[Record]) -> Vec<FieldEvidence> {
                 examples: Vec::new(),
                 counter_examples: Vec::new(),
             };
-            for r in records {
-                let Some((_, v)) = last_wins(r).find(|(k, _)| *k == f.name) else {
+            for r in &records {
+                let Some(&v) = r.get(f.name.as_str()) else {
                     continue;
                 };
                 e.present += 1;
@@ -333,13 +339,15 @@ pub fn validate(sample: &[&str], schema: &mut Schema) {
         let records: Vec<Record> = derive.iter().filter_map(|l| parser.parse(l)).collect();
         let half = infer_schema(schema.format, Confidence::CERTAIN, &records);
         let names = |s: &Schema| s.fields.iter().map(|f| f.name.clone()).collect::<Vec<_>>();
+        let fields: HashMap<&str, &FieldDef> =
+            half.fields.iter().map(|f| (f.name.as_str(), f)).collect();
         let by_name = schema.format != Format::Text || names(&half) == names(schema);
         for line in &check {
             let Some(record) = parser.parse(line) else {
                 continue;
             };
             for (key, value) in last_wins(&record) {
-                let field = half.fields.iter().find(|f| f.name == *key);
+                let field = fields.get(key.as_str());
                 if let (true, Some(field), false) = (by_name, field, *value == Value::Null) {
                     let (fit, all) = types.entry(key.clone()).or_default();
                     *fit += usize::from(fits(&field.data_type, value));
@@ -351,7 +359,8 @@ pub fn validate(sample: &[&str], schema: &mut Schema) {
                 len: 0,
                 line: 0,
             };
-            fitting += usize::from(to_event(&half, 0, Some(record), span).schema.is_some());
+            let event = to_event(&half, 0, Some(record), span);
+            fitting += usize::from(event.schema.is_some() && event.extra.is_empty());
         }
     }
     let share = |fit: usize, all: usize| Confidence::new(fit as f32 / all as f32).unwrap();
@@ -410,13 +419,15 @@ pub fn infer_schema(format: Format, confidence: Confidence, records: &[Record]) 
 }
 
 /// Message field of a format without a declared one (#86): the top-level text field named
-/// `message`, `msg` or `log` (any case) that every record has. Several such fields are
+/// `message`, `msg` or `log` (any case, any namespace prefix) that every record has. Several such fields are
 /// ambiguous, so none is chosen; a profile can still name one explicitly.
 pub fn message_by_name(fields: &[FieldDef]) -> Option<usize> {
     let mut candidates = fields.iter().enumerate().filter(|(_, f)| {
+        // Without a namespace prefix: `log4j:message` (#137).
+        let local = f.name.rsplit(':').next().unwrap_or(&f.name);
         ["message", "msg", "log"]
             .iter()
-            .any(|n| f.name.eq_ignore_ascii_case(n))
+            .any(|n| local.eq_ignore_ascii_case(n))
             && f.data_type == DataType::String
             && !f.optional
     });
@@ -447,47 +458,71 @@ fn mark(fields: &mut [FieldDef], ty: &DataType, meaning: &str) {
     });
 }
 
+/// From this many keys on, records are searched through a hash index (#150); below it a linear
+/// search is faster.
+const WIDE: usize = 64;
+
 /// Entries of a record without the ones overridden by a later duplicate key.
 fn last_wins(record: &[(String, Value)]) -> impl Iterator<Item = &(String, Value)> {
+    let last: Option<HashMap<&str, usize>> = (record.len() >= WIDE).then(|| {
+        let keys = record.iter().enumerate();
+        keys.map(|(i, (k, _))| (k.as_str(), i)).collect()
+    });
     record
         .iter()
         .enumerate()
-        .filter(|(i, (k, _))| !record[i + 1..].iter().any(|(later, _)| later == k))
+        .filter(move |(i, (k, _))| match &last {
+            Some(last) => last[k.as_str()] == *i,
+            None => !record[i + 1..].iter().any(|(later, _)| later == k),
+        })
         .map(|(_, e)| e)
 }
 
 fn infer_fields(records: &[&[(String, Value)]]) -> Vec<FieldDef> {
-    let mut order: Vec<&str> = Vec::new();
-    let mut seen: HashMap<&str, Vec<&Value>> = HashMap::new();
+    // Field order as a linked list (`next`, 0 = before the first), so that wide records do not
+    // shift it over and over (#150). Key `names[i]` is node `i + 1`.
+    let mut next: Vec<usize> = vec![0];
+    let mut names: Vec<&str> = Vec::new();
+    let mut tail = 0;
+    let mut seen: HashMap<&str, (usize, Vec<&Value>)> = HashMap::new();
     for record in records {
         // A key seen for the first time goes right after its predecessor in this record, so an
         // optional field keeps its place instead of moving to the end.
         // Without a predecessor it goes before the next known key, or to the end.
         let mut after: Option<usize> = None;
         for (i, (key, _)) in record.iter().enumerate() {
-            if !seen.contains_key(key.as_str()) {
-                let next_known = || {
-                    record[i + 1..]
+            let node = seen.get(key.as_str()).map(|s| s.0);
+            let node = node.unwrap_or_else(|| {
+                let before_next_known = || {
+                    let known = record[i + 1..]
                         .iter()
-                        .find_map(|(k, _)| order.iter().position(|o| o == k))
+                        .find_map(|(k, _)| seen.get(k.as_str()))?
+                        .0;
+                    next.iter().position(|&n| n == known)
                 };
-                let at = after
-                    .map(|a| a + 1)
-                    .or_else(next_known)
-                    .unwrap_or(order.len());
-                seen.insert(key, Vec::new());
-                order.insert(at, key);
-            }
-            after = order.iter().position(|k| *k == key.as_str());
+                let at = after.or_else(before_next_known).unwrap_or(tail);
+                let node = next.len();
+                next.push(next[at]);
+                next[at] = node;
+                if at == tail {
+                    tail = node;
+                }
+                names.push(key);
+                node
+            });
+            seen.entry(key).or_insert_with(|| (node, Vec::new()));
+            after = Some(node);
         }
         for (key, value) in last_wins(record) {
-            seen.get_mut(key.as_str()).unwrap().push(value);
+            seen.get_mut(key.as_str()).unwrap().1.push(value);
         }
     }
+    let order = std::iter::successors(Some(next[0]), |&n| Some(next[n]))
+        .take_while(|&n| n != 0)
+        .map(|n| names[n - 1]);
     order
-        .into_iter()
         .map(|name| {
-            let values = &seen[name];
+            let values = &seen[name].1;
             let (data_type, type_confidence) = infer_type(values);
             let semantic = correlation(name, &data_type);
             FieldDef {
@@ -620,13 +655,13 @@ pub fn correct(schema: &Schema, record: Record) -> Record {
     if schema.fields.iter().all(|f| f.source.is_none()) {
         return record;
     }
+    // The last entry of a key wins.
+    let get = |key: &str| record.iter().rev().find(|(k, _)| k == key);
     let text = |key: &str| {
-        last_wins(&record)
-            .find(|(k, _)| k == key)
-            .and_then(|(_, v)| match v {
-                Value::Str(s) => Some(s.clone()),
-                _ => None,
-            })
+        get(key).and_then(|(_, v)| match v {
+            Value::Str(s) => Some(s.clone()),
+            _ => None,
+        })
     };
     let mut used: Vec<&str> = Vec::new();
     let mut out = Record::new();
@@ -635,9 +670,7 @@ pub fn correct(schema: &Schema, record: Record) -> Record {
             None => continue,
             Some(FieldSource::Key(key)) => {
                 used.push(key);
-                last_wins(&record)
-                    .find(|(k, _)| k == key)
-                    .map(|(_, v)| v.clone())
+                get(key).map(|(_, v)| v.clone())
             }
             Some(FieldSource::Join { keys, separator }) => {
                 used.extend(keys.iter().map(String::as_str));
@@ -666,12 +699,24 @@ pub fn correct(schema: &Schema, record: Record) -> Record {
     rest.chain(out).collect()
 }
 
-/// Event for one line. A line that did not parse (`None`), has a key unknown to the schema or a
-/// value that does not fit becomes a raw event: nothing is silently dropped.
+/// Formats whose lines name their fields, so a key unknown to the schema is certainly a field
+/// and not a misread one (#91).
+fn self_describing(format: Format) -> bool {
+    matches!(
+        format,
+        Format::JsonLines | Format::Xml | Format::Logfmt | Format::Cef | Format::Leef
+    )
+}
+
+/// Event for one line. A line that did not parse (`None`), misses a required field or has a
+/// value that does not fit becomes a raw event: nothing is silently dropped or coerced. Keys
+/// unknown to the schema go to [`Event::extra`] if the format names its fields and at least one
+/// key is known (#91); otherwise the event is raw, too.
 pub fn to_event(schema: &Schema, id: SchemaId, record: Option<Record>, span: Span) -> Event {
     let raw = Event {
         schema: None,
         values: Vec::new(),
+        extra: Vec::new(),
         span,
         template: None,
     };
@@ -679,18 +724,30 @@ pub fn to_event(schema: &Schema, id: SchemaId, record: Option<Record>, span: Spa
         return raw;
     };
     let mut values = vec![None; schema.fields.len()];
+    let mut extra = Vec::new();
+    let index: Option<HashMap<&str, usize>> = (record.len() >= WIDE).then(|| {
+        let fields = schema.fields.iter().enumerate();
+        fields.map(|(i, f)| (f.name.as_str(), i)).collect()
+    });
     for (key, value) in record {
-        let Some(i) = schema.fields.iter().position(|f| f.name == key) else {
-            return raw;
+        let i = match &index {
+            Some(index) => index.get(key.as_str()).copied(),
+            None => schema.fields.iter().position(|f| f.name == key),
         };
-        values[i] = Some(value);
+        match i {
+            Some(i) => values[i] = Some(value),
+            None if self_describing(schema.format) => extra.push((key, value)),
+            None => return raw,
+        }
     }
-    if schema.check(&values).is_err() {
+    let unrelated = !extra.is_empty() && values.iter().all(Option::is_none);
+    if unrelated || schema.check(&values).is_err() {
         return raw;
     }
     Event {
         schema: Some(id),
         values,
+        extra,
         span,
         template: None,
     }
@@ -769,6 +826,35 @@ mod tests {
             ]
         );
         assert_eq!(schema.message, None);
+    }
+
+    /// Wide records (#150) go through the hash index; same result as narrow ones. Cubic code
+    /// would not finish here.
+    #[test]
+    fn wide_records() {
+        let wide: Record = (0..20_000)
+            .map(|i| (format!("k{i}"), Value::Int(i)))
+            .chain([("k5".into(), Value::Int(-5))])
+            .collect();
+        let nested: Record = vec![("o".into(), Value::Object(wide[..20_000].to_vec()))];
+        let records = [wide.clone(), wide.clone()];
+        let schema = infer_schema(Format::JsonLines, Confidence::CERTAIN, &records);
+        assert!(
+            schema
+                .fields
+                .iter()
+                .enumerate()
+                .all(|(i, f)| f.name == format!("k{i}") && !f.optional)
+        );
+        assert_eq!(evidence(&schema, &records)[5].examples, ["-5"]);
+        let event = to_event(&schema, 0, Some(wide), SPAN);
+        assert_eq!(event.values[5], Some(Value::Int(-5)));
+        let schema = infer_schema(
+            Format::JsonLines,
+            Confidence::CERTAIN,
+            std::slice::from_ref(&nested),
+        );
+        assert!(to_event(&schema, 0, Some(nested), SPAN).schema.is_some());
     }
 
     #[test]
@@ -928,11 +1014,20 @@ mod tests {
             Ok(())
         );
 
+        // A key not in the schema (#91).
+        let unknown = rec(&[("new", Value::Null), ("a", Value::Int(3))]);
+        let e = to_event(&schema, 0, Some(unknown.clone()), SPAN);
+        assert_eq!(e.values, [Some(Value::Int(3)), None]);
+        assert_eq!(e.extra, [("new".into(), Value::Null)]);
+        let csv = infer_schema(Format::Csv, Confidence::CERTAIN, &records);
+        assert_eq!(to_event(&csv, 0, Some(unknown), SPAN).schema, None);
+
         for record in [
-            None,                                     // line did not parse
-            Some(rec(&[("unknown", Value::Int(1))])), // key not in schema
-            Some(rec(&[("b", s("x"))])),              // required field missing
-            Some(rec(&[("a", Value::Bool(true))])),   // wrong type
+            None,                                                    // line did not parse
+            Some(rec(&[("unknown", Value::Int(1))])),                // no known key
+            Some(rec(&[("unknown", Value::Int(1)), ("b", s("x"))])), // required field missing
+            Some(rec(&[("b", s("x"))])),                             // required field missing
+            Some(rec(&[("a", Value::Bool(true))])),                  // wrong type
         ] {
             let e = to_event(&schema, 0, record.clone(), SPAN);
             assert!(e.schema.is_none() && e.values.is_empty(), "{record:?}");

@@ -3,6 +3,7 @@
 //! Events store only their values and references. Field names, types and template texts live
 //! once in [`Structure`] and are not repeated per event.
 
+use std::collections::HashMap;
 use std::fmt;
 
 /// Certainty of a detection in the range `0.0..=1.0`.
@@ -89,6 +90,8 @@ pub struct Structure {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
     JsonLines,
+    /// One XML element per line (#137).
+    Xml,
     Logfmt,
     Csv,
     Syslog3164,
@@ -333,6 +336,9 @@ pub struct Event {
     pub schema: Option<SchemaId>,
     /// Positional to [`Schema::fields`]. `None` = field missing, `Some(Value::Null)` = field is null.
     pub values: Vec<Option<Value>>,
+    /// Values whose keys the schema does not know (#91), in line order; e.g. a field that never
+    /// occurred in the discovery sample. Only for formats that name their fields in every line.
+    pub extra: Vec<(String, Value)>,
     pub span: Span,
     pub template: Option<TemplateId>,
 }
@@ -391,7 +397,7 @@ impl Structure {
             return Err(ModelError::UnknownTemplate(t));
         }
         let Some(id) = event.schema else {
-            return match event.values.is_empty() {
+            return match event.values.is_empty() && event.extra.is_empty() {
                 true => Ok(()),
                 false => Err(ModelError::RawEventWithValues),
             };
@@ -437,11 +443,19 @@ fn check_value(name: &str, ty: &DataType, value: &Value) -> Result<(), ModelErro
             true
         }
         (DataType::Object(fields), Value::Object(entries)) => {
+            // Wide objects are searched through an index (#150).
+            let index: Option<HashMap<&str, &Value>> = (entries.len() >= 64).then(|| {
+                let entries = entries.iter().rev();
+                entries.map(|(k, v)| (k.as_str(), v)).collect()
+            });
             for field in fields {
-                let v = entries
-                    .iter()
-                    .find(|(k, _)| *k == field.name)
-                    .map(|(_, v)| v);
+                let v = match &index {
+                    Some(index) => index.get(field.name.as_str()).copied(),
+                    None => entries
+                        .iter()
+                        .find(|(k, _)| *k == field.name)
+                        .map(|(_, v)| v),
+                };
                 check_field(field, v)?;
             }
             true
@@ -571,18 +585,21 @@ mod tests {
                     s("INFO"),
                     s("Application started"),
                 ],
+                extra: Vec::new(),
                 span: span(1),
                 template: None,
             },
             Event {
                 schema: Some(1),
                 values: vec![s("database"), s("20:01:03"), s("Query completed in 40ms")],
+                extra: Vec::new(),
                 span: span(3),
                 template: Some(0),
             },
             Event {
                 schema: Some(2),
                 values: vec![s("health"), s("ok"), None],
+                extra: Vec::new(),
                 span: span(6),
                 template: None,
             },
@@ -604,6 +621,7 @@ mod tests {
                 Some(Value::Null),
                 details(vec![("tags".into(), tags)]),
             ],
+            extra: Vec::new(),
             span: span(1),
             template: None,
         };
@@ -628,6 +646,7 @@ mod tests {
         let mut e = Event {
             schema: None,
             values: vec![],
+            extra: Vec::new(),
             span: span(4),
             template: None,
         };
@@ -642,6 +661,7 @@ mod tests {
         let e = |schema, values, template| Event {
             schema,
             values,
+            extra: Vec::new(),
             span: span(1),
             template,
         };

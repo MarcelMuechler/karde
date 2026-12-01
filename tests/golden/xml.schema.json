@@ -1,0 +1,160 @@
+{
+  "version": 1,
+  "source": {
+    "name": "xml.log",
+    "encoding": "UTF-8"
+  },
+  "schemas": [
+    {
+      "format": "xml",
+      "confidence": 0.8,
+      "validation": {
+        "lines": 5,
+        "fit": 0.8
+      },
+      "message": null,
+      "fields": [
+        {
+          "name": "@xmlns",
+          "type": "url",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "System",
+          "type": "object",
+          "fields": [
+            {
+              "name": "Provider",
+              "type": "object",
+              "fields": [
+                {
+                  "name": "@Name",
+                  "type": "string",
+                  "optional": false,
+                  "extraction": 1.0,
+                  "type_confidence": 1.0
+                }
+              ],
+              "optional": false,
+              "extraction": 1.0,
+              "type_confidence": 1.0
+            },
+            {
+              "name": "EventID",
+              "type": "int",
+              "optional": false,
+              "extraction": 1.0,
+              "type_confidence": 1.0
+            },
+            {
+              "name": "Level",
+              "type": "int",
+              "optional": false,
+              "extraction": 1.0,
+              "type_confidence": 1.0
+            },
+            {
+              "name": "TimeCreated",
+              "type": "object",
+              "fields": [
+                {
+                  "name": "@SystemTime",
+                  "type": "timestamp",
+                  "optional": false,
+                  "extraction": 1.0,
+                  "type_confidence": 1.0
+                }
+              ],
+              "optional": false,
+              "extraction": 1.0,
+              "type_confidence": 1.0
+            },
+            {
+              "name": "Computer",
+              "type": "string",
+              "optional": false,
+              "extraction": 1.0,
+              "type_confidence": 1.0
+            }
+          ],
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "EventData",
+          "type": "object",
+          "fields": [
+            {
+              "name": "TargetUserName",
+              "type": "string",
+              "optional": false,
+              "extraction": 1.0,
+              "type_confidence": 1.0
+            },
+            {
+              "name": "IpAddress",
+              "type": "ipv4",
+              "optional": false,
+              "extraction": 1.0,
+              "type_confidence": 1.0
+            },
+            {
+              "name": "LogonType",
+              "type": "int",
+              "optional": false,
+              "extraction": 1.0,
+              "type_confidence": 1.0
+            }
+          ],
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "@logger",
+          "type": "string",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "@timestamp",
+          "type": "int",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "@level",
+          "type": "level",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0,
+          "semantic": {
+            "meaning": "level",
+            "confidence": 1.0
+          }
+        },
+        {
+          "name": "@thread",
+          "type": "string",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "log4j:message",
+          "type": "string",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        }
+      ],
+      "parser": null
+    }
+  ],
+  "templates": []
+}

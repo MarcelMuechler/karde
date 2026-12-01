@@ -48,6 +48,7 @@ fn schema(schema: &J) -> Result<Schema> {
     let format = str_of(schema, "format")?;
     let format = [
         Format::JsonLines,
+        Format::Xml,
         Format::Logfmt,
         Format::Csv,
         Format::Syslog3164,
@@ -312,7 +313,7 @@ mod tests {
             ),
             (json!({"version": 1, "schemas": []}), "at least one schema"),
             (
-                doc(json!({"format": "xml", "confidence": 1.0, "fields": []})),
+                doc(json!({"format": "evtx", "confidence": 1.0, "fields": []})),
                 "unknown format",
             ),
             (

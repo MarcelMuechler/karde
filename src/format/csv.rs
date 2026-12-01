@@ -6,7 +6,7 @@
 //! so text that merely contains commas does not pass. Quoted fields spanning several lines are not
 //! joined: their lines stay raw.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::{FormatParser, Record};
 use crate::model::{DataType, Format, ParserSpec, Value};
@@ -151,10 +151,7 @@ fn is_header(first: &[String], data: &[Vec<String>]) -> bool {
         return false;
     }
     let name = |c: &String| !c.is_empty() && tokens::classify(c) == DataType::String;
-    let distinct = first
-        .iter()
-        .enumerate()
-        .all(|(i, c)| !first[..i].contains(c));
+    let distinct = first.iter().collect::<HashSet<_>>().len() == first.len();
     let typed_column = (0..first.len()).any(|i| {
         data.iter()
             .all(|r| !r[i].is_empty() && !matches!(tokens::classify(&r[i]), DataType::String))
