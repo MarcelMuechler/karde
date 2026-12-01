@@ -3,6 +3,7 @@
 //! Events store only their values and references. Field names, types and template texts live
 //! once in [`Structure`] and are not repeated per event.
 
+use std::collections::HashMap;
 use std::fmt;
 
 /// Certainty of a detection in the range `0.0..=1.0`.
@@ -439,11 +440,19 @@ fn check_value(name: &str, ty: &DataType, value: &Value) -> Result<(), ModelErro
             true
         }
         (DataType::Object(fields), Value::Object(entries)) => {
+            // Wide objects are searched through an index (#150).
+            let index: Option<HashMap<&str, &Value>> = (entries.len() >= 64).then(|| {
+                let entries = entries.iter().rev();
+                entries.map(|(k, v)| (k.as_str(), v)).collect()
+            });
             for field in fields {
-                let v = entries
-                    .iter()
-                    .find(|(k, _)| *k == field.name)
-                    .map(|(_, v)| v);
+                let v = match &index {
+                    Some(index) => index.get(field.name.as_str()).copied(),
+                    None => entries
+                        .iter()
+                        .find(|(k, _)| *k == field.name)
+                        .map(|(_, v)| v),
+                };
                 check_field(field, v)?;
             }
             true

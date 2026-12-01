@@ -7,6 +7,8 @@
 //! `<X Name="n">v</X>` (Windows `EventData`) become an object `{n: v}`. Values are text; types
 //! are inferred from them like for any format. Namespace prefixes stay part of the name.
 
+use std::collections::{HashMap, HashSet};
+
 use quick_xml::events::Event;
 use quick_xml::{Reader, XmlVersion};
 
@@ -31,6 +33,10 @@ impl FormatParser for Xml {
         }
     }
 }
+
+/// Deepest accepted nesting (as in serde_json): the tree is walked recursively, so a crafted line
+/// must not exhaust the stack. Deeper lines are not parsed.
+const MAX_DEPTH: usize = 128;
 
 #[derive(Default)]
 struct Node {
@@ -57,6 +63,7 @@ fn element(line: &str) -> Option<Node> {
     loop {
         match reader.read_event().ok()? {
             Event::Start(_) | Event::Empty(_) if root.is_some() => return None,
+            Event::Start(_) if stack.len() >= MAX_DEPTH => return None,
             Event::Start(e) => stack.push(open(&e)?),
             Event::Empty(e) => {
                 let node = open(&e)?;
@@ -118,15 +125,19 @@ fn value(node: Node) -> Value {
         .into_iter()
         .map(|(k, v)| (format!("@{k}"), Value::Str(v)))
         .collect();
+    let mut index: HashMap<String, usize> = HashMap::new();
     for child in node.children {
         let name = child.name.clone();
         let v = value(child);
-        match entries.iter_mut().find(|(k, _)| *k == name) {
-            Some((_, Value::Array(items))) => items.push(v),
-            Some((_, first)) => {
-                *first = Value::Array(vec![std::mem::replace(first, Value::Null), v])
+        match index.get(&name) {
+            Some(&i) => match &mut entries[i].1 {
+                Value::Array(items) => items.push(v),
+                first => *first = Value::Array(vec![std::mem::replace(first, Value::Null), v]),
+            },
+            None => {
+                index.insert(name.clone(), entries.len());
+                entries.push((name, v));
             }
-            None => entries.push((name, v)),
         }
     }
     if !node.text.trim().is_empty() {
@@ -140,11 +151,12 @@ fn value(node: Node) -> Value {
 fn named_values(node: &Node) -> Option<Value> {
     let first = node.children.first()?;
     let mut entries: Vec<(String, Value)> = Vec::new();
+    let mut names: HashSet<&str> = HashSet::new();
     for child in &node.children {
         let [(key, name)] = child.attributes.as_slice() else {
             return None;
         };
-        let distinct = !entries.iter().any(|(k, _)| k == name);
+        let distinct = names.insert(name);
         let ok = child.name == first.name
             && key.eq_ignore_ascii_case("name")
             && child.children.is_empty()
@@ -241,5 +253,13 @@ mod tests {
             Xml.parse("<?xml version=\"1.0\"?><a/>"),
             Some(vec![("#text".into(), s(""))])
         );
+    }
+
+    #[test]
+    fn nesting_is_bounded() {
+        let nested = |n| format!("{}x{}", "<a>".repeat(n), "</a>".repeat(n));
+        assert!(Xml.parse(&nested(MAX_DEPTH)).is_some());
+        assert_eq!(Xml.parse(&nested(MAX_DEPTH + 1)), None);
+        assert_eq!(Xml.parse(&nested(100_000)), None);
     }
 }
