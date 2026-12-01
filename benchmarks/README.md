@@ -64,6 +64,30 @@ and commit the new baseline together with the change.
   `QuorumPeer[myid=1]/0:0:0:0:0:0:0:0:2181:FastLeaderElection` into node and component at the
   last `:`; loglens keeps it as one field, as `:` also occurs inside the node.
 
+## Quality: Loghub-2.0 messages without header
+
+The second table of the benchmark run uses only the ground-truth messages (`Content`), one per
+line, baseline in `headerless-baseline.tsv`. There is no header to find, so every schema is
+false.
+
+| Metric | Meaning |
+|---|---|
+| AB | Abstention: share of lines without a schema |
+| HGA | Grouping accuracy of the lines by template id; lines without a template are groups of their own |
+
+### Evaluation protocol (#92)
+
+- **Development:** the hard corpus and Loghub-2.0 with headers. Detection thresholds were chosen
+  on them, so their scores are no proof of generalization.
+- **Validation:** the headerless table. No threshold may be chosen on it; it only gates
+  regressions. It found #153.
+- **Holdout:** logs never used before (e.g. `journalctl -o verbose|export|cat`, package manager
+  logs of the machine at hand), inspected by hand before a release. Private logs are not
+  committed. A defect found there becomes a synthetic regression test; the log is then no
+  holdout any more.
+- **Limitations:** Loghub holds 14 systems, mostly server software, English, 2k lines each, free
+  for research and academic work only. Thresholds were not chosen with one dataset left out.
+
 ## Performance
 
 ```

@@ -769,6 +769,35 @@ fn round4(x: f64) -> f64 {
     (x * 10_000.0).round() / 10_000.0
 }
 
+/// Headerless logs (#92): only the ground-truth messages of a Loghub dataset, one per line. No
+/// threshold was chosen on them. There is no header to find, so every schema is false.
+/// - **AB** abstention: share of lines without a schema
+/// - **HGA** grouping accuracy of the lines by template id (#96)
+const HEADERLESS_METRICS: [&str; 2] = ["AB", "HGA"];
+
+fn headerless(truth: &[Truth]) -> Vec<f64> {
+    let data: Vec<&str> = truth.iter().map(|t| t.content.as_str()).collect();
+    let (_, events, _) = run(data.join("\n").into_bytes());
+    // A line that became a continuation of another is a group of its own.
+    let mut keys: Vec<String> = (0..truth.len()).map(|i| format!("line {i}")).collect();
+    let mut raw = 0;
+    for e in events {
+        raw += usize::from(e.schema.is_none());
+        if let Some(t) = e.template {
+            keys[e.span.line as usize - 1] = format!("template {t}");
+        }
+    }
+    let predicted = groups(keys.iter().map(String::as_str));
+    let expected = groups(truth.iter().map(|t| t.template.as_str()));
+    let ok: usize = predicted
+        .iter()
+        .filter(|g| expected.contains(g))
+        .map(Vec::len)
+        .sum();
+    let n = truth.len() as f64;
+    vec![raw as f64 / n, ok as f64 / n]
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (save, check, diagnose_rare) = (
@@ -811,6 +840,7 @@ fn main() -> ExitCode {
 
     let mut results = Vec::new();
     let mut rare = Vec::new();
+    let mut no_header = Vec::new();
     for dir in &dirs {
         let (lines, truth, expected) = match load(dir) {
             Ok(x) => x,
@@ -824,6 +854,7 @@ fn main() -> ExitCode {
         let [ma, ga, fga, pa, fta, cga, cfga] = evaluate(&pred, &truth);
         let [fa, ta] = field_metrics(&pred, &truth, &expected);
         let [fp, fr, ff1] = field_matching(&pred, &truth);
+        no_header.push((name.clone(), headerless(&truth)));
         if diagnose_rare {
             let (buckets, examples) = breakdown(&pred, &truth);
             rare.push((name.clone(), buckets, examples));
@@ -835,6 +866,13 @@ fn main() -> ExitCode {
     }
     println!("\nLoghub-2.0");
     regressed |= report(&METRICS, results, &root.join("baseline.tsv"), save);
+    println!("\nLoghub-2.0 messages without header");
+    regressed |= report(
+        &HEADERLESS_METRICS,
+        no_header,
+        &root.join("headerless-baseline.tsv"),
+        save,
+    );
     if diagnose_rare {
         diagnose(&rare);
     }
