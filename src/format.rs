@@ -223,7 +223,15 @@ fn has_evidence(d: &Detection, rest: &[&str]) -> bool {
     for (key, value) in claimed.iter().flat_map(|(_, r)| r) {
         *columns.entry(key).or_default() += usize::from(typed(value));
     }
-    let brackets = claimed.iter().filter(|(l, _)| l.starts_with('[')).count();
+    // A bracket without a message behind it is a section (`[package]`), not a header.
+    let message = |r: &Record| {
+        r.iter()
+            .any(|(k, v)| k == "message" && !matches!(v, Value::Str(s) if s.trim().is_empty()))
+    };
+    let brackets = claimed
+        .iter()
+        .filter(|(l, r)| l.starts_with('[') && message(r))
+        .count();
     brackets >= half || columns.values().any(|&n| n >= half)
 }
 

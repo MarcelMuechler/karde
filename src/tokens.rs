@@ -16,6 +16,10 @@ type Check = fn(&str) -> bool;
 pub fn classify(token: &str) -> DataType {
     if token.contains([' ', '\t']) {
         let words: Vec<&str> = token.split_whitespace().collect();
+        // Levels are often padded: `[INFO ]` (#156).
+        if is_level(token.trim()) {
+            return DataType::Level;
+        }
         return match compound_timestamp(&words) {
             n if n > 0 && n == words.len() => DataType::Timestamp,
             _ => DataType::String,
@@ -330,7 +334,7 @@ pub fn compound_timestamp(tokens: &[&str]) -> usize {
     let mut i = usize::from(tokens.first().is_some_and(|t| WEEKDAYS.contains(t)));
     let at = |i: usize| tokens.get(i).copied().unwrap_or("");
     let short_date = |t: &str| {
-        let p: Vec<&str> = t.split(['/', '.']).collect();
+        let p: Vec<&str> = t.split(['/', '.', '-']).collect();
         (2..=3).contains(&p.len()) && p.iter().all(|x| x.len() == 2 && digits(x))
     };
     // Date and time in one token, then a zone: `10/Oct/2000:13:55:36 -0700` (CLF).
@@ -349,6 +353,14 @@ pub fn compound_timestamp(tokens: &[&str]) -> usize {
     {
         i += 2;
         year_missing = true;
+    } else if (1..=2).contains(&at(i).len())
+        && num(at(i), at(i).len(), 31)
+        && MONTHS.contains(&at(i + 1))
+        && num(at(i + 2), 4, 9999)
+    {
+        // `24 Nov 2026 10:00:07` (#157).
+        i += 3;
+        year_missing = false;
     } else if date(at(i)) == Some("") || short_date(at(i)) {
         year_missing = short_date(at(i)) && at(i).len() == 5;
         i += 1;
@@ -525,6 +537,8 @@ mod tests {
         assert_eq!(n("2015-10-18 18:01:47 UTC"), 3);
         assert_eq!(n("17/06/09 20:10:40 INFO"), 2);
         assert_eq!(n("10.30 16:49:06"), 2);
+        assert_eq!(n("24 Nov 2026 00:00:07.635 * Ready"), 4);
+        assert_eq!(n("11-24 00:00:07.177 122 840 E"), 2);
         assert_eq!(n("2005.06.03 10:00:00"), 2);
         // Not compound: no date part, no time, single tokens, out of range.
         for s in [
@@ -533,6 +547,9 @@ mod tests {
             "2026-11-24T20:01:01Z x",
             "port 22 15:16:01",
             "Jun 32 15:16:01",
+            "24 Nov 15:16:01",
+            "11-2 15:16:01",
+            "11-24 x",
             "1.2.3 15:16:01",
             "Mon 15:16:01",
             "",

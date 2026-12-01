@@ -33,6 +33,13 @@ const PREFIX: usize = 2;
 // ponytail: fixed Drain default (0.4 in Drain3); per-dataset tuning is what Loghub papers do,
 // calibration against the benchmark belongs to #63.
 const SIMILARITY: f32 = 0.4;
+/// Minimum share of equal words among the literal positions, i.e. equal and differing ones without
+/// parameters (#85): `time sync enabled` and `time sync disabled` are different events. Three
+/// equal words per differing one.
+const LITERAL_SIMILARITY: f32 = 0.75;
+/// From this many templates in a group on, its words evidently vary (`open file foo`, `open file
+/// bar`, …) and only [`SIMILARITY`] counts, so a variable word cannot use up the template limit.
+const VARYING: usize = 10;
 /// Share of parameter values that must agree on a specific type (as for fields).
 const TYPE_MAJORITY: f32 = 0.9;
 
@@ -75,7 +82,8 @@ impl TypeCounts {
 enum Slot {
     Literal(String),
     Param,
-    /// `key=<param>`: the key stays, the value varies (`uid=0`, `rhost=10.0.0.1`).
+    /// `key=<param>` or `key:<param>`: the key (with its separator) stays, the value varies
+    /// (`uid=0`, `rhost=10.0.0.1`).
     Keyed(String),
     /// `prefix<param>suffix`: a typed value in punctuation (`[<param>]`, `<param>,`).
     Wrapped(String, String),
@@ -91,11 +99,18 @@ struct Unit<'a> {
     span: Range<usize>,
 }
 
-/// `key=value` with a plain key and a non-empty value.
+/// `key=value` with a plain key and a non-empty value, or `key:value` (#98) where the key is a
+/// word: no digits or dots, so neither a time nor `host:port`. The key includes the separator.
 fn key_value(token: &str) -> Option<(&str, &str)> {
-    let (key, value) = token.split_once('=')?;
     let plain = |c: char| c.is_ascii_alphanumeric() || "_.-".contains(c);
-    (!key.is_empty() && key.chars().all(plain) && !value.is_empty()).then_some((key, value))
+    let word = |c: char| c.is_ascii_alphabetic() || c == '_';
+    let at = token.find(['=', ':'])?;
+    let (key, value) = (&token[..at], &token[at + 1..]);
+    let ok = match token.as_bytes()[at] {
+        b'=' => key.chars().all(plain),
+        _ => key.chars().all(word),
+    };
+    (ok && !key.is_empty() && !value.is_empty()).then_some((&token[..=at], value))
 }
 
 /// Splits a message into typed units. Typed values (numbers, IPs, timestamps, …) are
@@ -130,7 +145,8 @@ fn units(message: &str) -> Vec<Unit<'_>> {
         let inner = word.trim_matches(|c| "[](){},;:'\"".contains(c));
         if ty == DataType::String && !inner.is_empty() && inner.len() < word.len() {
             let inner_ty = tokens::classify(inner);
-            if inner_ty != DataType::String {
+            // Level words stay literal here, too (#84): `error:` is prose.
+            if !matches!(inner_ty, DataType::String | DataType::Level) {
                 let start = word.find(inner).unwrap_or(0);
                 out.push(Unit {
                     text: word.into(),
@@ -240,7 +256,8 @@ struct Cluster {
 impl Cluster {
     /// Share of positions that match structurally (equal literal, or same key); and the
     /// parameter count (Drain prefers the more general template on ties).
-    fn similarity(&self, units: &[Unit]) -> (f32, usize) {
+    /// With `strict`, templates whose literal words differ too much have similarity 0.
+    fn similarity(&self, units: &[Unit], strict: bool) -> (f32, usize) {
         let equal = self
             .slots
             .iter()
@@ -251,6 +268,19 @@ impl Cluster {
             })
             .count();
         let params = self.slots.iter().filter(|s| **s == Slot::Param).count();
+        let differ = |(s, u): &(&Slot, &Unit)| match (s, &u.slot) {
+            // Values of the same key are no differing words.
+            (Slot::Literal(a), Slot::Literal(b)) => {
+                let key = |w| key_value(w).map(|(k, _)| k);
+                a != b && !has_digit(a) && !has_digit(b) && (key(a).is_none() || key(a) != key(b))
+            }
+            (Slot::Keyed(a), Slot::Keyed(b)) => a != b,
+            _ => false,
+        };
+        let differing = self.slots.iter().zip(units).filter(differ).count();
+        if strict && (equal as f32) < LITERAL_SIMILARITY * (equal + differing) as f32 {
+            return (0.0, params);
+        }
         (equal as f32 / self.slots.len().max(1) as f32, params)
     }
 
@@ -366,12 +396,17 @@ pub struct Drain {
     unmined: u64,
 }
 
+fn has_digit(word: &str) -> bool {
+    word.bytes().any(|b| b.is_ascii_digit())
+}
+
 /// Group key token: parameters and tokens with digits vary too often to select a group
 /// (Drain's rule).
 fn key_token(unit: &Unit) -> String {
     match &unit.slot {
-        Slot::Literal(t) if !t.bytes().any(|b| b.is_ascii_digit()) => t.clone(),
-        Slot::Keyed(k) => format!("{k}="),
+        Slot::Literal(t) if !has_digit(t) => t.clone(),
+        // A word before `:` may as well be a host name that varies (`wpad:80`).
+        Slot::Keyed(k) if k.ends_with('=') => k.clone(),
         _ => "<*>".into(),
     }
 }
@@ -404,9 +439,10 @@ impl Drain {
         // rejected at the template limit do not accumulate (#76).
         let candidates = self.groups.get(&key).map(|g| g.candidates(&units));
         let group = candidates.as_deref().unwrap_or_default();
+        let strict = self.groups.get(&key).is_none_or(|g| g.ids.len() < VARYING);
         let best = group
             .iter()
-            .map(|&id| (id, self.clusters[id].similarity(&units)))
+            .map(|&id| (id, self.clusters[id].similarity(&units, strict)))
             .max_by(|a, b| a.1.0.total_cmp(&b.1.0).then(a.1.1.cmp(&b.1.1)))
             .filter(|(_, (sim, _))| *sim >= SIMILARITY || units.is_empty())
             .map(|(id, _)| id)
@@ -476,7 +512,7 @@ impl Drain {
                 Slot::Param => out.push(start..end),
                 Slot::Keyed(k) => {
                     let (key, _) = key_value(text).filter(|(key, _)| key == k)?;
-                    out.push(start + key.len() + 1..end);
+                    out.push(start + key.len()..end);
                 }
                 Slot::Wrapped(pre, post)
                     if text.len() > pre.len() + post.len()
@@ -508,10 +544,7 @@ impl Drain {
                             literal.push_str(s);
                             continue;
                         }
-                        Slot::Keyed(k) => {
-                            literal.push_str(k);
-                            literal.push('=');
-                        }
+                        Slot::Keyed(k) => literal.push_str(k),
                         Slot::Wrapped(pre, _) => literal.push_str(pre),
                         Slot::Param => {}
                     }
@@ -829,6 +862,50 @@ mod tests {
         let t = &drain.templates()[0];
         assert_eq!(t.tokens[1], TemplateToken::Param(DataType::String));
         assert_eq!(text(t), "user <*> logged in");
+    }
+
+    /// `word:value` keeps the word (#98), unless the word varies like a host name.
+    #[test]
+    fn words_before_a_colon() {
+        let (ids, templates) = mine(&[
+            "onExtend:1514038530000 1 2 3",
+            "onExtend:1514038530001 4 5 6",
+            "onStop:1514038530002 4 5 6",
+            "wpad:80 error: cannot connect to proxy",
+            "intranet:443 error: cannot connect to proxy",
+            "eth link state:up",
+            "eth link state:down",
+        ]);
+        assert_eq!(ids, [0, 0, 1, 2, 2, 3, 3].map(Some));
+        assert_eq!(templates[0], "onExtend:<*> <*> <*> <*>");
+        assert_eq!(templates[2], "<*> error: cannot connect to proxy");
+        assert_eq!(templates[3], "eth link state:<*>");
+        let mut d = Drain::default();
+        let m = "onExtend:15 1";
+        assert_eq!(d.add(m), Some(0));
+        assert_eq!(d.params(0, m), Some(vec![9..11, 12..13]));
+    }
+
+    /// One of four words differs: another event (#85), unless the word evidently varies.
+    #[test]
+    fn differing_words_in_short_messages() {
+        let (ids, _) = mine(&[
+            "Command has completed successfully",
+            "Command has been aborted",
+            "time sync enabled 1",
+            "time sync disabled 2",
+            "session opened for user alice",
+            "session opened for user bob",
+        ]);
+        assert_eq!(ids, [0, 1, 2, 3, 4, 4].map(Some));
+
+        let mut d = Drain::default();
+        for a in 'a'..='z' {
+            for b in 'a'..='z' {
+                d.add(&format!("open file {a}{b}"));
+            }
+        }
+        assert!(d.clusters.len() <= VARYING, "{}", d.clusters.len());
     }
 
     #[test]

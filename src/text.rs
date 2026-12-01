@@ -59,7 +59,7 @@ fn blank(b: u8) -> bool {
 }
 
 /// End of a `[...]` group starting at `start`, if it is balanced and stands alone (followed by
-/// a blank, `|` or the end of the line).
+/// a blank, `|`, another `[` as in `[time][level]` (#156), or the end of the line).
 fn bracket_end(b: &[u8], start: usize) -> Option<usize> {
     let mut depth = 0usize;
     for (i, &c) in b.iter().enumerate().skip(start) {
@@ -69,7 +69,9 @@ fn bracket_end(b: &[u8], start: usize) -> Option<usize> {
                 depth -= 1;
                 if depth == 0 {
                     let next = b.get(i + 1);
-                    return next.is_none_or(|&n| blank(n) || n == b'|').then_some(i + 1);
+                    return next
+                        .is_none_or(|&n| blank(n) || n == b'|' || n == b'[')
+                        .then_some(i + 1);
                 }
             }
             _ => {}
