@@ -336,8 +336,12 @@ impl Iterator for Events {
                     .and_then(|t| parser.parse(t))
                     .map(|r| format::correct(schema, r));
                 let e = format::to_event(schema, id, record, line.span);
-                if e.schema.is_some() {
+                // A schema that knows all keys wins over an earlier one that does not (#91).
+                let exact = e.schema.is_some() && e.extra.is_empty();
+                if exact || (e.schema.is_some() && event.schema.is_none()) {
                     event = e;
+                }
+                if exact {
                     break;
                 }
             }
@@ -512,6 +516,28 @@ mod tests {
         assert_eq!(ids("[db]"), [Some(2); 3]);
         // The stack trace line still joins the event before it.
         assert_eq!(events.last().unwrap().span.line, 39);
+    }
+
+    /// Keys first seen after the sample (#91): known fields stay, the new one is an extra; a
+    /// value of the wrong type still makes the line raw.
+    #[test]
+    fn rare_keys_outside_the_sample() {
+        let mut data = String::new();
+        for i in 0..crate::sample::SAMPLE_LINES {
+            data += &format!("{{\"n\":{i},\"msg\":\"tick\"}}\n");
+        }
+        data += "{\"n\":1,\"msg\":\"tick\",\"panic\":{\"code\":7}}\n";
+        data += "{\"n\":true,\"msg\":\"tick\",\"panic\":1}\n";
+        let (st, events) = run(data.leak().as_bytes());
+        let [.., rare, wrong] = events.as_slice() else {
+            unreachable!()
+        };
+        assert_eq!(st.schemas[0].fields.len(), 2);
+        assert_eq!(rare.schema, Some(0));
+        assert_eq!(rare.template, Some(0));
+        let panic = Value::Object(vec![("code".into(), Value::Int(7))]);
+        assert_eq!(rare.extra, [("panic".into(), panic)]);
+        assert_eq!((wrong.schema, wrong.extra.len()), (None, 0));
     }
 
     #[test]

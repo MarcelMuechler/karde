@@ -359,7 +359,8 @@ pub fn validate(sample: &[&str], schema: &mut Schema) {
                 len: 0,
                 line: 0,
             };
-            fitting += usize::from(to_event(&half, 0, Some(record), span).schema.is_some());
+            let event = to_event(&half, 0, Some(record), span);
+            fitting += usize::from(event.schema.is_some() && event.extra.is_empty());
         }
     }
     let share = |fit: usize, all: usize| Confidence::new(fit as f32 / all as f32).unwrap();
@@ -698,12 +699,24 @@ pub fn correct(schema: &Schema, record: Record) -> Record {
     rest.chain(out).collect()
 }
 
-/// Event for one line. A line that did not parse (`None`), has a key unknown to the schema or a
-/// value that does not fit becomes a raw event: nothing is silently dropped.
+/// Formats whose lines name their fields, so a key unknown to the schema is certainly a field
+/// and not a misread one (#91).
+fn self_describing(format: Format) -> bool {
+    matches!(
+        format,
+        Format::JsonLines | Format::Xml | Format::Logfmt | Format::Cef | Format::Leef
+    )
+}
+
+/// Event for one line. A line that did not parse (`None`), misses a required field or has a
+/// value that does not fit becomes a raw event: nothing is silently dropped or coerced. Keys
+/// unknown to the schema go to [`Event::extra`] if the format names its fields and at least one
+/// key is known (#91); otherwise the event is raw, too.
 pub fn to_event(schema: &Schema, id: SchemaId, record: Option<Record>, span: Span) -> Event {
     let raw = Event {
         schema: None,
         values: Vec::new(),
+        extra: Vec::new(),
         span,
         template: None,
     };
@@ -711,6 +724,7 @@ pub fn to_event(schema: &Schema, id: SchemaId, record: Option<Record>, span: Spa
         return raw;
     };
     let mut values = vec![None; schema.fields.len()];
+    let mut extra = Vec::new();
     let index: Option<HashMap<&str, usize>> = (record.len() >= WIDE).then(|| {
         let fields = schema.fields.iter().enumerate();
         fields.map(|(i, f)| (f.name.as_str(), i)).collect()
@@ -720,17 +734,20 @@ pub fn to_event(schema: &Schema, id: SchemaId, record: Option<Record>, span: Spa
             Some(index) => index.get(key.as_str()).copied(),
             None => schema.fields.iter().position(|f| f.name == key),
         };
-        let Some(i) = i else {
-            return raw;
-        };
-        values[i] = Some(value);
+        match i {
+            Some(i) => values[i] = Some(value),
+            None if self_describing(schema.format) => extra.push((key, value)),
+            None => return raw,
+        }
     }
-    if schema.check(&values).is_err() {
+    let unrelated = !extra.is_empty() && values.iter().all(Option::is_none);
+    if unrelated || schema.check(&values).is_err() {
         return raw;
     }
     Event {
         schema: Some(id),
         values,
+        extra,
         span,
         template: None,
     }
@@ -997,11 +1014,20 @@ mod tests {
             Ok(())
         );
 
+        // A key not in the schema (#91).
+        let unknown = rec(&[("new", Value::Null), ("a", Value::Int(3))]);
+        let e = to_event(&schema, 0, Some(unknown.clone()), SPAN);
+        assert_eq!(e.values, [Some(Value::Int(3)), None]);
+        assert_eq!(e.extra, [("new".into(), Value::Null)]);
+        let csv = infer_schema(Format::Csv, Confidence::CERTAIN, &records);
+        assert_eq!(to_event(&csv, 0, Some(unknown), SPAN).schema, None);
+
         for record in [
-            None,                                     // line did not parse
-            Some(rec(&[("unknown", Value::Int(1))])), // key not in schema
-            Some(rec(&[("b", s("x"))])),              // required field missing
-            Some(rec(&[("a", Value::Bool(true))])),   // wrong type
+            None,                                                    // line did not parse
+            Some(rec(&[("unknown", Value::Int(1))])),                // no known key
+            Some(rec(&[("unknown", Value::Int(1)), ("b", s("x"))])), // required field missing
+            Some(rec(&[("b", s("x"))])),                             // required field missing
+            Some(rec(&[("a", Value::Bool(true))])),                  // wrong type
         ] {
             let e = to_event(&schema, 0, record.clone(), SPAN);
             assert!(e.schema.is_none() && e.values.is_empty(), "{record:?}");

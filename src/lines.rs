@@ -95,6 +95,7 @@ impl RawLine {
         Event {
             schema: None,
             values: Vec::new(),
+            extra: Vec::new(),
             span: self.span,
             template: None,
         }

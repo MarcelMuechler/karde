@@ -10,6 +10,11 @@
 //! {"line":3,"offset":18,"len":2,"raw_hex":"fffe"}
 //! ```
 //!
+//! `extra` holds values whose keys the schema does not know (#91), e.g. a rare field that did
+//! not occur in the discovery sample, verbatim and without type: a schema never changes while
+//! streaming. Only formats that name their fields in every line have it (JSON, XML, logfmt,
+//! CEF/LEEF). A line without a required field or with a value of the wrong type stays raw.
+//!
 //! `normalized` holds normalized forms of field values where they are understood, keyed like
 //! `fields` (#14): timestamps as `{"value": ISO 8601, "status": "complete" | "partial" |
 //! "supplemented"}` (see [`crate::time`]); a partial value contains only what the original has, a
@@ -127,6 +132,10 @@ pub fn event_with(
                 .collect();
             out.insert("schema".into(), json!(id));
             out.insert("fields".into(), J::Object(values));
+            if !event.extra.is_empty() {
+                let extra = event.extra.iter().map(|(k, v)| (k.clone(), value(v)));
+                out.insert("extra".into(), extra.collect());
+            }
             let message = structure.schemas[id]
                 .message
                 .and_then(|i| event.values[i].as_ref());
