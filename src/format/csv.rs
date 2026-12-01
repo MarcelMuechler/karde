@@ -89,8 +89,14 @@ impl Csv {
             .filter(|c| c.len() == columns)
             .collect();
         let first = split(sample[0], delimiter).filter(|_| sample.len() > 1);
+        // A constant number of delimiters alone is no evidence (#154): punctuated text has it, too.
+        let typed = (0..columns).any(|i| {
+            let n = rows.iter().filter(|r| is_typed(&r[i])).count();
+            n as f32 >= MIN_CONSISTENT * rows.len() as f32
+        });
         let (names, header) = match first {
             Some(first) if is_header(&first, &rows[1..]) => (first, Some(sample[0].to_string())),
+            _ if !typed => return None,
             _ => ((1..=columns).map(|i| format!("field_{i}")).collect(), None),
         };
         Some(Self {
@@ -142,6 +148,11 @@ fn consistent_columns(sample: &[&str], delimiter: char) -> Option<usize> {
     (n >= MIN_COLUMNS && share(n) as f32 >= MIN_CONSISTENT * counts.len() as f32).then_some(n)
 }
 
+/// A number, timestamp, address, …: neither empty nor just text.
+fn is_typed(cell: &str) -> bool {
+    !cell.is_empty() && tokens::classify(cell) != DataType::String
+}
+
 /// The first row is a header if its cells are distinct, non-empty names, and at least one
 /// column has a typed value (number, timestamp, …) in every other row: then the first row
 /// differs in kind from the data. With only text columns it cannot be told apart, and the row
@@ -152,10 +163,7 @@ fn is_header(first: &[String], data: &[Vec<String>]) -> bool {
     }
     let name = |c: &String| !c.is_empty() && tokens::classify(c) == DataType::String;
     let distinct = first.iter().collect::<HashSet<_>>().len() == first.len();
-    let typed_column = (0..first.len()).any(|i| {
-        data.iter()
-            .all(|r| !r[i].is_empty() && !matches!(tokens::classify(&r[i]), DataType::String))
-    });
+    let typed_column = (0..first.len()).any(|i| data.iter().all(|r| is_typed(&r[i])));
     first.iter().all(name) && distinct && typed_column
 }
 
@@ -241,8 +249,7 @@ mod tests {
 
     #[test]
     fn without_header() {
-        // Only text columns: the first row cannot be told apart, so it is data.
-        let sample = ["alice;berlin;red", "bob;paris;blue"];
+        let sample = ["alice;berlin;7", "bob;paris;8"];
         let csv = Csv::discover(&sample).unwrap();
         assert_eq!((csv.delimiter, csv.header.as_deref()), (';', None));
         assert_eq!(csv.names, ["field_1", "field_2", "field_3"]);
@@ -261,6 +268,9 @@ mod tests {
             ][..],
             // Varying comma counts.
             &["a, b, c happened", "d happened", "e, f", "g, h, i, j"],
+            // No typed column (#154).
+            &["alice;berlin;red", "bob;paris;blue"],
+            &["GET [s=1;i=2;b=3;m=4]", "PUT [s=5;i=6;b=7;m=8]"],
             // JSON: quotes in unquoted cells.
             &[r#"{"a":1,"b":2,"c":3}"#, r#"{"a":4,"b":5,"c":6}"#],
         ] {
