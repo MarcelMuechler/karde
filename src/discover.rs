@@ -518,6 +518,20 @@ mod tests {
         assert_eq!(events.last().unwrap().span.line, 39);
     }
 
+    /// Free text (#153): lines that begin alike are no text format, unless the beginning is
+    /// evidently a header.
+    #[test]
+    fn free_text_gets_no_schema_from_groups() {
+        let mut data = String::new();
+        for i in 0..40 {
+            data += &format!("MTRR map: {i} entries\nBIOS-{i}: [mem 0x{i}000] usable\n");
+            data += &format!("Secure boot {i} disabled\nregistered thing number {i}\n");
+        }
+        let (st, events) = run(data.leak().as_bytes());
+        assert_eq!(st.schemas, []);
+        assert!(events.iter().all(|e| e.schema.is_none()));
+    }
+
     /// Keys first seen after the sample (#91): known fields stay, the new one is an extra; a
     /// value of the wrong type still makes the line raw.
     #[test]

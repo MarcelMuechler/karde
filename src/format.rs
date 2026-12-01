@@ -202,13 +202,44 @@ fn layout(line: &str) -> Layout {
     }
 }
 
+/// A text header found in lines selected for beginning alike is consistent by construction
+/// (#153): it needs a timestamp or level column, or a bracket at the start, on most lines
+/// of `rest` it would claim, not only on the ones selected. The syntax of the other formats is
+/// evidence itself.
+fn has_evidence(d: &Detection, rest: &[&str]) -> bool {
+    if d.parser.format() != Format::Text {
+        return true;
+    }
+    let claimed: Vec<(&str, Record)> = rest
+        .iter()
+        .filter_map(|l| Some((*l, d.parser.parse(l)?)))
+        .collect();
+    let half = claimed.len().div_ceil(2).max(1);
+    let typed = |v: &Value| match v {
+        Value::Str(s) => matches!(tokens::classify(s), DataType::Timestamp | DataType::Level),
+        _ => false,
+    };
+    let mut columns: HashMap<&str, usize> = HashMap::new();
+    for (key, value) in claimed.iter().flat_map(|(_, r)| r) {
+        *columns.entry(key).or_default() += usize::from(typed(value));
+    }
+    let brackets = claimed.iter().filter(|(l, _)| l.starts_with('[')).count();
+    brackets >= half || columns.values().any(|&n| n >= half)
+}
+
 /// All formats of a sample (#62): [`detect_explained`] on the whole sample, then the lines no
 /// schema parses are grouped by [`layout`] and each group, largest first, is detected on its
-/// own with the same thresholds. A file in one format gets one schema as before.
+/// own with the same thresholds; a text schema also needs evidence besides the shape the group
+/// was selected by ([`has_evidence`], #153). A file in one format gets one
+/// schema as before.
 pub fn detect_all(sample: &[&str]) -> (Vec<Detection>, Vec<(Format, f32)>) {
     let (first, scores) = detect_explained(sample);
     let mut found: Vec<Detection> = first.into_iter().collect();
     let parsed = |found: &[Detection], l: &str| found.iter().any(|d| d.parser.parse(l).is_some());
+    let rest = |found: &[Detection]| -> Vec<&str> {
+        let unparsed = |l: &&str| !l.trim().is_empty() && !parsed(found, l);
+        sample.iter().copied().filter(unparsed).collect()
+    };
     let mut groups: Vec<(Layout, Vec<&str>)> = Vec::new();
     for &line in sample {
         if line.trim().is_empty() || parsed(&found, line) {
@@ -233,6 +264,7 @@ pub fn detect_all(sample: &[&str]) -> (Vec<Detection>, Vec<(Format, f32)>) {
         let group: Vec<&str> = group.into_iter().filter(|l| !parsed(&found, l)).collect();
         if group.len() >= min
             && let Some(d) = detect(&group)
+            && has_evidence(&d, &rest(&found))
         {
             found.push(d);
         }
