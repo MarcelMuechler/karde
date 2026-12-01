@@ -542,6 +542,17 @@ mod tests {
         assert_eq!(ids[..4], ids[156..]);
     }
 
+    /// Sections of a configuration file are no bracket headers (#153).
+    #[test]
+    fn sections_are_no_headers() {
+        let mut data = String::new();
+        for i in 0..20 {
+            data += &format!("[[package]]\nname = \"p{i}\"\nversion = \"1.{i}\"\n\n");
+        }
+        let (st, _) = run(data.leak().as_bytes());
+        assert_eq!(st.schemas, []);
+    }
+
     /// Keys first seen after the sample (#91): known fields stay, the new one is an extra; a
     /// value of the wrong type still makes the line raw.
     #[test]
