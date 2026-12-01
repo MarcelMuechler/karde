@@ -75,5 +75,7 @@ Per Loghub-2.0 dataset, the 2k file repeated 25 times (≈ 50k lines) runs throu
 first event (sampling + discovery), and order stability: the 2k file and a deterministically
 shuffled copy must give the same format and fields (`stable`); `tpl` is the share of template
 texts both runs have in common. Peak RSS is printed for the whole run (Linux). Each run is
-compared with the previous one on the same machine (`target/perf-last.tsv`); timings are not
+compared with the previous one on the same machine (`target/perf-last.tsv`). Synthetic workloads
+(`syn-*`, #109) cover what Loghub lacks: optional fields, wide records, random words, long lines;
+their bytes are generated from a fixed seed before timing and identified by a hash. Timings are not
 checked in CI because shared runners are too noisy.

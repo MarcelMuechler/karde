@@ -12,6 +12,9 @@
 //! - **stable**: run on the 2k file and on a shuffled copy; `yes` if format and fields are
 //!   equal, else `no`. **tpl**: share of template texts both runs have in common (Jaccard).
 //!
+//! Synthetic workloads (#109) follow: what Loghub lacks, generated from a fixed seed before the
+//! clock starts, so every run sees the same bytes (printed as a hash).
+//!
 //! Peak RSS of the whole run is printed at the end (Linux only). Results are compared with the
 //! previous run on this machine (`target/perf-last.tsv`); timings are machine-specific and noisy,
 //! so they are not checked in CI.
@@ -94,6 +97,108 @@ fn shuffle(lines: &mut [&[u8]]) {
     }
 }
 
+/// Bytes per synthetic workload.
+const SYNTHETIC: usize = 8 * 1024 * 1024;
+
+/// xorshift64, the same sequence on every machine.
+struct Rng(u64);
+
+impl Rng {
+    fn below(&mut self, n: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % n
+    }
+}
+
+/// Name and line generator (random numbers, line index) of each workload. Changing one changes
+/// its hash: numbers before and after are then not comparable.
+type Generator = fn(&mut Rng, u64) -> String;
+const WORKLOADS: [(&str, Generator); 8] = [
+    ("syn-jsonl", |r, i| {
+        let (ms, user) = (r.below(5000), r.below(100_000));
+        format!(
+            r#"{{"seq":{i},"level":"info","ms":{ms},"user":"u{user}","msg":"request {i} done"}}"#
+        )
+    }),
+    // Each optional field in half of the lines.
+    ("syn-optional", |r, i| {
+        let mut line = format!(r#"{{"seq":{i}"#);
+        for k in 0..20 {
+            if r.below(2) == 0 {
+                line += &format!(r#","opt{k}":{}"#, r.below(1000));
+            }
+        }
+        line + "}"
+    }),
+    // Wide records (#150).
+    ("syn-wide", |r, i| {
+        let mut line = format!(r#"{{"seq":{i}"#);
+        for k in 0..1000 {
+            line += &format!(r#","column{k}":{}"#, r.below(1000));
+        }
+        line + "}"
+    }),
+    ("syn-logfmt", |r, i| {
+        let (ms, host) = (r.below(5000), r.below(250));
+        format!("seq={i} level=info ms={ms} host=10.0.0.{host} msg=\"request {i} done\"")
+    }),
+    ("syn-text", |r, i| {
+        let (a, b) = (r.below(50), r.below(100_000));
+        format!(
+            "2026-11-24 10:00:{:02} INFO app: action{a} for item {b} done",
+            i % 60
+        )
+    }),
+    // Random words everywhere: the template miner at its limits.
+    ("syn-words", |r, i| {
+        let mut line = format!("2026-11-24 10:00:{:02} INFO app:", i % 60);
+        for _ in 0..8 {
+            line.push(' ');
+            for _ in 0..5 {
+                line.push((b'a' + r.below(26) as u8) as char);
+            }
+        }
+        line
+    }),
+    // Same prefix, then random words: all templates in one Drain group.
+    ("syn-group", |r, i| {
+        let mut line = format!("2026-11-24 10:00:{:02} INFO app: process item", i % 60);
+        for _ in 0..6 {
+            line.push(' ');
+            for _ in 0..5 {
+                line.push((b'a' + r.below(26) as u8) as char);
+            }
+        }
+        line
+    }),
+    ("syn-long", |r, i| {
+        let payload = "x".repeat(50_000 + r.below(50_000) as usize);
+        format!("2026-11-24 10:00:{:02} INFO app: payload {payload}", i % 60)
+    }),
+];
+
+fn synthetic(generate: Generator) -> Vec<u8> {
+    let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
+    let mut out = Vec::new();
+    for i in 0.. {
+        if out.len() >= SYNTHETIC {
+            break;
+        }
+        out.extend(generate(&mut rng, i).bytes());
+        out.push(b'\n');
+    }
+    out
+}
+
+/// 64-bit FNV-1a.
+fn hash(data: &[u8]) -> u64 {
+    data.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
+    })
+}
+
 fn peak_rss_mb() -> Option<f64> {
     let status = fs::read_to_string("/proc/self/status").ok()?;
     let kb: f64 = status
@@ -170,9 +275,27 @@ fn main() {
         );
         saved += &format!("{name}\t{mbs}\n");
     }
+    for (name, generate) in WORKLOADS {
+        let data = synthetic(generate);
+        let (len, hash) = (data.len(), hash(&data));
+        let lines = data.iter().filter(|&&b| b == b'\n').count() as u64;
+        let t = run(data);
+        assert_eq!(t.events, lines, "{name}: one event per line");
+        let mbs = len as f64 / 1e6 / t.total.as_secs_f64();
+        let delta = previous(name).map_or(String::new(), |p| {
+            format!("{:+.1}%", (mbs / p - 1.0) * 100.0)
+        });
+        println!(
+            "{name:<12} {mbs:>8.1} {:>8.0} {:>9.1} {:>15}  {delta:<12} {len} bytes, {lines} lines, {hash:016x}",
+            t.events as f64 / 1e3 / t.total.as_secs_f64(),
+            t.first.as_secs_f64() * 1e3,
+            "",
+        );
+        saved += &format!("{name}\t{mbs}\n");
+    }
     println!(
         "{:<12} {:>8.1}",
-        "Total",
+        "Loghub",
         bytes_all as f64 / 1e6 / time_all.as_secs_f64()
     );
     match peak_rss_mb() {
