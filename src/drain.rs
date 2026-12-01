@@ -33,6 +33,13 @@ const PREFIX: usize = 2;
 // ponytail: fixed Drain default (0.4 in Drain3); per-dataset tuning is what Loghub papers do,
 // calibration against the benchmark belongs to #63.
 const SIMILARITY: f32 = 0.4;
+/// Minimum share of equal words among the literal positions, i.e. equal and differing ones without
+/// parameters (#85): `time sync enabled` and `time sync disabled` are different events. Three
+/// equal words per differing one.
+const LITERAL_SIMILARITY: f32 = 0.75;
+/// From this many templates in a group on, its words evidently vary (`open file foo`, `open file
+/// bar`, …) and only [`SIMILARITY`] counts, so a variable word cannot use up the template limit.
+const VARYING: usize = 10;
 /// Share of parameter values that must agree on a specific type (as for fields).
 const TYPE_MAJORITY: f32 = 0.9;
 
@@ -240,7 +247,8 @@ struct Cluster {
 impl Cluster {
     /// Share of positions that match structurally (equal literal, or same key); and the
     /// parameter count (Drain prefers the more general template on ties).
-    fn similarity(&self, units: &[Unit]) -> (f32, usize) {
+    /// With `strict`, templates whose literal words differ too much have similarity 0.
+    fn similarity(&self, units: &[Unit], strict: bool) -> (f32, usize) {
         let equal = self
             .slots
             .iter()
@@ -251,6 +259,14 @@ impl Cluster {
             })
             .count();
         let params = self.slots.iter().filter(|s| **s == Slot::Param).count();
+        let differ = |(s, u): &(&Slot, &Unit)| match (s, &u.slot) {
+            (Slot::Literal(a), Slot::Literal(b)) => a != b && !has_digit(a) && !has_digit(b),
+            _ => false,
+        };
+        let differing = self.slots.iter().zip(units).filter(differ).count();
+        if strict && (equal as f32) < LITERAL_SIMILARITY * (equal + differing) as f32 {
+            return (0.0, params);
+        }
         (equal as f32 / self.slots.len().max(1) as f32, params)
     }
 
@@ -366,11 +382,15 @@ pub struct Drain {
     unmined: u64,
 }
 
+fn has_digit(word: &str) -> bool {
+    word.bytes().any(|b| b.is_ascii_digit())
+}
+
 /// Group key token: parameters and tokens with digits vary too often to select a group
 /// (Drain's rule).
 fn key_token(unit: &Unit) -> String {
     match &unit.slot {
-        Slot::Literal(t) if !t.bytes().any(|b| b.is_ascii_digit()) => t.clone(),
+        Slot::Literal(t) if !has_digit(t) => t.clone(),
         Slot::Keyed(k) => format!("{k}="),
         _ => "<*>".into(),
     }
@@ -404,9 +424,10 @@ impl Drain {
         // rejected at the template limit do not accumulate (#76).
         let candidates = self.groups.get(&key).map(|g| g.candidates(&units));
         let group = candidates.as_deref().unwrap_or_default();
+        let strict = self.groups.get(&key).is_none_or(|g| g.ids.len() < VARYING);
         let best = group
             .iter()
-            .map(|&id| (id, self.clusters[id].similarity(&units)))
+            .map(|&id| (id, self.clusters[id].similarity(&units, strict)))
             .max_by(|a, b| a.1.0.total_cmp(&b.1.0).then(a.1.1.cmp(&b.1.1)))
             .filter(|(_, (sim, _))| *sim >= SIMILARITY || units.is_empty())
             .map(|(id, _)| id)
@@ -829,6 +850,28 @@ mod tests {
         let t = &drain.templates()[0];
         assert_eq!(t.tokens[1], TemplateToken::Param(DataType::String));
         assert_eq!(text(t), "user <*> logged in");
+    }
+
+    /// One of four words differs: another event (#85), unless the word evidently varies.
+    #[test]
+    fn differing_words_in_short_messages() {
+        let (ids, _) = mine(&[
+            "Command has completed successfully",
+            "Command has been aborted",
+            "time sync enabled 1",
+            "time sync disabled 2",
+            "session opened for user alice",
+            "session opened for user bob",
+        ]);
+        assert_eq!(ids, [0, 1, 2, 3, 4, 4].map(Some));
+
+        let mut d = Drain::default();
+        for a in 'a'..='z' {
+            for b in 'a'..='z' {
+                d.add(&format!("open file {a}{b}"));
+            }
+        }
+        assert!(d.clusters.len() <= VARYING, "{}", d.clusters.len());
     }
 
     #[test]
