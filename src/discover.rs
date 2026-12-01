@@ -21,7 +21,8 @@ use crate::sample::Sampled;
 
 /// Discovers the structure from a bounded sample, then streams all lines as [`Events`].
 ///
-/// Without a detected format the structure has no schema and every event is raw. Lines over the
+/// Without a detected format the structure has no schema and every event is raw; templates are
+/// then mined from the whole lines (#96). Lines over the
 /// analysis limit are always raw: parsing a cut-off prefix could produce wrong values.
 /// Templates are mined while streaming; take them from [`Events::templates`] at the end.
 pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
@@ -321,7 +322,12 @@ impl Iterator for Events {
                 }
             };
             if self.parsers.is_empty() {
-                let event = line.raw_event();
+                let mut event = line.raw_event();
+                // Free text (#96): no schema is claimed, but repeated lines share a template.
+                event.template = line
+                    .text()
+                    .filter(|t| !line.truncated() && !t.trim().is_empty())
+                    .and_then(|t| self.drain.add(t));
                 return Some(Ok((vec![line], event)));
             }
             let text = line.text().filter(|_| !line.truncated());
@@ -516,6 +522,24 @@ mod tests {
         assert_eq!(ids("[db]"), [Some(2); 3]);
         // The stack trace line still joins the event before it.
         assert_eq!(events.last().unwrap().span.line, 39);
+    }
+
+    /// Free text (#153): lines that begin alike are no text format, unless the beginning is
+    /// evidently a header.
+    #[test]
+    fn free_text_gets_no_schema_from_groups() {
+        let mut data = String::new();
+        for i in 0..40 {
+            data += &format!("MTRR map: {i} entries\nBIOS-{i}: [mem 0x{i}000] usable\n");
+            data += &format!("Secure boot {i} disabled\nregistered thing number {i}\n");
+        }
+        let (st, events) = run(data.leak().as_bytes());
+        assert_eq!(st.schemas, []);
+        assert!(events.iter().all(|e| e.schema.is_none()));
+        // The lines are still grouped (#96).
+        let ids: Vec<_> = events.iter().map(|e| e.template).collect();
+        assert!(ids[0].is_some());
+        assert_eq!(ids[..4], ids[156..]);
     }
 
     /// Keys first seen after the sample (#91): known fields stay, the new one is an extra; a
