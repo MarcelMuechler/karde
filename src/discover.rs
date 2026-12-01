@@ -21,7 +21,8 @@ use crate::sample::Sampled;
 
 /// Discovers the structure from a bounded sample, then streams all lines as [`Events`].
 ///
-/// Without a detected format the structure has no schema and every event is raw. Lines over the
+/// Without a detected format the structure has no schema and every event is raw; templates are
+/// then mined from the whole lines (#96). Lines over the
 /// analysis limit are always raw: parsing a cut-off prefix could produce wrong values.
 /// Templates are mined while streaming; take them from [`Events::templates`] at the end.
 pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
@@ -321,7 +322,12 @@ impl Iterator for Events {
                 }
             };
             if self.parsers.is_empty() {
-                let event = line.raw_event();
+                let mut event = line.raw_event();
+                // Free text (#96): no schema is claimed, but repeated lines share a template.
+                event.template = line
+                    .text()
+                    .filter(|t| !line.truncated() && !t.trim().is_empty())
+                    .and_then(|t| self.drain.add(t));
                 return Some(Ok((vec![line], event)));
             }
             let text = line.text().filter(|_| !line.truncated());
@@ -530,6 +536,10 @@ mod tests {
         let (st, events) = run(data.leak().as_bytes());
         assert_eq!(st.schemas, []);
         assert!(events.iter().all(|e| e.schema.is_none()));
+        // The lines are still grouped (#96).
+        let ids: Vec<_> = events.iter().map(|e| e.template).collect();
+        assert!(ids[0].is_some());
+        assert_eq!(ids[..4], ids[156..]);
     }
 
     /// Keys first seen after the sample (#91): known fields stay, the new one is an extra; a

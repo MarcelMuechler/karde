@@ -37,7 +37,8 @@
 //! `uid`), or `null` when there is none, it is a filler word or the name repeats.
 //!
 //! Raw events carry the original line: as `raw` text, or as `raw_hex` when it is not valid
-//! UTF-8. `truncated: true` marks a line over the analysis limit; `raw` then holds only its
+//! UTF-8. When no schema was detected at all, raw lines have a `template` (and `params`, with
+//! offsets into `raw`) of their whole text (#96); that claims no fields. `truncated: true` marks a line over the analysis limit; `raw` then holds only its
 //! prefix and `offset`/`len` locate the whole line in the source. For a multiline event (e.g. a
 //! message with its stack trace) `offset`/`len` cover all its lines and `continuation` holds the
 //! text of the lines after the first, without line endings:
@@ -158,14 +159,8 @@ pub fn event_with(
             }
             if let Some(t) = event.template {
                 out.insert("template".into(), json!(t));
-                if let (Some(miner), Some(Value::Str(m))) = (miner, message)
-                    && let Some(ranges) = miner.params(t, m)
-                {
-                    let params = ranges
-                        .into_iter()
-                        .map(|r| json!({"value": &m[r.clone()], "offset": r.start, "len": r.len()}))
-                        .collect();
-                    out.insert("params".into(), J::Array(params));
+                if let (Some(miner), Some(Value::Str(m))) = (miner, message) {
+                    params(&mut out, miner, t, m);
                 }
             }
             if lines.len() > 1 {
@@ -183,12 +178,29 @@ pub fn event_with(
                 Some(text) => out.insert("raw".into(), json!(text)),
                 None => out.insert("raw_hex".into(), json!(hex(&line.bytes))),
             };
+            if let Some(t) = event.template {
+                out.insert("template".into(), json!(t));
+                if let (Some(miner), Some(text)) = (miner, line.text()) {
+                    params(&mut out, miner, t, text);
+                }
+            }
             if line.truncated() {
                 out.insert("truncated".into(), J::Bool(true));
             }
         }
     }
     J::Object(out)
+}
+
+/// Parameter values of `text` in template `t` (#87), if it has the template's shape.
+fn params(out: &mut Map<String, J>, miner: &Drain, t: usize, text: &str) {
+    if let Some(ranges) = miner.params(t, text) {
+        let params = ranges
+            .into_iter()
+            .map(|r| json!({"value": &text[r.clone()], "offset": r.start, "len": r.len()}))
+            .collect();
+        out.insert("params".into(), J::Array(params));
+    }
 }
 
 /// Normalized forms of top-level field values (#14); the original values stay in `fields`.

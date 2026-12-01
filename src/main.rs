@@ -405,6 +405,24 @@ fn fields(schema: &Schema) -> String {
     s
 }
 
+/// The most frequent templates.
+fn templates(st: &Structure) -> String {
+    let mut s = String::new();
+    if !st.templates.is_empty() {
+        let mut top: Vec<_> = st.templates.iter().collect();
+        top.sort_by_key(|t| std::cmp::Reverse(t.events));
+        s += &format!(
+            "\ntemplates: {} (top {})\n",
+            st.templates.len(),
+            top.len().min(TOP_TEMPLATES)
+        );
+        for t in top.iter().take(TOP_TEMPLATES) {
+            s += &format!("  {:>8}  {}\n", t.events, loglens::drain::text(t));
+        }
+    }
+    s
+}
+
 fn summary(st: &Structure, counts: Counts) -> String {
     let compression = match st.source.compression {
         Compression::None => "",
@@ -418,6 +436,7 @@ fn summary(st: &Structure, counts: Counts) -> String {
     let Some(schema) = st.schemas.first() else {
         s += "format:  not detected, all lines kept raw\n";
         s += &format!("lines:   {}\n", counts.raw);
+        s += &templates(st);
         return s;
     };
     s += &format!(
@@ -447,17 +466,6 @@ fn summary(st: &Structure, counts: Counts) -> String {
         );
         s += &fields(other);
     }
-    if !st.templates.is_empty() {
-        let mut top: Vec<_> = st.templates.iter().collect();
-        top.sort_by_key(|t| std::cmp::Reverse(t.events));
-        s += &format!(
-            "\ntemplates: {} (top {})\n",
-            st.templates.len(),
-            top.len().min(TOP_TEMPLATES)
-        );
-        for t in top.iter().take(TOP_TEMPLATES) {
-            s += &format!("  {:>8}  {}\n", t.events, loglens::drain::text(t));
-        }
-    }
+    s += &templates(st);
     s
 }
