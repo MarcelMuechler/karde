@@ -111,6 +111,7 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
         explanation,
         grouper,
         record: Vec::new(),
+        record_bytes: 0,
     };
     Ok((structure, events))
 }
@@ -173,6 +174,7 @@ pub fn with_schemas(input: Input, schemas: Vec<Schema>) -> io::Result<(Structure
         explanation: Explanation::default(),
         grouper,
         record: Vec::new(),
+        record_bytes: 0,
     };
     Ok((structure, events))
 }
@@ -255,6 +257,7 @@ pub struct Events {
     /// Joins pretty-printed JSON records (#182); `record` holds the lines of the open one.
     grouper: Option<Grouper>,
     record: Vec<RawLine>,
+    record_bytes: usize,
 }
 
 /// Lines a profile run looks at to recognize records over several lines.
@@ -388,44 +391,44 @@ impl Events {
         if matches!(step, Step::Outside | Step::Open | Step::Whole) {
             self.unfinished();
         }
-        match step {
-            Step::Outside => {
-                let event = line.raw_event();
-                self.ready.push_back((vec![line], event));
-            }
-            Step::Open | Step::Inside => {
-                self.record.push(line);
-                let bytes: usize = self.record.iter().map(|l| l.bytes.len()).sum();
-                if self.record.len() > MAX_CONTINUATION || bytes > MAX_CONTINUATION_BYTES {
-                    self.grouper.as_mut().unwrap().reset();
-                    self.unfinished();
+        if step == Step::Outside {
+            let event = line.raw_event();
+            self.ready.push_back((vec![line], event));
+            return;
+        }
+
+        self.record_bytes += line.bytes.len();
+        self.record.push(line);
+        if self.record.len() > MAX_CONTINUATION || self.record_bytes > MAX_CONTINUATION_BYTES {
+            self.grouper.as_mut().unwrap().reset();
+            self.unfinished();
+            return;
+        }
+        if matches!(step, Step::Close | Step::Whole) {
+            let lines = std::mem::take(&mut self.record);
+            self.record_bytes = 0;
+            let text = Grouper::text(lines.iter().filter_map(RawLine::text));
+            let (first, last) = (&lines[0], &lines[lines.len() - 1]);
+            let mut span = first.span;
+            span.len = last.span.offset + last.span.len - span.offset;
+            let mut event = self.structured(&text, span);
+            if event.schema.is_none() {
+                // Not a record after all: every line stays raw.
+                for l in lines {
+                    let e = l.raw_event();
+                    self.ready.push_back((vec![l], e));
                 }
+                return;
             }
-            Step::Close | Step::Whole => {
-                self.record.push(line);
-                let lines = std::mem::take(&mut self.record);
-                let text = Grouper::text(lines.iter().filter_map(RawLine::text));
-                let (first, last) = (&lines[0], &lines[lines.len() - 1]);
-                let mut span = first.span;
-                span.len = last.span.offset + last.span.len - span.offset;
-                let mut event = self.structured(&text, span);
-                if event.schema.is_none() {
-                    // Not a record after all: every line stays raw.
-                    for l in lines {
-                        let e = l.raw_event();
-                        self.ready.push_back((vec![l], e));
-                    }
-                    return;
-                }
-                event.span = span;
-                let first = lines.into_iter().next().unwrap();
-                self.ready.push_back((vec![first], event));
-            }
+            event.span = span;
+            let first = lines.into_iter().next().unwrap();
+            self.ready.push_back((vec![first], event));
         }
     }
 
     /// The lines of a record that will not be completed become raw events.
     fn unfinished(&mut self) {
+        self.record_bytes = 0;
         for l in std::mem::take(&mut self.record) {
             let e = l.raw_event();
             self.ready.push_back((vec![l], e));
@@ -575,6 +578,53 @@ mod tests {
         assert_eq!(events[9].schema, None);
         for e in &events {
             assert_eq!(st.check(e), Ok(()));
+        }
+    }
+
+    #[test]
+    fn closing_line_counts_toward_multiline_record_limits() {
+        let start = "{\n  \"a\": 1\n";
+        let closing_padding = MAX_CONTINUATION_BYTES - (start.len() - 2) - 2;
+        // The extra line or byte still fits in the pending record. Only the closing line
+        // puts it over the limit.
+        for (padding, closing, oversized) in [
+            ("\n".repeat(MAX_CONTINUATION - 3), "},".to_string(), false),
+            ("\n".repeat(MAX_CONTINUATION - 2), "},".to_string(), true),
+            (
+                String::new(),
+                format!("{}}},", " ".repeat(closing_padding)),
+                false,
+            ),
+            (
+                String::new(),
+                format!("{}}},", " ".repeat(closing_padding + 1)),
+                true,
+            ),
+        ] {
+            let data = format!("[\n{{\"a\": 0}},\n{start}{padding}{closing}\n{{\"a\": 2}}\n]\n");
+            let input = Input::from_reader("t", std::io::Cursor::new(data.into_bytes())).unwrap();
+            let (structure, events) = discover(input).unwrap();
+            assert_eq!(structure.schemas[0].format, Format::JsonLines);
+            let events: Vec<_> = events.map(Result::unwrap).collect();
+            let (record, rest) = events[2..].split_at(events.len() - 4);
+            assert_eq!(events[1].1.schema, Some(0));
+            assert_eq!(rest[0].1.schema, Some(0));
+            if oversized {
+                assert!(
+                    record
+                        .iter()
+                        .all(|(lines, e)| lines.len() == 1 && e.schema.is_none())
+                );
+                let replayed = record
+                    .iter()
+                    .map(|(lines, _)| lines[0].text().unwrap())
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                assert_eq!(replayed, format!("{start}{padding}{closing}"));
+            } else {
+                assert_eq!(record.len(), 1);
+                assert_eq!(record[0].1.schema, Some(0));
+            }
         }
     }
 
