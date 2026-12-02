@@ -168,13 +168,12 @@ fn merge_timestamps(line: &str, raw: Vec<Token>) -> Vec<Token> {
                     .unwrap_or(&line[t.start..t.end])
             })
             .collect();
+        // Classifying is costly: only a word that lost a comma can newly be a timestamp.
+        let comma = run
+            .first()
+            .is_some_and(|w| w.len() < raw[i].end - raw[i].start);
         let n = match tokens::compound_timestamp(&run) {
-            0 if run
-                .first()
-                .is_some_and(|w| tokens::classify(w) == DataType::Timestamp) =>
-            {
-                1
-            }
+            0 if comma && tokens::classify(run[0]) == DataType::Timestamp => 1,
             n => n,
         };
         let mut token = raw[i];
