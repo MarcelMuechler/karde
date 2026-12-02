@@ -73,6 +73,8 @@ fn escape(c: char) -> String {
 }
 
 pub fn export(schema: &Schema, dialect: Dialect) -> Result<Export, String> {
+    crate::format::parser(schema.format, &schema.parser)
+        .ok_or("the profile's parser description does not fit its format")?;
     if dialect == Dialect::Vrl {
         return vrl(schema);
     }

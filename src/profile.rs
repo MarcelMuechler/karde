@@ -74,13 +74,16 @@ fn schema(schema: &J) -> Result<Schema> {
             )
         }
     };
+    let parser = parser(schema.get("parser").unwrap_or(&J::Null))?;
+    crate::format::parser(format, &parser)
+        .ok_or("the profile's parser description does not fit its format")?;
     Ok(Schema {
         format,
         fields,
         message,
         confidence: confidence(schema, "confidence")?,
         validation: None,
-        parser: parser(schema.get("parser").unwrap_or(&J::Null))?,
+        parser,
     })
 }
 
@@ -93,8 +96,9 @@ fn str_of<'a>(j: &'a J, key: &str) -> Result<&'a str> {
 fn usize_of(j: &J, key: &str) -> Result<usize> {
     j.get(key)
         .and_then(J::as_u64)
-        .map(|n| n as usize)
-        .ok_or_else(|| format!("missing number {key:?}"))
+        .ok_or_else(|| format!("missing number {key:?}"))?
+        .try_into()
+        .map_err(|_| format!("number {key:?} is out of range"))
 }
 
 fn bool_of(j: &J, key: &str) -> Result<bool> {
@@ -343,6 +347,20 @@ mod tests {
                 "unknown token kind",
             ),
         ];
+        let text = |boundary, extras_after| {
+            doc(json!({
+                "format": "text", "confidence": 1.0, "fields": [],
+                "parser": {"boundary": boundary, "columns": [], "extras_after": extras_after}
+            }))
+        };
+        let limit = crate::text::MAX_HEADER_TOKENS;
+        for invalid in [
+            text(json!({"count": limit + 1}), 0),
+            text(json!({"after": "colon", "k": limit, "then": 1}), 0),
+            text(json!({"count": 1}), limit + 1),
+        ] {
+            assert!(read(&invalid).unwrap_err().contains("parser description"));
+        }
         for (d, expected) in cases {
             let err = read(&d).unwrap_err();
             assert!(err.contains(expected), "{err} / {expected}");
