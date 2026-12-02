@@ -12,6 +12,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::mem::discriminant;
+use std::net::{Ipv4Addr, Ipv6Addr};
 use std::ops::Range;
 
 use crate::model::{DataType, Template, TemplateToken};
@@ -282,11 +283,79 @@ fn wrapper<'a>(a: &'a str, b: &str) -> Option<(&'a str, &'a str)> {
         .then(|| (&a[..pre], &a[a.len() - post..]))
 }
 
+/// A typed address and port within one message token. These subspans affect rendering
+/// and parameter extraction. Drain still compares the original one-slot token.
+struct Endpoint<'a> {
+    prefix: &'a str,
+    address: &'a str,
+    port: &'a str,
+    suffix: &'a str,
+    ipv6: bool,
+}
+
+impl<'a> Endpoint<'a> {
+    fn parse(text: &'a str) -> Option<Self> {
+        if !text.contains(':') {
+            return None;
+        }
+        let value = key_value(text)
+            .filter(|(key, _)| key.ends_with('='))
+            .map_or(text, |(_, value)| value);
+        let endpoint = value.trim_end_matches([',', ';', ')', '}']);
+        let (address, port) = endpoint.rsplit_once(':')?;
+        if port.is_empty() || !port.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        port.parse::<u16>().ok()?;
+        let ipv6 = address.starts_with('[');
+        let address = if ipv6 {
+            let inner = address.strip_prefix('[')?.strip_suffix(']')?;
+            inner.parse::<Ipv6Addr>().ok()?;
+            inner
+        } else {
+            address.parse::<Ipv4Addr>().ok()?;
+            address
+        };
+        let prefix_len = text.len() - value.len() + usize::from(ipv6);
+        Some(Self {
+            prefix: &text[..prefix_len],
+            address,
+            port,
+            suffix: &value[endpoint.len()..],
+            ipv6,
+        })
+    }
+}
+
+/// A projection is retained only when all messages at this slot have the same delimiters
+/// and address family. An incompatible message falls back to the original slot.
+#[derive(Debug, Clone)]
+struct EndpointShape {
+    prefix: String,
+    suffix: String,
+    ipv6: bool,
+}
+
+impl EndpointShape {
+    fn bytes(&self) -> usize {
+        self.prefix.len() + self.suffix.len()
+    }
+
+    fn separator(&self) -> &'static str {
+        if self.ipv6 { "]:" } else { ":" }
+    }
+
+    fn matches(&self, value: &Endpoint<'_>) -> bool {
+        self.ipv6 == value.ipv6 && self.prefix == value.prefix && self.suffix == value.suffix
+    }
+}
+
 #[derive(Debug, Clone)]
 struct Cluster {
     slots: Vec<Slot>,
     /// Types of the values at each position, for typed parameters (#19).
     types: Vec<TypeCounts>,
+    endpoints: Vec<(usize, EndpointShape)>,
     count: u64,
 }
 
@@ -499,6 +568,14 @@ impl Drain {
             Some(id) => {
                 let cluster = &mut self.clusters[id];
                 let group = self.groups.get_mut(&key).expect("template of this group");
+                cluster.endpoints.retain(|(position, shape)| {
+                    let matched = Endpoint::parse(&units[*position].text)
+                        .is_some_and(|endpoint| shape.matches(&endpoint));
+                    if !matched {
+                        self.literal_bytes -= shape.bytes();
+                    }
+                    matched
+                });
                 for (i, (slot, unit)) in cluster.slots.iter_mut().zip(&units).enumerate() {
                     let merged = merge(slot, unit);
                     if merged != *slot {
@@ -523,6 +600,20 @@ impl Drain {
                 if !self.groups.contains_key(&key) {
                     bytes += key.1.iter().map(String::len).sum::<usize>();
                 }
+                let endpoints: Vec<_> = units
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, unit)| {
+                        let endpoint = Endpoint::parse(&unit.text)?;
+                        let shape = EndpointShape {
+                            prefix: endpoint.prefix.to_owned(),
+                            suffix: endpoint.suffix.to_owned(),
+                            ipv6: endpoint.ipv6,
+                        };
+                        bytes += shape.bytes();
+                        Some((i, shape))
+                    })
+                    .collect();
                 if self.literal_bytes + bytes > MAX_LITERAL_BYTES {
                     return None;
                 }
@@ -532,6 +623,7 @@ impl Drain {
                 self.clusters.push(Cluster {
                     slots: units.iter().map(|u| u.slot.clone()).collect(),
                     types: vec![TypeCounts::default(); units.len()],
+                    endpoints,
                     count: 0,
                 });
                 let group = self.groups.entry(key).or_default();
@@ -561,9 +653,22 @@ impl Drain {
             return None;
         }
         let mut out = Vec::new();
-        for (slot, unit) in cluster.slots.iter().zip(&units) {
+        let mut endpoints = cluster.endpoints.iter().peekable();
+        for (position, (slot, unit)) in cluster.slots.iter().zip(&units).enumerate() {
             let Range { start, end } = unit.span.clone();
             let text = &message[unit.span.clone()];
+            let endpoint = endpoints.next_if(|(i, _)| *i == position);
+            if let Some((_, shape)) = endpoint
+                && !matches!(slot, Slot::Literal(_))
+            {
+                let value = Endpoint::parse(text).filter(|value| shape.matches(value))?;
+                let ip_start = start + shape.prefix.len();
+                let ip_end = ip_start + value.address.len();
+                let port_start = ip_end + shape.separator().len();
+                out.push(ip_start..ip_end);
+                out.push(port_start..port_start + value.port.len());
+                continue;
+            }
             match slot {
                 Slot::Literal(l) if *l == unit.text => {}
                 Slot::Param => out.push(start..end),
@@ -592,9 +697,29 @@ impl Drain {
             .map(|c| {
                 let mut tokens = Vec::new();
                 let mut literal = String::new();
+                let mut endpoints = c.endpoints.iter().peekable();
                 for (i, (slot, types)) in c.slots.iter().zip(&c.types).enumerate() {
                     if i > 0 {
                         literal.push(' ');
+                    }
+                    let endpoint = endpoints.next_if(|(position, _)| *position == i);
+                    if let Some((_, shape)) = endpoint
+                        && !matches!(slot, Slot::Literal(_))
+                    {
+                        literal.push_str(&shape.prefix);
+                        if !literal.is_empty() {
+                            tokens.push(TemplateToken::Literal(std::mem::take(&mut literal)));
+                        }
+                        let address_type = if shape.ipv6 {
+                            DataType::Ipv6
+                        } else {
+                            DataType::Ipv4
+                        };
+                        tokens.push(TemplateToken::Param(address_type));
+                        tokens.push(TemplateToken::Literal(shape.separator().into()));
+                        tokens.push(TemplateToken::Param(DataType::Int));
+                        literal.push_str(&shape.suffix);
+                        continue;
                     }
                     match slot {
                         Slot::Literal(s) => {
@@ -1102,6 +1227,72 @@ mod tests {
         assert_eq!(d.unmined(), 2);
         // Existing templates still match.
         assert_eq!(d.add(&long[2..]), Some(0));
+    }
+
+    #[test]
+    fn address_and_port_use_independent_parameter_spans() {
+        for (message, pattern, address, port) in [
+            (
+                "connected to peer=192.0.2.1:443, ok",
+                "connected to peer=<*>:<*>, ok",
+                "192.0.2.1",
+                "443",
+            ),
+            (
+                "connected to peer=[2001:db8::1]:8443, ok",
+                "connected to peer=[<*>]:<*>, ok",
+                "2001:db8::1",
+                "8443",
+            ),
+        ] {
+            let mut d = Drain::default();
+            let id = d.add(message).unwrap();
+            assert_eq!(text(&d.templates()[id]), pattern);
+            let ranges = d.params(id, message).unwrap();
+            let values: Vec<_> = ranges.into_iter().map(|range| &message[range]).collect();
+            assert_eq!(values, [address, port]);
+
+            let incompatible = "connected to peer=service2, ok";
+            assert_eq!(d.add(incompatible), Some(id));
+            assert_eq!(text(&d.templates()[id]), "connected to peer=<*> ok");
+            assert_eq!(
+                &incompatible[d.params(id, incompatible).unwrap()[0].clone()],
+                "service2,"
+            );
+        }
+    }
+
+    #[test]
+    fn endpoint_projection_preserves_other_parameter_boundaries() {
+        let first = "connection from 192.0.2.1:443 finished";
+        let second = "connection from 192.0.2.2:8443 finished";
+        let mut d = Drain::default();
+        let id = d.add(first).unwrap();
+        assert_eq!(d.add(second), Some(id));
+        let template = &d.templates()[id];
+        assert_eq!(text(template), "connection from <*>:<*> finished");
+        let types: Vec<_> = template
+            .tokens
+            .iter()
+            .filter_map(|token| match token {
+                TemplateToken::Param(kind) => Some(kind),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(types, [&DataType::Ipv4, &DataType::Int]);
+
+        for value in [
+            "backend3:443",
+            "192.0.2.1:65536",
+            "https://192.0.2.1:443/path",
+        ] {
+            let message = format!("connect from peer={value} ok");
+            let mut d = Drain::default();
+            let id = d.add(&message).unwrap();
+            let params = d.params(id, &message).unwrap();
+            assert_eq!(params.len(), 1);
+            assert_eq!(&message[params[0].clone()], value);
+        }
     }
 
     #[test]
