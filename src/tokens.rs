@@ -387,7 +387,8 @@ pub fn compound_timestamp(tokens: &[&str]) -> usize {
         return 0;
     }
     i += 1;
-    if year_missing && num(at(i), 4, 9999) {
+    // A plausible year only: logcat's `12-02 08:00:00.576  3488` is followed by a pid (#174).
+    if year_missing && num(at(i), 4, 2099) && at(i) >= "1970" {
         i += 1;
     }
     if !at(i).is_empty() && (zone(at(i)) || matches!(at(i), "UTC" | "GMT")) {
@@ -545,6 +546,8 @@ mod tests {
         let n = |s: &str| compound_timestamp(&s.split_whitespace().collect::<Vec<_>>());
         assert_eq!(n("Jun 14 15:16:01 combo sshd[1]:"), 3);
         assert_eq!(n("Dez 01 22:06:17 host kernel:"), 3);
+        assert_eq!(n("12-02 08:00:00.576 3488 8891 I"), 2);
+        assert_eq!(n("12-02 08:00:00.576 2026 x"), 3);
         assert_eq!(n("Mär 01 22:06:17 host kernel:"), 3);
         assert_eq!(n("Jul 1 09:00:55 host"), 3);
         assert_eq!(n("Sun Dec 04 04:47:44 2005 rest"), 5);
