@@ -1,0 +1,7 @@
+{"line":1,"offset":0,"len":55,"raw":"<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?>"}
+{"line":2,"offset":56,"len":8,"raw":"<Events>"}
+{"line":3,"offset":65,"len":522,"schema":0,"fields":{"@xmlns":"http://schemas.microsoft.com/win/2004/08/events/event","System":{"Provider":{"@Name":"Service Control Manager","@Guid":"{54849625-5478-4994-a5ba-3e3b0328c30d}"},"EventID":"4672","Level":"2","TimeCreated":{"@SystemTime":"2026-12-02T08:00:00.532510Z"},"EventRecordID":"1000","Computer":"WS-01.corp.example"},"EventData":{"TargetUserName":"SYSTEM","IpAddress":"10.0.0.49"}}}
+{"line":17,"offset":588,"len":533,"schema":0,"fields":{"@xmlns":"http://schemas.microsoft.com/win/2004/08/events/event","System":{"Provider":{"@Name":"Microsoft-Windows-Security-Auditing","@Guid":"{54849625-5478-4994-a5ba-3e3b0328c30d}"},"EventID":"4672","Level":"4","TimeCreated":{"@SystemTime":"2026-12-02T08:00:01.643782Z"},"EventRecordID":"1001","Computer":"WS-01.corp.example"},"EventData":{"TargetUserName":"alice","IpAddress":"10.0.0.25"}}}
+{"line":31,"offset":1122,"len":71,"raw":"  <Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\">"}
+{"line":32,"offset":1194,"len":12,"raw":"    <System>"}
+{"line":33,"offset":1207,"len":9,"raw":"</Events>"}

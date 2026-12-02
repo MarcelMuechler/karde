@@ -1,0 +1,128 @@
+{
+  "version": 1,
+  "source": {
+    "name": "xml-pretty.log",
+    "encoding": "UTF-8"
+  },
+  "schemas": [
+    {
+      "format": "xml",
+      "confidence": 1.0,
+      "validation": {
+        "lines": 1,
+        "fit": 1.0
+      },
+      "message": null,
+      "fields": [
+        {
+          "name": "@xmlns",
+          "type": "url",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "System",
+          "type": "object",
+          "fields": [
+            {
+              "name": "Provider",
+              "type": "object",
+              "fields": [
+                {
+                  "name": "@Name",
+                  "type": "string",
+                  "optional": false,
+                  "extraction": 1.0,
+                  "type_confidence": 1.0
+                },
+                {
+                  "name": "@Guid",
+                  "type": "string",
+                  "optional": false,
+                  "extraction": 1.0,
+                  "type_confidence": 1.0
+                }
+              ],
+              "optional": false,
+              "extraction": 1.0,
+              "type_confidence": 1.0
+            },
+            {
+              "name": "EventID",
+              "type": "int",
+              "optional": false,
+              "extraction": 1.0,
+              "type_confidence": 1.0
+            },
+            {
+              "name": "Level",
+              "type": "int",
+              "optional": false,
+              "extraction": 1.0,
+              "type_confidence": 1.0
+            },
+            {
+              "name": "TimeCreated",
+              "type": "object",
+              "fields": [
+                {
+                  "name": "@SystemTime",
+                  "type": "timestamp",
+                  "optional": false,
+                  "extraction": 1.0,
+                  "type_confidence": 1.0
+                }
+              ],
+              "optional": false,
+              "extraction": 1.0,
+              "type_confidence": 1.0
+            },
+            {
+              "name": "EventRecordID",
+              "type": "int",
+              "optional": false,
+              "extraction": 1.0,
+              "type_confidence": 1.0
+            },
+            {
+              "name": "Computer",
+              "type": "string",
+              "optional": false,
+              "extraction": 1.0,
+              "type_confidence": 1.0
+            }
+          ],
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "EventData",
+          "type": "object",
+          "fields": [
+            {
+              "name": "TargetUserName",
+              "type": "string",
+              "optional": false,
+              "extraction": 1.0,
+              "type_confidence": 1.0
+            },
+            {
+              "name": "IpAddress",
+              "type": "ipv4",
+              "optional": false,
+              "extraction": 1.0,
+              "type_confidence": 1.0
+            }
+          ],
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        }
+      ],
+      "parser": null
+    }
+  ],
+  "templates": []
+}

@@ -1,0 +1,94 @@
+<log4j:event logger="com.acme.Api" timestamp="1764662400000" level="WARN" thread="main">
+<log4j:message><![CDATA[retrying & waiting 0]]></log4j:message>
+</log4j:event>
+<log4j:event logger="com.acme.Api" timestamp="1764662400001" level="ERROR" thread="main">
+<log4j:message><![CDATA[cache miss 1]]></log4j:message>
+</log4j:event>
+<log4j:event logger="com.acme.Api" timestamp="1764662400002" level="ERROR" thread="main">
+<log4j:message><![CDATA[cache miss 2]]></log4j:message>
+</log4j:event>
+<log4j:event logger="com.acme.Api" timestamp="1764662400003"
+  level="ERROR" thread="main">
+<log4j:message><![CDATA[cache miss 3]]></log4j:message>
+</log4j:event>
+<log4j:event logger="com.acme.Api" timestamp="1764662400004" level="INFO" thread="main">
+<log4j:message><![CDATA[cache miss 4]]></log4j:message>
+</log4j:event>
+<log4j:event logger="com.acme.Api" timestamp="1764662400005" level="INFO" thread="main">
+<log4j:message><![CDATA[request <served> 5]]></log4j:message>
+</log4j:event>
+<log4j:event logger="com.acme.Api" timestamp="1764662400006" level="ERROR" thread="main">
+<log4j:message><![CDATA[cache miss 6]]></log4j:message>
+</log4j:event>
+<log4j:event logger="com.acme.Api" timestamp="1764662400007" level="ERROR" thread="main">
+<log4j:message><![CDATA[retrying & waiting 7]]></log4j:message>
+</log4j:event>
+<log4j:event logger="com.acme.Api" timestamp="1764662400008" level="INFO" thread="main">
+<log4j:message><![CDATA[closing </conn> 8]]></log4j:message>
+</log4j:event>
+<log4j:event logger="com.acme.Api" timestamp="1764662400009" level="INFO" thread="main">
+<log4j:message><![CDATA[request <served> 9]]></log4j:message>
+</log4j:event>
+<log4j:event logger="com.acme.Api" timestamp="1764662400010"
+  level="WARN" thread="main">
+<log4j:message><![CDATA[cache miss 10]]></log4j:message>
+</log4j:event>
+<log4j:event logger="com.acme.Api" timestamp="1764662400011" level="INFO" thread="main">
+<log4j:message><![CDATA[retrying & waiting 11]]></log4j:message>
+</log4j:event>
+<log4j:event logger="com.acme.Api" timestamp="1764662400012" level="WARN" thread="main">
+<log4j:message><![CDATA[closing </conn> 12]]></log4j:message>
+</log4j:event>
+<log4j:event logger="com.acme.Api" timestamp="1764662400013" level="INFO" thread="main">
+<log4j:message><![CDATA[retrying & waiting 13]]></log4j:message>
+</log4j:event>
+<log4j:event logger="com.acme.Api" timestamp="1764662400014" level="WARN" thread="main">
+<log4j:message><![CDATA[cache miss 14]]></log4j:message>
+</log4j:event>
+<log4j:event logger="com.acme.Api" timestamp="1764662400015" level="WARN" thread="main">
+<log4j:message><![CDATA[closing </conn> 15]]></log4j:message>
+</log4j:event>
+<log4j:event logger="com.acme.Api" timestamp="1764662400016" level="ERROR" thread="main">
+<log4j:message><![CDATA[retrying & waiting 16]]></log4j:message>
+</log4j:event>
+<log4j:event logger="com.acme.Api" timestamp="1764662400017"
+  level="WARN" thread="main">
+<log4j:message><![CDATA[retrying & waiting 17]]></log4j:message>
+</log4j:event>
+<log4j:event logger="com.acme.Api" timestamp="1764662400018" level="ERROR" thread="main">
+<log4j:message><![CDATA[request <served> 18]]></log4j:message>
+</log4j:event>
+<log4j:event logger="com.acme.Api" timestamp="1764662400019" level="WARN" thread="main">
+<log4j:message><![CDATA[retrying & waiting 19]]></log4j:message>
+</log4j:event>
+<log4j:event logger="com.acme.Api" timestamp="1764662400020" level="ERROR" thread="main">
+<log4j:message><![CDATA[closing </conn> 20]]></log4j:message>
+</log4j:event>
+<log4j:event logger="com.acme.Api" timestamp="1764662400021" level="ERROR" thread="main">
+<log4j:message><![CDATA[cache miss 21]]></log4j:message>
+</log4j:event>
+<log4j:event logger="com.acme.Api" timestamp="1764662400022" level="WARN" thread="main">
+<log4j:message><![CDATA[closing </conn> 22]]></log4j:message>
+</log4j:event>
+<log4j:event logger="com.acme.Api" timestamp="1764662400023" level="ERROR" thread="main">
+<log4j:message><![CDATA[cache miss 23]]></log4j:message>
+</log4j:event>
+<log4j:event logger="com.acme.Api" timestamp="1764662400024"
+  level="WARN" thread="main">
+<log4j:message><![CDATA[cache miss 24]]></log4j:message>
+</log4j:event>
+<log4j:event logger="com.acme.Api" timestamp="1764662400025" level="INFO" thread="main">
+<log4j:message><![CDATA[retrying & waiting 25]]></log4j:message>
+</log4j:event>
+<log4j:event logger="com.acme.Api" timestamp="1764662400026" level="WARN" thread="main">
+<log4j:message><![CDATA[retrying & waiting 26]]></log4j:message>
+</log4j:event>
+<log4j:event logger="com.acme.Api" timestamp="1764662400027" level="WARN" thread="main">
+<log4j:message><![CDATA[retrying & waiting 27]]></log4j:message>
+</log4j:event>
+<log4j:event logger="com.acme.Api" timestamp="1764662400028" level="ERROR" thread="main">
+<log4j:message><![CDATA[retrying & waiting 28]]></log4j:message>
+</log4j:event>
+<log4j:event logger="com.acme.Api" timestamp="1764662400029" level="WARN" thread="main">
+<log4j:message><![CDATA[cache miss 29]]></log4j:message>
+</log4j:event>

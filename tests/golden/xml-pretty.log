@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<Events>
+  <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+    <System>
+    <Provider Name="Service Control Manager" Guid="{54849625-5478-4994-a5ba-3e3b0328c30d}"/>
+    <EventID>4672</EventID>
+    <Level>2</Level>
+    <TimeCreated SystemTime="2026-12-02T08:00:00.532510Z"/>
+    <EventRecordID>1000</EventRecordID>
+    <Computer>WS-01.corp.example</Computer>
+    </System>
+    <EventData>
+      <Data Name="TargetUserName">SYSTEM</Data>
+      <Data Name="IpAddress">10.0.0.49</Data>
+    </EventData>
+  </Event>
+  <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+    <System>
+    <Provider Name="Microsoft-Windows-Security-Auditing" Guid="{54849625-5478-4994-a5ba-3e3b0328c30d}"/>
+    <EventID>4672</EventID>
+    <Level>4</Level>
+    <TimeCreated SystemTime="2026-12-02T08:00:01.643782Z"/>
+    <EventRecordID>1001</EventRecordID>
+    <Computer>WS-01.corp.example</Computer>
+    </System>
+    <EventData>
+      <Data Name="TargetUserName">alice</Data>
+      <Data Name="IpAddress">10.0.0.25</Data>
+    </EventData>
+  </Event>
+  <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+    <System>
+</Events>

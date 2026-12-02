@@ -13,11 +13,11 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
 use std::time::Duration;
 
 use crate::drain::Drain;
-use crate::format::json::{Grouper, Step};
 use crate::format::{self, FieldEvidence, FormatParser, Record};
 use crate::input::Input;
 use crate::lines::{DEFAULT_MAX_LINE_LEN, Lines, RawLine};
 use crate::model::{Compression, Event, Format, Schema, Structure, Template, Value};
+use crate::records::{Grouper, Step, Syntax};
 use crate::sample::Sampled;
 
 /// Discovers the structure from a bounded sample, then streams all lines as [`Events`].
@@ -29,12 +29,11 @@ use crate::sample::Sampled;
 pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
     let sampled = Sampled::take(input)?;
     let mut texts: Vec<&str> = sampled.sample.iter().map(String::as_str).collect();
-    // Pretty-printed JSON (#182): records instead of lines.
-    let mut grouper = texts
-        .iter()
-        .find(|t| !t.trim().is_empty())
-        .and_then(|t| Grouper::detect(t));
-    let records = grouper.map(|g| records(g, &texts)).unwrap_or_default();
+    // Pretty-printed JSON and XML (#182, #149): records instead of lines.
+    let (mut grouper, records) = match group(&texts) {
+        Some((g, records)) => (Some(g), records),
+        None => (None, Vec::new()),
+    };
     if grouper.is_some() {
         texts = records.iter().map(String::as_str).collect();
     }
@@ -49,7 +48,7 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
         texts = headers;
     }
     let (detections, scores) = format::detect_all(&texts);
-    if detections.first().map(|d| d.parser.format()) != Some(Format::JsonLines) {
+    if detections.first().map(|d| d.parser.format()) != grouper.map(|g| format_of(g.syntax)) {
         grouper = None;
     }
     let mut explanation = Explanation {
@@ -144,21 +143,20 @@ pub fn with_schemas(input: Input, schemas: Vec<Schema>) -> io::Result<(Structure
     };
     let encoding = input.encoding;
     let mut lines = Lines::new(input.into_reader(), DEFAULT_MAX_LINE_LEN).with_encoding(encoding);
-    // Pretty-printed JSON (#182) shows in its first line.
-    let first = lines.next();
-    let grouper = match &first {
-        Some(Ok(l))
-            if parsers
-                .first()
-                .is_some_and(|(p, _)| p.format() == Format::JsonLines) =>
-        {
-            l.text().and_then(Grouper::detect)
-        }
-        _ => None,
-    };
+    // Pretty-printed JSON and XML (#182, #149) show in the first lines.
+    let head: Vec<io::Result<RawLine>> = lines.by_ref().take(GROUP_PEEK).collect();
+    let texts: Vec<&str> = head
+        .iter()
+        .filter_map(|l| l.as_ref().ok()?.text())
+        .collect();
+    let grouper = group(&texts).map(|(g, _)| g).filter(|g| {
+        parsers
+            .first()
+            .is_some_and(|(p, _)| p.format() == format_of(g.syntax))
+    });
     let events = Events {
         parsers,
-        lines: Box::new(first.into_iter().chain(lines)),
+        lines: Box::new(head.into_iter().chain(lines)),
         drain: Drain::default(),
         last: None,
         block: Vec::new(),
@@ -250,22 +248,24 @@ pub struct Events {
     record: Vec<RawLine>,
 }
 
-/// The sample's lines joined into records, for detection (#182).
-fn records(mut grouper: Grouper, texts: &[&str]) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut open: Vec<&str> = Vec::new();
-    for &t in texts {
-        match grouper.step(t) {
-            Step::Outside => {}
-            Step::Whole => out.push(Grouper::text([t])),
-            Step::Open | Step::Inside => open.push(t),
-            Step::Close => {
-                open.push(t);
-                out.push(Grouper::text(open.drain(..)));
-            }
-        }
+/// Lines a profile run looks at to recognize records over several lines.
+const GROUP_PEEK: usize = 1000;
+
+fn format_of(syntax: Syntax) -> Format {
+    match syntax {
+        Syntax::Json => Format::JsonLines,
+        Syntax::Xml => Format::Xml,
     }
-    out
+}
+
+/// How `texts` group into records over several lines (#182, #149), with those records.
+fn group(texts: &[&str]) -> Option<(Grouper, Vec<String>)> {
+    let first = texts.iter().find(|t| !t.trim().is_empty())?;
+    let xml = format::xml::Xml;
+    let candidates = Grouper::candidates(first, |t| xml.parse(t).is_some());
+    Grouper::choose(candidates, texts, |r| {
+        format::json::JsonLines.parse(r).is_some() || xml.parse(r).is_some()
+    })
 }
 
 /// Upper bound of continuation lines (and their analyzed bytes) per event; lines beyond it

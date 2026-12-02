@@ -1,0 +1,31 @@
+{"description": "log4j 1 XMLLayout: elements without a root over several lines, CDATA with markup, a tag split over two lines (#149)"}
+{"lines": [1, 3], "raw": false, "fields": ["WARN"], "message": "retrying & waiting 0"}
+{"lines": [4, 6], "raw": false, "fields": ["ERROR"], "message": "cache miss 1"}
+{"lines": [7, 9], "raw": false, "fields": ["ERROR"], "message": "cache miss 2"}
+{"lines": [10, 13], "raw": false, "fields": ["ERROR"], "message": "cache miss 3"}
+{"lines": [14, 16], "raw": false, "fields": ["INFO"], "message": "cache miss 4"}
+{"lines": [17, 19], "raw": false, "fields": ["INFO"], "message": "request <served> 5"}
+{"lines": [20, 22], "raw": false, "fields": ["ERROR"], "message": "cache miss 6"}
+{"lines": [23, 25], "raw": false, "fields": ["ERROR"], "message": "retrying & waiting 7"}
+{"lines": [26, 28], "raw": false, "fields": ["INFO"], "message": "closing </conn> 8"}
+{"lines": [29, 31], "raw": false, "fields": ["INFO"], "message": "request <served> 9"}
+{"lines": [32, 35], "raw": false, "fields": ["WARN"], "message": "cache miss 10"}
+{"lines": [36, 38], "raw": false, "fields": ["INFO"], "message": "retrying & waiting 11"}
+{"lines": [39, 41], "raw": false, "fields": ["WARN"], "message": "closing </conn> 12"}
+{"lines": [42, 44], "raw": false, "fields": ["INFO"], "message": "retrying & waiting 13"}
+{"lines": [45, 47], "raw": false, "fields": ["WARN"], "message": "cache miss 14"}
+{"lines": [48, 50], "raw": false, "fields": ["WARN"], "message": "closing </conn> 15"}
+{"lines": [51, 53], "raw": false, "fields": ["ERROR"], "message": "retrying & waiting 16"}
+{"lines": [54, 57], "raw": false, "fields": ["WARN"], "message": "retrying & waiting 17"}
+{"lines": [58, 60], "raw": false, "fields": ["ERROR"], "message": "request <served> 18"}
+{"lines": [61, 63], "raw": false, "fields": ["WARN"], "message": "retrying & waiting 19"}
+{"lines": [64, 66], "raw": false, "fields": ["ERROR"], "message": "closing </conn> 20"}
+{"lines": [67, 69], "raw": false, "fields": ["ERROR"], "message": "cache miss 21"}
+{"lines": [70, 72], "raw": false, "fields": ["WARN"], "message": "closing </conn> 22"}
+{"lines": [73, 75], "raw": false, "fields": ["ERROR"], "message": "cache miss 23"}
+{"lines": [76, 79], "raw": false, "fields": ["WARN"], "message": "cache miss 24"}
+{"lines": [80, 82], "raw": false, "fields": ["INFO"], "message": "retrying & waiting 25"}
+{"lines": [83, 85], "raw": false, "fields": ["WARN"], "message": "retrying & waiting 26"}
+{"lines": [86, 88], "raw": false, "fields": ["WARN"], "message": "retrying & waiting 27"}
+{"lines": [89, 91], "raw": false, "fields": ["ERROR"], "message": "retrying & waiting 28"}
+{"lines": [92, 94], "raw": false, "fields": ["WARN"], "message": "cache miss 29"}
