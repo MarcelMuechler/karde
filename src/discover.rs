@@ -17,7 +17,7 @@ use crate::format::{self, FieldEvidence, FormatParser, Record};
 use crate::input::Input;
 use crate::lines::{DEFAULT_MAX_LINE_LEN, Lines, RawLine};
 use crate::model::{Compression, Event, Format, Schema, Structure, Template, Value};
-use crate::records::{Grouper, Step, Syntax};
+use crate::records::{self, Grouper, Step, Syntax};
 use crate::sample::Sampled;
 
 /// Discovers the structure from a bounded sample, then streams all lines as [`Events`].
@@ -28,28 +28,36 @@ use crate::sample::Sampled;
 /// Templates are mined while streaming; take them from [`Events::templates`] at the end.
 pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
     let sampled = Sampled::take(input)?;
-    let mut texts: Vec<&str> = sampled.sample.iter().map(String::as_str).collect();
-    // Pretty-printed JSON and XML (#182, #149): records instead of lines.
-    let (mut grouper, records) = match group(&texts) {
-        Some((g, records)) => (Some(g), records),
-        None => (None, Vec::new()),
+    let lines: Vec<&str> = sampled.sample.iter().map(String::as_str).collect();
+    // Pretty-printed JSON and XML (#182, #149): records instead of lines, if they are JSON or
+    // XML records indeed (a syslog `<34>` line only looks like markup).
+    // ponytail: the sample starts with the file's first lines; with a head shorter than
+    // GROUP_PEEK lines (very long lines) a profile run could decide differently.
+    let mut grouper = group(&lines[..lines.len().min(GROUP_PEEK)]);
+    let records = grouper
+        .map(|g| records::records(g, &lines))
+        .unwrap_or_default();
+    let mut texts: Vec<&str> = records.iter().map(String::as_str).collect();
+    let (mut detections, mut scores) = match grouper {
+        Some(_) => format::detect_all(&texts),
+        None => (Vec::new(), Vec::new()),
     };
-    if grouper.is_some() {
-        texts = records.iter().map(String::as_str).collect();
-    }
-    // Continuation lines would lower the format score; they are only analyzed when nothing
-    // else is left (e.g. a file of indented lines).
-    let headers: Vec<&str> = texts
-        .iter()
-        .copied()
-        .filter(|t| evidence(t) == Evidence::None)
-        .collect();
-    if grouper.is_none() && headers.iter().any(|t| !t.trim().is_empty()) {
-        texts = headers;
-    }
-    let (detections, scores) = format::detect_all(&texts);
-    if detections.first().map(|d| d.parser.format()) != grouper.map(|g| format_of(g.syntax)) {
+    if grouper.is_none()
+        || detections.first().map(|d| d.parser.format()) != grouper.map(|g| format_of(g.syntax))
+    {
         grouper = None;
+        // Continuation lines would lower the format score; they are only analyzed when
+        // nothing else is left (e.g. a file of indented lines).
+        let headers: Vec<&str> = lines
+            .iter()
+            .copied()
+            .filter(|t| evidence(t) == Evidence::None)
+            .collect();
+        texts = match headers.iter().any(|t| !t.trim().is_empty()) {
+            true => headers,
+            false => lines,
+        };
+        (detections, scores) = format::detect_all(&texts);
     }
     let mut explanation = Explanation {
         scores,
@@ -145,11 +153,12 @@ pub fn with_schemas(input: Input, schemas: Vec<Schema>) -> io::Result<(Structure
     let mut lines = Lines::new(input.into_reader(), DEFAULT_MAX_LINE_LEN).with_encoding(encoding);
     // Pretty-printed JSON and XML (#182, #149) show in the first lines.
     let head: Vec<io::Result<RawLine>> = lines.by_ref().take(GROUP_PEEK).collect();
+    // Like the sample: only complete, readable lines.
     let texts: Vec<&str> = head
         .iter()
-        .filter_map(|l| l.as_ref().ok()?.text())
+        .filter_map(|l| l.as_ref().ok().filter(|l| !l.truncated())?.text())
         .collect();
-    let grouper = group(&texts).map(|(g, _)| g).filter(|g| {
+    let grouper = group(&texts).filter(|g| {
         parsers
             .first()
             .is_some_and(|(p, _)| p.format() == format_of(g.syntax))
@@ -258,14 +267,18 @@ fn format_of(syntax: Syntax) -> Format {
     }
 }
 
-/// How `texts` group into records over several lines (#182, #149), with those records.
-fn group(texts: &[&str]) -> Option<(Grouper, Vec<String>)> {
-    let first = texts.iter().find(|t| !t.trim().is_empty())?;
-    let xml = format::xml::Xml;
-    let candidates = Grouper::candidates(first, |t| xml.parse(t).is_some());
-    Grouper::choose(candidates, texts, |r| {
-        format::json::JsonLines.parse(r).is_some() || xml.parse(r).is_some()
-    })
+/// How input starting with `head` groups into records over several lines (#182, #149): only
+/// if nearly all of the head's records parse, so that a discovery and a profile run agree.
+fn group(head: &[&str]) -> Option<Grouper> {
+    let g = Grouper::detect(head, |t| format::xml::Xml.parse(t).is_some())?;
+    let records = records::records(g, head);
+    let parses = |r: &String| match g.syntax {
+        Syntax::Json => format::json::JsonLines.parse(r).is_some(),
+        Syntax::Xml => format::xml::Xml.parse(r).is_some(),
+    };
+    let ok = records.iter().filter(|r| parses(r)).count();
+    // ponytail: same share as format detection's MIN_SCORE.
+    (!records.is_empty() && ok as f32 >= 0.9 * records.len() as f32).then_some(g)
 }
 
 /// Upper bound of continuation lines (and their analyzed bytes) per event; lines beyond it

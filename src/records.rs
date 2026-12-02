@@ -44,18 +44,24 @@ impl Grouper {
         }
     }
 
-    /// Ways to group input whose first non-blank line opens a document over several lines: a
-    /// lone `[` or `{` (JSON Lines never starts like that), or XML markup that is not one
-    /// complete element (`complete`, else it is one element per line, #137).
-    pub fn candidates(first: &str, complete: impl Fn(&str) -> bool) -> Vec<Self> {
-        let t = first.trim();
-        match t {
-            "[" => vec![Self::new(Syntax::Json, 1)],
-            "{" => vec![Self::new(Syntax::Json, 0)],
-            _ if t.starts_with('<') && !complete(t) => {
-                vec![Self::new(Syntax::Xml, 0), Self::new(Syntax::Xml, 1)]
+    /// How input groups into records, from its first lines (the same in a discovery and a
+    /// profile run): a first non-blank line `[` or `{` alone is JSON (JSON Lines never starts
+    /// like that); XML markup that is not one complete element (`complete`, else it is one
+    /// element per line, #137) is XML, whose records are the top-level elements if the first
+    /// one closes within `head`, else the children of a root element.
+    pub fn detect(head: &[&str], complete: impl Fn(&str) -> bool) -> Option<Self> {
+        let first = head.iter().find(|t| !t.trim().is_empty())?.trim();
+        match first {
+            "[" => Some(Self::new(Syntax::Json, 1)),
+            "{" => Some(Self::new(Syntax::Json, 0)),
+            _ if first.starts_with('<') && !complete(first) => {
+                let mut top = Self::new(Syntax::Xml, 0);
+                let closes = head
+                    .iter()
+                    .any(|t| matches!(top.step(t), Step::Close | Step::Whole));
+                Some(Self::new(Syntax::Xml, if closes { 0 } else { 1 }))
             }
-            _ => Vec::new(),
+            _ => None,
         }
     }
 
@@ -107,26 +113,6 @@ impl Grouper {
         let text = lines.into_iter().collect::<Vec<_>>().join("\n");
         let trimmed = text.trim_end();
         trimmed.strip_suffix(',').unwrap_or(trimmed).to_string()
-    }
-
-    /// The candidate with the most records of `texts` that nearly all `parse` (the first on a
-    /// tie), with those records: a whole document parses, too, but as one record.
-    pub fn choose(
-        candidates: Vec<Self>,
-        texts: &[&str],
-        parses: impl Fn(&str) -> bool,
-    ) -> Option<(Self, Vec<String>)> {
-        let mut best: Option<(Self, Vec<String>)> = None;
-        for g in candidates {
-            let records = records(g, texts);
-            let ok = records.iter().filter(|r| parses(r)).count();
-            // ponytail: same share as format detection's MIN_SCORE.
-            let fits = !records.is_empty() && ok as f32 >= 0.9 * records.len() as f32;
-            if fits && best.as_ref().is_none_or(|(_, b)| records.len() > b.len()) {
-                best = Some((g, records));
-            }
-        }
-        best
     }
 }
 
@@ -278,25 +264,25 @@ mod tests {
     fn pretty_printed_json() {
         use Step::*;
         let array = "[\n  {\n    \"a\": \"}{[\",\n    \"b\": [1, {\"c\": 2}]\n  },\n  {\"a\": 2},\n  {\n  }\n]";
-        let mut g = Grouper::candidates("[", |_| false)[0];
+        let mut g = Grouper::detect(&["", "["], |_| false).unwrap();
         assert_eq!(
             steps(&mut g, array),
             [
                 Outside, Open, Inside, Inside, Close, Whole, Open, Close, Outside
             ]
         );
-        let mut g = Grouper::candidates("{", |_| false)[0];
+        let mut g = Grouper::detect(&["{"], |_| false).unwrap();
         assert_eq!(
             steps(&mut g, "{\n  \"a\": 1\n}\n{\n  \"a\": 2\n}"),
             [Open, Inside, Close, Open, Inside, Close]
         );
-        assert!(Grouper::candidates(r#"{"a": 1}"#, |_| false).is_empty());
+        assert_eq!(Grouper::detect(&[r#"{"a": 1}"#], |_| false), None);
         assert_eq!(
             Grouper::text(["  {", "    \"a\": 1", "  },"]),
             "  {\n    \"a\": 1\n  }"
         );
         // A sample region starting inside a record resynchronizes.
-        let mut g = Grouper::candidates("[", |_| false)[0];
+        let mut g = Grouper::detect(&["["], |_| false).unwrap();
         assert_eq!(
             steps(&mut g, "[\n    \"x\": 1\n  },\n  {"),
             [Outside, Outside, Outside, Open]
@@ -308,38 +294,24 @@ mod tests {
         use Step::*;
         // Elements without a root (log4j XMLLayout), with CDATA and a comment holding markup.
         let log4j = "<log4j:event logger=\"a\" level=\"INFO\">\n<log4j:message><![CDATA[x < y </b>]]></log4j:message>\n</log4j:event>\n<!-- <c> -->\n<log4j:event logger=\"b\"\n  level=\"WARN\"><log4j:message>m</log4j:message></log4j:event>";
-        let mut g = Grouper::candidates("<log4j:event logger=\"a\" level=\"INFO\">", |_| false)[0];
+        let lines: Vec<&str> = log4j.lines().collect();
+        let mut g = Grouper::detect(&lines, |_| false).unwrap();
+        assert_eq!(g.base, 0);
         assert_eq!(
             steps(&mut g, log4j),
             [Open, Inside, Close, Outside, Open, Close]
         );
         // Children of a root element (Windows Event Viewer export); self-closing tags.
         let events = "<?xml version=\"1.0\"?>\n<Events>\n  <Event>\n    <System><Level>4</Level><TimeCreated SystemTime=\"x>y\"/></System>\n  </Event>\n  <Event><System/></Event>\n</Events>";
-        let mut g = Grouper::candidates("<?xml version=\"1.0\"?>", |_| false)[1];
+        let lines: Vec<&str> = events.lines().collect();
+        // Within these lines the root closes: the head must not reach the end of a document.
+        let mut g = Grouper::detect(&lines[..6], |_| false).unwrap();
+        assert_eq!(g.base, 1);
         assert_eq!(
             steps(&mut g, events),
             [Outside, Outside, Open, Inside, Close, Whole, Outside]
         );
         // One complete element per line is #137, not grouped.
-        assert!(Grouper::candidates("<e a=\"1\"/>", |_| true).is_empty());
-    }
-
-    #[test]
-    fn choose_the_candidate_whose_records_parse() {
-        let texts = [
-            "<Events>",
-            "  <Event>",
-            "    <A>1</A>",
-            "  </Event>",
-            "  <Event><A>2</A></Event>",
-            "</Events>",
-        ];
-        let candidates = Grouper::candidates(texts[0], |_| false);
-        // As one record the root is unfinished in a sample; its children parse.
-        let (g, records) = Grouper::choose(candidates, &texts, |r| {
-            r.trim_start().starts_with("<Event>")
-        })
-        .unwrap();
-        assert_eq!((g.base, records.len()), (1, 2));
+        assert_eq!(Grouper::detect(&["<e a=\"1\"/>"], |_| true), None);
     }
 }
