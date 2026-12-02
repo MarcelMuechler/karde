@@ -690,6 +690,31 @@ mod tests {
     }
 
     #[test]
+    fn mysql_timing_lines_can_delimit_records_without_user_headers() {
+        let sample = concat!(
+            "# Query_time: 0.1  Lock_time: 0  Rows_sent: 1  Rows_examined: 12\n",
+            "# QC_Hit: No  Full_scan: Yes\n",
+            "SELECT id\nFROM items;\n",
+            "# Query_time: 0.2  Lock_time: 0  Rows_sent: 2  Rows_examined: 12\n",
+            "# QC_Hit: No  Full_scan: Yes\n",
+            "SELECT state FROM items;\n",
+        );
+        let (structure, events) = run(sample.as_bytes());
+        assert_eq!(structure.schemas[0].format, Format::MysqlSlow);
+        assert!(
+            structure.schemas[0]
+                .fields
+                .iter()
+                .all(|field| field.name != "user_host")
+        );
+        assert_eq!(lines_of(&events), [(1, true), (5, true)]);
+        let input = Input::from_reader("t", sample.as_bytes()).unwrap();
+        let (_, replayed) = with_schemas(input, structure.schemas).unwrap();
+        let replayed: Vec<_> = replayed.map(|item| item.unwrap().1).collect();
+        assert_eq!(replayed, events);
+    }
+
+    #[test]
     fn mysql_query_with_commas_is_a_single_event() {
         let data = concat!(
             "# Time: 081127  8:51:20\n",

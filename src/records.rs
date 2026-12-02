@@ -28,6 +28,7 @@ pub struct Grouper {
     record_bytes: usize,
     rejecting_record: bool,
     slow: SlowState,
+    slow_has_named_header: bool,
 }
 
 impl Syntax {
@@ -35,7 +36,9 @@ impl Syntax {
         match first {
             "[" => Some(Self::Json),
             _ if first.starts_with('{') && json_nesting(first) > 0 => Some(Self::Json),
-            _ if mysql_slow::header(first).is_some() => Some(Self::MysqlSlow),
+            _ if mysql_slow::header(first).is_some() || mysql_slow::timing_header(first) => {
+                Some(Self::MysqlSlow)
+            }
             _ if first.starts_with('<') && !complete_xml(first) => Some(Self::Xml),
             _ => None,
         }
@@ -77,6 +80,7 @@ impl Grouper {
             record_bytes: 0,
             rejecting_record: false,
             slow: SlowState::Outside,
+            slow_has_named_header: false,
         }
     }
 
@@ -110,11 +114,13 @@ impl Grouper {
     fn step_slow(&mut self, line: &str) -> Step {
         if mysql_slow::is_preamble(line) {
             self.slow = SlowState::Outside;
+            self.slow_has_named_header = false;
             return Step::Outside;
         }
         let was = self.slow;
         match mysql_slow::header(line) {
             Some(Header::Time(_, user)) => {
+                self.slow_has_named_header = true;
                 self.slow = if user.is_some() {
                     SlowState::Open
                 } else {
@@ -123,12 +129,17 @@ impl Grouper {
                 Step::Open
             }
             Some(Header::User(_)) => {
+                self.slow_has_named_header = true;
                 self.slow = SlowState::Open;
                 if was == SlowState::ExpectUser {
                     Step::Inside
                 } else {
                     Step::Open
                 }
+            }
+            None if !self.slow_has_named_header && mysql_slow::timing_header(line) => {
+                self.slow = SlowState::Open;
+                Step::Open
             }
             None if was == SlowState::Outside => Step::Outside,
             None => {
@@ -457,6 +468,22 @@ mod tests {
         assert_eq!(
             steps(&mut g, "[\n    \"x\": 1\n  },\n  {"),
             [Outside, Outside, Outside, Open]
+        );
+    }
+
+    #[test]
+    fn clipped_named_mysql_record_cannot_start_at_its_timing_line() {
+        let mut g = Grouper::mysql_slow();
+        let header = "# User@Host: reader[reader] @ localhost []";
+        let timing = "# Query_time: 2  Lock_time: 0  Rows_sent: 1  Rows_examined: 5";
+        assert_eq!(
+            g.step_line(Some((header, header.len()))).step,
+            Some(Step::Open)
+        );
+        let _ = g.step_line(None);
+        assert_eq!(
+            g.step_line(Some((timing, timing.len()))).step,
+            Some(Step::Outside)
         );
     }
 

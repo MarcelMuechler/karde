@@ -11,6 +11,7 @@ const TIME: &str = "# Time:";
 const USER: &str = "# User@Host:";
 const LEGACY_USER: &str = "# User:";
 const METRICS: &str = "# Query_time:";
+const REQUIRED_METRICS: [&str; 4] = ["Query_time", "Lock_time", "Rows_sent", "Rows_examined"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Header<'a> {
@@ -115,9 +116,19 @@ fn label(word: &str) -> Option<&str> {
     .then_some(name)
 }
 
+pub(crate) fn timing_header(line: &str) -> bool {
+    if !line.starts_with(METRICS) {
+        return false;
+    }
+    let mut words = line[2..].split_ascii_whitespace();
+    REQUIRED_METRICS
+        .into_iter()
+        .all(|key| words.next().and_then(label) == Some(key) && words.next().is_some())
+}
+
 fn metric_fields(record: &mut Record, line: &str) -> Option<()> {
     let mut words = line.strip_prefix("# ")?.split_ascii_whitespace();
-    for key in ["Query_time", "Lock_time", "Rows_sent", "Rows_examined"] {
+    for key in REQUIRED_METRICS {
         (label(words.next()?)? == key).then_some(())?;
         let text = words.next()?;
         let value = if key.ends_with("_time") {
@@ -187,19 +198,23 @@ impl FormatParser for MysqlSlow {
     fn parse(&self, block: &str) -> Option<Record> {
         let mut lines = block.lines().peekable();
         let mut record = Record::new();
-        match header(lines.next()?)? {
-            Header::Time(time, user) => {
-                push(&mut record, "time", Value::Str(time.to_string()));
-                let user = match user {
-                    Some(user) => user,
-                    None => match header(lines.next()?)? {
-                        Header::User(user) => user,
-                        Header::Time(..) => return None,
-                    },
-                };
-                user_fields(&mut record, user)?;
+        let first = *lines.peek()?;
+        if !timing_header(first) {
+            lines.next();
+            match header(first)? {
+                Header::Time(time, user) => {
+                    push(&mut record, "time", Value::Str(time.to_string()));
+                    let user = match user {
+                        Some(user) => user,
+                        None => match header(lines.next()?)? {
+                            Header::User(user) => user,
+                            Header::Time(..) => return None,
+                        },
+                    };
+                    user_fields(&mut record, user)?;
+                }
+                Header::User(user) => user_fields(&mut record, user)?,
             }
-            Header::User(user) => user_fields(&mut record, user)?,
         }
 
         let mut timing = false;
