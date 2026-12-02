@@ -2,7 +2,7 @@
 
 Automatic structure discovery for arbitrary text-based log files – with zero configuration.
 
-> **Status:** 0.1 – usable, the output contract is versioned; detection keeps improving.
+> **Status:** 0.2 – usable, the output contract is versioned; detection keeps improving.
 
 Give loglens a log file. It detects format, fields, data types and recurring message templates and
 emits structured events together with a schema. Every detection carries a confidence; anything not
