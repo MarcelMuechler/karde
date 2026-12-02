@@ -89,6 +89,41 @@ fn tail_rejects_stdin_while_the_pipe_is_still_open() {
     assert!(text(&output.stderr).contains("only uncompressed regular files"));
 }
 
+#[test]
+fn live_profile_writes_events_before_stdin_closes() {
+    use std::io::{BufRead, BufReader};
+    use std::sync::mpsc::channel;
+
+    let profile = golden("logfmt.schema.json");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_loglens"))
+        .args(["parse", "-", "--profile", profile.to_str().unwrap()])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let mut output = BufReader::new(child.stdout.take().unwrap());
+    let (send, receive) = channel();
+    let reader = std::thread::spawn(move || {
+        let mut line = String::new();
+        output.read_line(&mut line).unwrap();
+        send.send(line).unwrap();
+    });
+    input
+        .write_all(
+            b"ts=2026-03-04T11:00:00Z level=info msg=first\nts=2026-03-04T11:01:00Z level=info msg=second\n",
+        )
+        .unwrap();
+    let first = receive.recv_timeout(Duration::from_secs(5));
+    drop(input);
+    let status = child.wait().unwrap();
+    reader.join().unwrap();
+    let first = first.expect("the first event should arrive while stdin is open");
+    assert!(status.success());
+    let event: serde_json::Value = serde_json::from_str(&first).unwrap();
+    assert_eq!(event["fields"]["msg"], "first");
+}
+
 #[cfg(unix)]
 #[test]
 fn params_rejects_a_fifo_without_waiting_for_a_writer() {
@@ -302,7 +337,7 @@ fn params_rebuild_the_message_from_the_final_template() {
     }
     assert!(checked > 20, "{checked}");
     // stdin cannot be read twice.
-    let out = loglens(&["parse", "-", "--params"], b"a=1\n");
+    let out = loglens(&["parse", "-", "--params"], b"");
     assert_eq!(out.status.code(), Some(1));
     std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -104,6 +104,20 @@ fn grok_and_refused_formats() {
 }
 
 #[test]
+fn w3c_export_matches_whitespace_delimited_records() {
+    let source = b"#Fields: date request status\n2026-03-04  \t\"GET /some path\" \t 200\n2026-03-05 \"GET /next\" 404\n";
+    let input = Input::from_reader("x", &source[..]).unwrap();
+    let schema = discover(input).unwrap().0.schemas.remove(0);
+    let output = export(&schema, Dialect::Regex).unwrap();
+    let re = Regex::new(&output.pattern).unwrap();
+    let row = re
+        .captures(" \t2026-03-04  \t\"GET /some path\" \t 200  ")
+        .unwrap();
+    assert_eq!(&row["request"], "\"GET /some path\"");
+    assert_eq!(&row["status"], "200");
+}
+
+#[test]
 fn csv_capture_names_remain_unique_after_normalization() {
     let data = b"user-id,user_id,user_id_2\n1,2,3\n4,5,6\n";
     let input = Input::from_reader("x", &data[..]).unwrap();

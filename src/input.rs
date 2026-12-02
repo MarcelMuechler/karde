@@ -69,7 +69,7 @@ impl Input {
         mut capabilities: Capabilities,
         mut reader: Box<dyn BufRead>,
     ) -> io::Result<Self> {
-        reader = buffered(reader)?;
+        reader = buffered(reader, compression_ready)?;
         let compression = sniff_compression(reader.fill_buf()?);
         if compression != Compression::None {
             // Offsets refer to the decompressed stream; regions cannot be sampled by seeking.
@@ -80,7 +80,7 @@ impl Input {
                 _ => Box::new(BufReader::new(Zstd::new(reader))),
             };
         }
-        reader = buffered(reader)?;
+        reader = buffered(reader, |head| encoding_ready(head, capabilities.rereadable))?;
         let encoding = sniff_encoding(reader.fill_buf()?);
         let source = Source {
             name,
@@ -194,34 +194,58 @@ impl Read for Zstd {
 /// Bytes the sniffers should see at once.
 const SNIFF_BYTES: usize = 4096;
 
-/// A reader whose next `fill_buf` holds at least [`SNIFF_BYTES`] bytes, or everything up to the
-/// end (#94): a pipe may deliver fewer bytes per read than a magic number or BOM is long.
-/// The bytes read ahead are replayed unchanged.
-fn buffered(mut reader: Box<dyn BufRead>) -> io::Result<Box<dyn BufRead>> {
-    if reader.fill_buf()?.len() >= SNIFF_BYTES {
-        return Ok(reader);
-    }
+const GZIP_MAGIC: &[u8] = &[0x1f, 0x8b];
+const ZSTD_MAGIC: &[u8] = &[0x28, 0xb5, 0x2f, 0xfd];
+
+fn compression_ready(head: &[u8]) -> bool {
+    [GZIP_MAGIC, ZSTD_MAGIC]
+        .into_iter()
+        .all(|magic| head.len() >= magic.len() || !magic.starts_with(head))
+}
+
+fn encoding_ready(head: &[u8], rereadable: bool) -> bool {
+    head.len() >= SNIFF_BYTES
+        || head.starts_with(b"\xef\xbb\xbf")
+        || head.starts_with(b"\xff\xfe")
+        || head.starts_with(b"\xfe\xff")
+        // A live stream may pause after a line. Eight bytes are enough for the
+        // BOM-less UTF-16 heuristic, and the available line also informs Latin-1.
+        || (!rereadable && head.len() >= 8 && head.contains(&b'\n'))
+}
+
+/// Accumulate split compression signatures and BOMs (#94), or stop sooner if the
+/// available data is sufficient. Any bytes consumed here are replayed unchanged.
+fn buffered(
+    mut reader: Box<dyn BufRead>,
+    ready: impl Fn(&[u8]) -> bool,
+) -> io::Result<Box<dyn BufRead>> {
     let mut head = Vec::new();
-    while head.len() < SNIFF_BYTES {
+    loop {
         let buf = match reader.fill_buf() {
             Ok(buf) => buf,
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(e) => return Err(e),
         };
+        if head.is_empty() && (buf.is_empty() || ready(buf)) {
+            return Ok(reader);
+        }
         if buf.is_empty() {
             break;
         }
-        let n = buf.len();
-        head.extend_from_slice(buf);
+        let n = buf.len().min(SNIFF_BYTES - head.len());
+        head.extend_from_slice(&buf[..n]);
         reader.consume(n);
+        if ready(&head) {
+            break;
+        }
     }
     Ok(Box::new(io::Cursor::new(head).chain(reader)))
 }
 
 fn sniff_compression(head: &[u8]) -> Compression {
     match head {
-        [0x1f, 0x8b, ..] => Compression::Gzip,
-        [0x28, 0xb5, 0x2f, 0xfd, ..] => Compression::Zstd,
+        _ if head.starts_with(GZIP_MAGIC) => Compression::Gzip,
+        _ if head.starts_with(ZSTD_MAGIC) => Compression::Zstd,
         _ => Compression::None,
     }
 }
@@ -440,6 +464,30 @@ mod tests {
             buf[0] = b;
             self.1 += 1;
             Ok(1)
+        }
+    }
+
+    #[test]
+    fn live_input_sniffs_a_short_line_without_waiting_for_more() {
+        struct StillOpen;
+
+        impl Read for StillOpen {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                Err(io::ErrorKind::WouldBlock.into())
+            }
+        }
+
+        for (contents, expected) in [
+            (&b"a=1 b=x\n"[..], Encoding::Utf8),
+            (b"a=caf\xe9\t1\n", Encoding::Latin1),
+            (b"\xff\xfea\0\n\0", Encoding::Utf16Le),
+        ] {
+            let input =
+                Input::from_reader("live", Trickle(contents.to_vec(), 0).chain(StillOpen)).unwrap();
+            assert_eq!(input.encoding, expected);
+            let mut replayed = vec![0; contents.len()];
+            input.into_reader().read_exact(&mut replayed).unwrap();
+            assert_eq!(replayed, contents);
         }
     }
 

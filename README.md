@@ -10,7 +10,7 @@ reliably recognized is preserved unchanged as raw text.
 
 Supported: JSON Lines and pretty-printed JSON (also arrays of records), XML (one element per event, also pretty-printed, e.g. Windows Event Viewer exports, log4j XMLLayout), logfmt, CSV/TSV,
 W3C extended (IIS) and Zeek logs (columns from the `#Fields` directive), syslog (RFC 3164/5424 with
-`<PRI>`), web access logs (Common/Combined), CEF/LEEF and unknown text logs (header fields +
+`<PRI>`), web access logs (Common/Combined), CEF/LEEF, MySQL slow-query file logs and unknown text logs (header fields +
 message, templates mined from the message, stack traces and other indented lines joined to their
 event).
 Input may be UTF-8, UTF-16 or Latin-1, plain or gzip/zstd compressed. Lines without recognizable structure are passed through as raw

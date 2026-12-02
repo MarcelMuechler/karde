@@ -13,7 +13,7 @@
 //! `extra` holds values whose keys the schema does not know (#91), e.g. a rare field that did
 //! not occur in the discovery sample, verbatim and without type: a schema never changes while
 //! streaming. Only formats that name their fields in every line have it (JSON, XML, logfmt,
-//! CEF/LEEF). A line without a required field or with a value of the wrong type stays raw.
+//! CEF/LEEF, MySQL slow-query logs). A line without a required field or with a value of the wrong type stays raw.
 //!
 //! `normalized` holds normalized forms of field values where they are understood, keyed like
 //! `fields` (#14): timestamps as `{"value": ISO 8601, "status": "complete" | "partial" |
@@ -48,9 +48,11 @@
 //! {"line":4,"offset":30,"len":52,"schema":0,"fields":{…},"template":1,"continuation":["\tat a.B.c(B.java:1)"]}
 //! ```
 //!
-//! A pretty-printed JSON record or XML element (#182, #149) is one event whose `offset`/`len`
-//! cover its lines; it has no `continuation`, its fields hold the content. Lines outside records
-//! (`[`, `]`, an XML declaration, the root element's tags) are raw.
+//! A pretty-printed JSON record, XML element or MySQL slow-query record is one event spanning
+//! its source lines. Its fields hold the content. Lines outside records, such as a JSON array
+//! delimiter, an XML declaration or a MySQL startup banner, remain raw.
+//! MySQL reports `query_time` and `lock_time` in seconds and `timestamp_unix` as epoch seconds.
+//! The `query` field includes any preceding `USE` statement and can span several lines.
 
 //!
 //! # Contract (#97)
@@ -299,6 +301,7 @@ pub fn format_name(format: Format) -> &'static str {
         Format::AccessLog => "access",
         Format::Cef => "cef",
         Format::Leef => "leef",
+        Format::MysqlSlow => "mysql_slow",
         Format::Text => "text",
     }
 }

@@ -9,6 +9,7 @@ pub mod cef;
 pub mod csv;
 pub mod json;
 pub mod logfmt;
+pub mod mysql_slow;
 pub mod syslog;
 pub mod xml;
 
@@ -69,6 +70,7 @@ pub const PARSERS: &[&dyn FormatParser] = &[
     &json::JsonLines,
     &xml::Xml,
     &logfmt::Logfmt,
+    &mysql_slow::MysqlSlow,
     // Before syslog: on a tie the more specific format wins (see `refines`).
     &cef::Cef,
     &cef::Leef,
@@ -79,7 +81,7 @@ pub const PARSERS: &[&dyn FormatParser] = &[
 
 /// Minimum share of non-blank sample lines a format must parse.
 // ponytail: fixed thresholds; calibration belongs to #63.
-const MIN_SCORE: f32 = 0.9;
+pub(crate) const MIN_SCORE: f32 = 0.9;
 /// Minimum lead of the best format over the runner-up.
 const MIN_MARGIN: f32 = 0.1;
 
@@ -755,7 +757,12 @@ pub fn correct(schema: &Schema, record: Record) -> Record {
 fn self_describing(format: Format) -> bool {
     matches!(
         format,
-        Format::JsonLines | Format::Xml | Format::Logfmt | Format::Cef | Format::Leef
+        Format::JsonLines
+            | Format::Xml
+            | Format::Logfmt
+            | Format::Cef
+            | Format::Leef
+            | Format::MysqlSlow
     )
 }
 

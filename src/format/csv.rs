@@ -59,6 +59,35 @@ fn split(line: &str, delimiter: char) -> Option<Vec<String>> {
     }
 }
 
+/// W3C extended logs use runs of horizontal whitespace between fields. Unlike a CSV
+/// delimiter, a repeated separator does not add an empty cell.
+fn split_directive(line: &str, delimiter: char) -> Option<Vec<String>> {
+    if delimiter != ' ' {
+        return split(line, delimiter);
+    }
+    let mut rest = line.trim_matches([' ', '\t']);
+    let mut cells = Vec::new();
+    while !rest.is_empty() {
+        let (cell, after) = match rest.strip_prefix('"') {
+            Some(quoted) => unquote(quoted)?,
+            None => {
+                let end = rest.find([' ', '\t']).unwrap_or(rest.len());
+                let cell = &rest[..end];
+                if cell.contains('"') {
+                    return None;
+                }
+                (cell.to_string(), &rest[end..])
+            }
+        };
+        if !after.is_empty() && !after.starts_with([' ', '\t']) {
+            return None;
+        }
+        cells.push(cell);
+        rest = after.trim_start_matches([' ', '\t']);
+    }
+    Some(cells)
+}
+
 /// Content of a quoted cell after its opening `"` (`""` is a quote) and the rest of the line.
 fn unquote(s: &str) -> Option<(String, &str)> {
     let mut cell = String::new();
@@ -83,10 +112,14 @@ impl Csv {
         if let Some(csv) = Self::from_directive(sample) {
             return Some(csv);
         }
-        let (delimiter, columns) = [',', '\t', ';']
+        [',', '\t', ';']
             .into_iter()
-            .filter_map(|d| Some((d, consistent_columns(sample, d)?)))
-            .max_by_key(|&(_, n)| n)?;
+            .filter_map(|delimiter| Self::discover_with_delimiter(sample, delimiter))
+            .max_by_key(|csv| csv.names.len())
+    }
+
+    fn discover_with_delimiter(sample: &[&str], delimiter: char) -> Option<Self> {
+        let columns = consistent_columns(sample, delimiter)?;
         let rows: Vec<Vec<String>> = sample
             .iter()
             .filter_map(|l| split(l, delimiter))
@@ -129,13 +162,13 @@ impl Csv {
                 .split(delimiter)
                 .map(|n| n.trim().to_string())
                 .collect();
-            if names.len() < 2 {
+            if delimiter == ' ' || names.len() < 2 {
                 names = rest.split_whitespace().map(String::from).collect();
             }
             names.retain(|n| !n.is_empty());
             let fits = data
                 .iter()
-                .filter(|l| split(l, delimiter).is_some_and(|c| c.len() == names.len()))
+                .filter(|l| split_directive(l, delimiter).is_some_and(|c| c.len() == names.len()))
                 .count();
             if data.is_empty() || (fits as f32) < MIN_CONSISTENT * data.len() as f32 {
                 return None;
@@ -238,8 +271,13 @@ impl FormatParser for Csv {
         if self.header.as_deref() == Some(line) || (self.directive() && line.starts_with('#')) {
             return None;
         }
-        let empty = |c: &str| c.is_empty() || (self.directive() && c == "-");
-        let cells = split(line, self.delimiter)?;
+        let directive = self.directive();
+        let empty = |c: &str| c.is_empty() || (directive && c == "-");
+        let cells = if directive {
+            split_directive(line, self.delimiter)?
+        } else {
+            split(line, self.delimiter)?
+        };
         if cells.len() != self.names.len() {
             return None;
         }
@@ -342,6 +380,39 @@ mod tests {
         let csv = Csv::discover(&exchange).unwrap();
         assert_eq!((csv.delimiter, csv.names[1].as_str()), (',', "client-ip"));
         assert_eq!(csv.parse(exchange[0]), None);
+    }
+
+    #[test]
+    fn w3c_fields_allow_mixed_whitespace_and_quoted_values() {
+        let sample = [
+            "#Fields: date request status",
+            "2026-03-04  \t\"GET /some path\" \t 200",
+            "2026-03-05 \"GET /next\" 404",
+        ];
+        let csv = Csv::discover(&sample).unwrap();
+        assert_eq!(csv.delimiter, ' ');
+        let row = csv.parse(sample[1]).unwrap();
+        assert_eq!(
+            row[1],
+            ("request".into(), Value::Str("GET /some path".into()))
+        );
+        assert_eq!(row[2], ("status".into(), Value::Str("200".into())));
+        assert!(csv.parse("2026-03-05 \"GET /next\"404").is_none());
+    }
+
+    #[test]
+    fn delimiter_candidates_need_type_evidence() {
+        let sample = [
+            "2026-03-04,101,alpha;beta;gamma",
+            "2026-03-05,102,one;two;three",
+            "2026-03-06,103,red;green;blue",
+        ];
+        let csv = Csv::discover(&sample).unwrap();
+        assert_eq!(csv.delimiter, ',');
+        assert_eq!(
+            csv.parse(sample[0]).unwrap()[2],
+            ("field_3".into(), Value::Str("alpha;beta;gamma".into()))
+        );
     }
 
     #[test]

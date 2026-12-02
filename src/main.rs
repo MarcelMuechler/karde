@@ -225,10 +225,15 @@ fn parse(args: &Args) -> io::Result<()> {
         })?;
         structure.source.time_zone = Some(zone);
     }
-    // Followed events are shown as they come: stdout itself flushes per line.
-    let mut out: Box<dyn Write> = match args.command {
-        "tail" => Box::new(io::stdout().lock()),
-        _ => Box::new(BufWriter::new(io::stdout().lock())),
+    // A profile can parse a pipe immediately. Deliver those events, and followed
+    // events, without waiting to fill the regular file output buffer.
+    let live = args.command == "tail"
+        || (args.profile.is_some() && !structure.source.capabilities.rereadable);
+    let stdout = io::stdout().lock();
+    let mut out: Box<dyn Write> = if live {
+        Box::new(io::LineWriter::new(stdout))
+    } else {
+        Box::new(BufWriter::new(stdout))
     };
     let mut progress = Progress::new(&structure);
     output::write_events(
@@ -261,8 +266,9 @@ fn unmined(events: &Events) -> Option<String> {
     let n = events.miner().unmined();
     (n > 0).then(|| {
         format!(
-            "{n} messages without template: over {} words or the template memory limit reached",
-            loglens::drain::MAX_UNITS
+            "{n} messages without template: over {} words, over {} bytes or the template memory limit reached",
+            loglens::drain::MAX_UNITS,
+            loglens::drain::MAX_MESSAGE_BYTES,
         )
     })
 }

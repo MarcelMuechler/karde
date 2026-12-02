@@ -6,7 +6,7 @@
 //! file handle. Regions never overlap.
 
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, Seek, SeekFrom};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
 use crate::input::Input;
@@ -32,6 +32,7 @@ pub struct Sampled {
     /// the analysis limit.
     pub excluded: usize,
     sample_sizes: Vec<Option<usize>>,
+    sample_ended: bool,
     head: Vec<RawLine>,
     rest: Lines<Box<dyn BufRead>>,
 }
@@ -92,6 +93,7 @@ impl Sampled {
             Lines::new(input.into_reader(), DEFAULT_MAX_LINE_LEN).with_encoding(encoding);
         let mut head = Vec::new();
         let (ended, within) = fill(&mut rest, budget, &mut head)?;
+        let mut sample_ended = ended;
         let mut sample = Vec::new();
         let mut sample_sizes = Vec::new();
         let mut excluded = add(&head[..within], &mut sample, &mut sample_sizes);
@@ -106,12 +108,11 @@ impl Sampled {
                 if encoding.is_utf16() {
                     start &= !1; // regions start on a code unit
                 }
-                let region = sample_region(path, start, budget, encoding)?;
+                let (region, ended) = sample_region(path, start, budget, encoding)?;
+                sample_ended = ended;
                 sample_sizes.push(None); // A record cannot span separate sample regions.
                 excluded += add(&region, &mut sample, &mut sample_sizes);
-                start = region
-                    .last()
-                    .map_or(start, |l| start + l.span.offset + l.span.len);
+                start = region.last().map_or(start, |l| l.span.offset + l.span.len);
             }
         }
         Ok(Self {
@@ -119,6 +120,7 @@ impl Sampled {
             sample,
             excluded,
             sample_sizes,
+            sample_ended,
             head,
             rest,
         })
@@ -126,6 +128,10 @@ impl Sampled {
 
     pub(crate) fn head(&self) -> &[RawLine] {
         &self.head
+    }
+
+    pub(crate) fn sample_ended(&self) -> bool {
+        self.sample_ended
     }
 
     /// The sample in source order, preserving interruptions and original byte counts.
@@ -143,24 +149,46 @@ impl Sampled {
     }
 }
 
-/// Samples lines starting at byte `start`. The first line is skipped because `start` usually
-/// falls inside it. Spans are relative to `start`.
+/// Samples lines starting at byte `start`, skipping the first one if it is partial.
 fn sample_region(
     path: &Path,
     start: u64,
     budget: Budget,
     encoding: Encoding,
-) -> io::Result<Vec<RawLine>> {
+) -> io::Result<(Vec<RawLine>, bool)> {
     let mut file = File::open(path)?;
+    let newline: &[u8] = match encoding {
+        Encoding::Utf16Le => b"\n\0",
+        Encoding::Utf16Be => b"\0\n",
+        _ => b"\n",
+    };
+    let at_boundary = match start.checked_sub(newline.len() as u64) {
+        Some(prior) => {
+            file.seek(SeekFrom::Start(prior))?;
+            let mut previous = [0; 2];
+            let previous = &mut previous[..newline.len()];
+            match file.read_exact(previous) {
+                Ok(()) => previous == newline,
+                Err(err) if err.kind() == io::ErrorKind::UnexpectedEof => false,
+                Err(err) => return Err(err),
+            }
+        }
+        None => start == 0,
+    };
     file.seek(SeekFrom::Start(start))?;
-    let mut lines = Lines::new(BufReader::new(file), DEFAULT_MAX_LINE_LEN)
-        .with_encoding(encoding)
-        .skip(1);
+    let mut lines = Lines::new(BufReader::new(file), DEFAULT_MAX_LINE_LEN).with_encoding(encoding);
+    if !at_boundary {
+        lines.next().transpose()?;
+    }
     let mut region = Vec::new();
-    let (_, within) = fill(&mut lines, budget, &mut region)?;
+    let (ended, within) = fill(&mut lines, budget, &mut region)?;
     // Regions are only sampled, not replayed: a line over the budget is just dropped.
     region.truncate(within);
-    Ok(region)
+    for line in &mut region {
+        // Keep absolute offsets so a BOM at the region start is only stripped at source start.
+        line.span.offset += start;
+    }
+    Ok((region, ended))
 }
 
 #[cfg(test)]
@@ -239,6 +267,33 @@ mod tests {
         let sampled = Sampled::take(Input::open(&path).unwrap()).unwrap();
         std::fs::remove_file(&path).unwrap();
         assert_eq!(sampled.sample.len(), 100);
+    }
+
+    #[test]
+    fn sample_region_skips_only_a_partial_line() {
+        let path = std::env::temp_dir().join(format!(
+            "loglens-sample-boundary-{}.log",
+            std::process::id()
+        ));
+        let source = "one\r\n\u{feff}two\r\nthree\n";
+        for encoding in [Encoding::Utf8, Encoding::Utf16Le, Encoding::Utf16Be] {
+            let bytes: Vec<_> = match encoding {
+                Encoding::Utf16Le => source.encode_utf16().flat_map(u16::to_le_bytes).collect(),
+                Encoding::Utf16Be => source.encode_utf16().flat_map(u16::to_be_bytes).collect(),
+                _ => source.as_bytes().to_vec(),
+            };
+            std::fs::write(&path, bytes).unwrap();
+            let unit = if encoding.is_utf16() { 2 } else { 1 };
+            for (offset, expected) in [
+                (0, "one"),
+                (5 * unit, "\u{feff}two"),
+                (if unit == 1 { 8 } else { 6 * unit }, "three"),
+            ] {
+                let (region, _) = sample_region(&path, offset, Budget(10, 100), encoding).unwrap();
+                assert_eq!(region[0].text(), Some(expected), "{encoding:?} at {offset}");
+            }
+        }
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]
