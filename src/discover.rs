@@ -757,6 +757,20 @@ mod tests {
     }
 
     #[test]
+    fn xml_end_tag_can_finish_on_the_next_line() {
+        let first = "<event>\n  <value>1</value>\n</event\n>\n";
+        let data = concat!(
+            "<event>\n  <value>1</value>\n</event\n>\n",
+            "<event>\n  <value>2</value>\n</event\n>\n",
+        );
+        let (structure, events) = run(data.as_bytes());
+        assert_eq!(structure.schemas[0].format, Format::Xml);
+        assert_eq!(lines_of(&events), [(1, true), (5, true)]);
+        assert_eq!(events[0].span.len, first.trim_end().len() as u64);
+        assert_eq!(events[1].span.offset, first.len() as u64);
+    }
+
+    #[test]
     fn xml_markup_inside_a_comment_or_instruction_stays_raw() {
         let data = concat!(
             "<event>\n  <value>1</value>\n</event>\n",

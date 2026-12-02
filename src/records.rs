@@ -368,7 +368,7 @@ impl Scan {
                             }
                         }
                         b'>' => {
-                            if !end && i > 0 && b[i - 1] == b'/' {
+                            if end || (i > 0 && b[i - 1] == b'/') {
                                 n -= 1;
                             }
                             *self = Scan::Text;
@@ -392,7 +392,6 @@ impl Scan {
                     } else if rest.starts_with(b"<!") {
                         (Scan::Skip(b">"), 2)
                     } else if rest.starts_with(b"</") {
-                        n -= 1;
                         (
                             Scan::Tag {
                                 end: true,
