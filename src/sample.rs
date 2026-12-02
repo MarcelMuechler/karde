@@ -124,6 +124,10 @@ impl Sampled {
         })
     }
 
+    pub(crate) fn head(&self) -> &[RawLine] {
+        &self.head
+    }
+
     /// The sample in source order, preserving interruptions and original byte counts.
     pub(crate) fn record_lines(&self) -> impl Iterator<Item = Option<(&str, usize)>> {
         let mut texts = self.sample.iter();
