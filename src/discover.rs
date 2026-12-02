@@ -9,12 +9,12 @@
 use std::collections::VecDeque;
 use std::io;
 use std::path::Path;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel, sync_channel};
 use std::time::Duration;
 
 use crate::drain::Drain;
 use crate::format::{self, FieldEvidence, FormatParser, Record};
-use crate::input::Input;
+use crate::input::{Input, follow_reader};
 use crate::lines::{DEFAULT_MAX_LINE_LEN, Lines, RawLine};
 use crate::model::{Compression, Event, Format, Schema, Structure, Template, Value};
 use crate::records::{self, Grouper, MAX_RECORD_BYTES, MAX_RECORD_LINES, Step, Syntax};
@@ -181,16 +181,23 @@ const IDLE: Duration = Duration::from_secs(1);
 
 /// Follows a growing regular file (#24): the structure is discovered from its current content
 /// (or taken from `profile`), then every line from the start is an event, and the iterator
-/// waits for new lines instead of ending. Templates keep being mined. After the iterator is
-/// dropped, its reader thread ends with the next line written to the file.
+/// waits for new lines instead of ending. Templates keep being mined. Dropping the iterator
+/// cancels its reader, including while it waits for an incomplete line.
 pub fn follow(path: &Path, profile: Option<Vec<Schema>>) -> io::Result<(Structure, Events)> {
-    let input = Input::open(path)?;
-    if input.source.compression != Compression::None || !input.source.capabilities.rereadable {
-        return Err(io::Error::new(
+    let unsupported = || {
+        io::Error::new(
             io::ErrorKind::Unsupported,
             "only uncompressed regular files can be followed",
-        ));
+        )
+    };
+    if path == Path::new("-") || !path.metadata()?.is_file() {
+        return Err(unsupported());
     }
+    let input = Input::open(path)?;
+    if input.source.compression != Compression::None || !input.source.capabilities.rereadable {
+        return Err(unsupported());
+    }
+    let encoding = input.encoding;
     let (mut structure, mut events) = match profile {
         Some(schemas) => with_schemas(input, schemas)?,
         None => discover(input)?,
@@ -198,32 +205,35 @@ pub fn follow(path: &Path, profile: Option<Vec<Schema>>) -> io::Result<(Structur
     // The size grows; progress would only be misleading.
     structure.source.capabilities.size = None;
     let (tx, rx) = sync_channel(1024);
-    let path = path.to_path_buf();
+    let (stop, cancelled) = channel();
+    let reader = follow_reader(path, cancelled)?;
     // A thread, so that waiting for data does not block the idle check.
     std::thread::spawn(move || {
-        let input = match Input::follow(&path) {
-            Ok(input) => input,
-            Err(e) => return drop(tx.send(Err(e))),
-        };
-        let encoding = input.encoding;
-        for line in Lines::new(input.into_reader(), DEFAULT_MAX_LINE_LEN).with_encoding(encoding) {
+        for line in Lines::new(reader, DEFAULT_MAX_LINE_LEN).with_encoding(encoding) {
             if tx.send(line).is_err() {
                 return;
             }
         }
     });
-    events.lines = Box::new(Followed(rx));
+    events.lines = Box::new(Followed {
+        lines: rx,
+        _stop: stop,
+    });
     Ok((structure, events))
 }
 
 /// Lines of a followed file; `WouldBlock` when none arrived for [`IDLE`].
-struct Followed(Receiver<io::Result<RawLine>>);
+struct Followed {
+    lines: Receiver<io::Result<RawLine>>,
+    // Disconnects the cancellation channel when the iterator is dropped.
+    _stop: Sender<()>,
+}
 
 impl Iterator for Followed {
     type Item = io::Result<RawLine>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        match self.0.recv_timeout(IDLE) {
+        match self.lines.recv_timeout(IDLE) {
             Ok(line) => Some(line),
             Err(RecvTimeoutError::Timeout) => Some(Err(io::ErrorKind::WouldBlock.into())),
             Err(RecvTimeoutError::Disconnected) => None,
