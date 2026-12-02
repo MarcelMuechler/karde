@@ -1,11 +1,23 @@
 [package]
-name = "loglens"
+# crates.io: `loglens` belongs to an unrelated project (#165); library and binary keep the name.
+name = "loglens-rs"
 version = "0.1.0"
 edition = "2024"
-description = "Automatic structure discovery for text-based log files"
+description = "Automatic structure discovery for text-based log files: format, fields, types and templates, zero configuration"
 rust-version = "1.88"
 license = "MIT"
 repository = "https://github.com/MarcelMuechler/loglens"
+readme = "README.md"
+keywords = ["log", "parser", "structure", "discovery", "drain"]
+categories = ["command-line-utilities", "parsing", "text-processing"]
+include = ["src/**", "README.md", "LICENSE"]
+
+[lib]
+name = "loglens"
+
+[[bin]]
+name = "loglens"
+path = "src/main.rs"
 
 [dependencies]
 flate2 = "1.1"

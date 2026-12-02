@@ -2,14 +2,17 @@
 
 Automatic structure discovery for arbitrary text-based log files – with zero configuration.
 
-> **Status:** early development, not usable yet.
+> **Status:** 0.1 – usable, the output contract is versioned; detection keeps improving.
 
 Give loglens a log file. It detects format, fields, data types and recurring message templates and
 emits structured events together with a schema. Every detection carries a confidence; anything not
 reliably recognized is preserved unchanged as raw text.
 
-Available so far: JSON Lines, XML (one element per line, e.g. Windows events as XML), logfmt, CSV/TSV, syslog (RFC 3164/5424 with `<PRI>`), web access logs (Common/Combined), CEF/LEEF and unknown text
-logs (header fields + message, templates mined from the message, stack traces joined to their event).
+Supported: JSON Lines, XML (one element per line, e.g. Windows events as XML), logfmt, CSV/TSV,
+W3C extended (IIS) and Zeek logs (columns from the `#Fields` directive), syslog (RFC 3164/5424 with
+`<PRI>`), web access logs (Common/Combined), CEF/LEEF and unknown text logs (header fields +
+message, templates mined from the message, stack traces and other indented lines joined to their
+event).
 Input may be UTF-8, UTF-16 or Latin-1, plain or gzip/zstd compressed. Lines without recognizable structure are passed through as raw
 events.
 
@@ -32,6 +35,16 @@ The output contract (event keys, schema document, versioning and compatibility) 
 Detected fields can be corrected in the profile: change `name` or `type`, or say where a value
 comes from with `"source"` — another key (rename), a list of keys with `"join": " "` (merge), or a key
 with `"split": " ", "part": 1` (split). The corrections apply whenever the profile is used.
+
+## Installation
+
+```
+cargo install loglens-rs        # installs the `loglens` binary
+```
+
+Or download a binary for Linux, macOS or Windows from the
+[releases](https://github.com/MarcelMuechler/loglens/releases). As a library, depend on
+`loglens-rs` and `use loglens::…`.
 
 ## Scope
 
