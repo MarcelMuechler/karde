@@ -158,14 +158,31 @@ fn merge_timestamps(line: &str, raw: Vec<Token>) -> Vec<Token> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < raw.len() && out.len() < MAX_HEADER_TOKENS {
+        // A comma after a timestamp is punctuation (`2026-12-02 08:00:00, Info`, #176).
         let run: Vec<&str> = raw[i..]
             .iter()
             .take_while(|t| t.kind == Kind::Word)
-            .map(|t| &line[t.start..t.end])
+            .map(|t| {
+                line[t.start..t.end]
+                    .strip_suffix(',')
+                    .unwrap_or(&line[t.start..t.end])
+            })
             .collect();
-        let n = tokens::compound_timestamp(&run).max(1);
+        let n = match tokens::compound_timestamp(&run) {
+            0 if run
+                .first()
+                .is_some_and(|w| tokens::classify(w) == DataType::Timestamp) =>
+            {
+                1
+            }
+            n => n,
+        };
         let mut token = raw[i];
-        token.end = raw[i + n - 1].end;
+        token.end = match n {
+            0 => raw[i].end,
+            n => raw[i + n - 1].start + run[n - 1].len(),
+        };
+        let n = n.max(1);
         out.push(token);
         i += n;
     }
@@ -836,6 +853,17 @@ mod tests {
         );
         // Only a leading level starts the chain; a glued word without it stays one token.
         assert_eq!(toks("user:root:x y")[0], (Word, "user:root:x"));
+        // A comma after a timestamp is punctuation (#176).
+        assert_eq!(
+            toks("2026-12-02 08:00:00, Info  CSI  Ending"),
+            [
+                (Word, "2026-12-02 08:00:00"),
+                (Word, "Info"),
+                (Word, "CSI"),
+                (Word, "Ending")
+            ]
+        );
+        assert_eq!(toks("a, b")[0], (Word, "a,"));
         // Padding is not part of the value (#164).
         assert_eq!(toks("[    3.780077] x")[0], (Bracket, "3.780077"));
         assert_eq!(
