@@ -48,7 +48,9 @@ impl Token {
         let text = &line[self.start..self.end];
         match self.kind {
             Kind::Word | Kind::Sep(_) => text,
-            Kind::Bracket | Kind::Quoted => &text[1..text.len() - 1],
+            // Padding is alignment, not value (`[    3.780077]`, #164).
+            Kind::Bracket => text[1..text.len() - 1].trim_matches(|c| blank(c as u8)),
+            Kind::Quoted => &text[1..text.len() - 1],
             Kind::Colon => &text[..text.len() - 1],
         }
     }
@@ -781,6 +783,8 @@ mod tests {
                 (Word, "ok")
             ]
         );
+        // Padding is not part of the value (#164).
+        assert_eq!(toks("[    3.780077] x")[0], (Bracket, "3.780077"));
         assert_eq!(
             toks("20171223-22:15:29:606|Step_LSC|30002312|onStand 3579"),
             [

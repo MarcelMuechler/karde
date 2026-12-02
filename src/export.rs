@@ -307,7 +307,7 @@ fn text(
                 b.group(&field(slot + 1), r"[0-9A-Za-z_.:-]*")
             );
             match c.token {
-                TokenKind::Bracket => format!(r"\[{}{suffix}\]", b.group(&name, ".*?")),
+                TokenKind::Bracket => format!(r"\[[ \t]*{}{suffix}[ \t]*\]", b.group(&name, ".*?")),
                 TokenKind::Colon => format!(r"{}{suffix}:", b.group(&name, r"[^ \t|]*?")),
                 _ => format!(r"{}{suffix}", b.group(&name, r"[^ \t|]+?")),
             }
@@ -318,7 +318,7 @@ fn text(
                     let more = if c.words > 1 { more } else { String::new() };
                     b.group(&name, &format!("{WORD}{more}"))
                 }
-                TokenKind::Bracket => format!(r"\[{}\]", b.group(&name, ".*?")),
+                TokenKind::Bracket => format!(r"\[[ \t]*{}[ \t]*\]", b.group(&name, ".*?")),
                 TokenKind::Quoted => format!(r#""{}""#, b.group(&name, QUOTED_BODY)),
                 TokenKind::Colon => format!("{}:", b.group(&name, r"[^ \t|]*")),
                 // Mostly `-`, but a header of the same length aligns whatever is there.
