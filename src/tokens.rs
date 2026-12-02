@@ -299,11 +299,10 @@ fn is_timestamp(t: &str) -> bool {
 }
 
 /// A time right after a date, in looser shapes seen in the wild: `15.42.50.675872` (BGL),
-/// `22:15:29:606` and unpadded `23:21:0:125` (HealthApp). Only accepted after a date, because
-/// alone such tokens look like versions.
+/// `22:15:29:606` and unpadded `23:21:0:125` (HealthApp), `19.36.09:089` (Unreal, #170). Only
+/// accepted after a date, because alone such tokens look like versions.
 fn loose_time(t: &str) -> bool {
-    let sep = if t.contains(':') { ':' } else { '.' };
-    let p: Vec<&str> = t.split(sep).collect();
+    let p: Vec<&str> = t.split(['.', ':']).collect();
     let part = |s: &str, max: u32| (1..=2).contains(&s.len()) && num(s, s.len(), max);
     let frac = |rest: &[&str]| match rest {
         [] => true,
@@ -419,6 +418,7 @@ mod tests {
                 "2005-06-03-15.42.50.675872",
                 "20171223-22:15:29:606",
                 "20171223-23:21:0:125",
+                "2026.11.24-19.36.09:089",
             ],
         );
     }

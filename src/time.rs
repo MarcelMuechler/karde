@@ -89,9 +89,8 @@ fn ymd(t: &str) -> Option<(String, u32, u32, &str)> {
 }
 
 /// `HH:MM:SS` with `.f`/`,f` fraction, or the loose shapes after a date: `15.42.50.675872`,
-/// `22:15:29:606`. Returns time, fraction and the rest (a zone).
+/// `22:15:29:606`, `19.36.09:089` (#170). Returns time, fraction and the rest (a zone).
 fn time(t: &str) -> Option<(String, String, &str)> {
-    let sep = if t.contains(':') { ':' } else { '.' };
     let end = t
         .find(['Z', '+'])
         .or_else(|| t.rfind('-'))
@@ -101,17 +100,11 @@ fn time(t: &str) -> Option<(String, String, &str)> {
         Some((b, f)) => (b, Some(f)),
         None => (body, None),
     };
-    let mut p: Vec<&str> = body.split(sep).collect();
+    let mut p: Vec<&str> = body.split(['.', ':']).collect();
     let frac = match (frac, p.len()) {
         (Some(f), 3) => f,
         (None, 4) => p.pop().unwrap(),
-        (None, 3) if sep == ':' => match p[2].split_once('.') {
-            Some((s, f)) => {
-                p[2] = s;
-                f
-            }
-            None => "",
-        },
+        (None, 3) => "",
         _ => return None,
     };
     if p.len() != 3 || !(frac.is_empty() || [3, 6, 9].contains(&frac.len())) {
@@ -330,6 +323,12 @@ mod tests {
             n("20171223-22:15:29:606"),
             ok("2017-12-23T22:15:29.606", false)
         );
+        assert_eq!(
+            n("2026.11.24-19.36.09:089"),
+            ok("2026-11-24T19:36:09.089", false)
+        );
+        // Unpadded milliseconds are ambiguous.
+        assert_eq!(n("2026.11.24-19.36.09:89"), None);
         assert_eq!(n("20:01:03"), ok("20:01:03", false));
         assert_eq!(n("20:01:03.123456"), ok("20:01:03.123456", false));
         assert_eq!(n("2026-11-24"), ok("2026-11-24", false));
