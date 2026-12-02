@@ -103,6 +103,29 @@ fn grok_and_refused_formats() {
     assert!(csv.limitations.iter().any(|l| l.contains("header row")));
 }
 
+#[test]
+fn csv_capture_names_remain_unique_after_normalization() {
+    let data = b"user-id,user_id,user_id_2\n1,2,3\n4,5,6\n";
+    let input = Input::from_reader("x", &data[..]).unwrap();
+    let schema = discover(input).unwrap().0.schemas.remove(0);
+    let output = export(&schema, Dialect::Regex).unwrap();
+    let re = Regex::new(&output.pattern).unwrap();
+    let captures = re.captures("1,2,3").unwrap();
+    assert_eq!(&captures["user_id_3"], "1");
+    assert_eq!(&captures["user_id"], "2");
+    assert_eq!(&captures["user_id_2"], "3");
+    assert!(
+        output
+            .limitations
+            .iter()
+            .any(|note| note == "field \"user-id\" is the group \"user_id_3\"")
+    );
+    let grok = export(&schema, Dialect::Grok).unwrap();
+    assert!(grok.pattern.contains("(?<user_id_3>"));
+    let vrl = export(&schema, Dialect::Vrl).unwrap();
+    assert!(vrl.pattern.contains(&output.pattern));
+}
+
 /// VRL (#54): parse functions for key-value formats, the exported regex for the others.
 /// Checked by hand with `vector vrl` (Vector 0.62) on the golden files.
 #[test]
