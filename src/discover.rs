@@ -109,6 +109,7 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
         drain: Drain::default(),
         last: None,
         block: Vec::new(),
+        block_bytes: 0,
         ready: VecDeque::new(),
         explanation,
         grouper,
@@ -179,6 +180,7 @@ pub fn with_schemas(input: Input, schemas: Vec<Schema>) -> io::Result<(Structure
         drain: Drain::default(),
         last: None,
         block: Vec::new(),
+        block_bytes: 0,
         ready: VecDeque::new(),
         explanation: Explanation::default(),
         grouper,
@@ -274,6 +276,7 @@ pub struct Events {
     last: Option<(Vec<RawLine>, Event)>,
     /// Unparsed lines after `last` that may continue it.
     block: Vec<RawLine>,
+    block_bytes: usize,
     ready: VecDeque<(Vec<RawLine>, Event)>,
     explanation: Explanation,
     /// Joins pretty-printed JSON records (#182); `record` holds the lines of the open one.
@@ -451,6 +454,7 @@ impl Events {
 impl Events {
     /// Resolves the pending block: merged into `last` with enough evidence, else raw events.
     fn flush(&mut self) {
+        self.block_bytes = 0;
         // Only lines with evidence enter the block; it merges if one of them is strong.
         let strong = self
             .block
@@ -624,11 +628,12 @@ impl Iterator for Events {
             if event.schema.is_none() {
                 // Cap the pending continuation buffer.
                 let room = self.block.len() < MAX_RECORD_LINES
-                    && self.block.iter().map(|l| l.bytes.len()).sum::<usize>() < MAX_RECORD_BYTES;
+                    && self.block_bytes + line.bytes.len() <= MAX_RECORD_BYTES;
                 if self.last.is_some()
                     && room
                     && text.is_some_and(|t| evidence(t) != Evidence::None)
                 {
+                    self.block_bytes += line.bytes.len();
                     self.block.push(line);
                 } else {
                     self.flush();
@@ -847,6 +852,31 @@ mod tests {
         assert_eq!(head.len(), 5);
         assert_eq!(head.last().unwrap().bytes.len(), MAX_RECORD_BYTES);
         assert_eq!(lines.next().unwrap().span.line, 6);
+    }
+
+    #[test]
+    fn continuation_lines_respect_the_full_byte_budget() {
+        let (structure, _) = run(b"a=1 b=x\na=2 b=y\n");
+        let first = "  detail";
+        for extra in [0, 1] {
+            let last = format!(
+                "  {}",
+                "x".repeat(MAX_RECORD_BYTES - first.len() - 2 + extra)
+            );
+            let data = format!("a=1 b=x\n{first}\n{last}\na=2 b=y\n");
+            let input = Input::from_reader("t", std::io::Cursor::new(data.into_bytes())).unwrap();
+            let (_, events) = with_schemas(input, structure.schemas.clone()).unwrap();
+            let events: Vec<_> = events.map(Result::unwrap).collect();
+            assert_eq!(events[0].0.len(), 3 - extra);
+            assert_eq!(events[0].1.schema, Some(0));
+            assert_eq!(events.len(), 2 + extra);
+            if extra == 1 {
+                assert_eq!(events[1].1.schema, None);
+                assert_eq!(events[1].1.span.line, 3);
+                assert_eq!(events[1].0[0].text(), Some(last.as_str()));
+            }
+            assert_eq!(events.last().unwrap().1.schema, Some(0));
+        }
     }
 
     #[test]
