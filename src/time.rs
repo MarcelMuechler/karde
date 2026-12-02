@@ -10,7 +10,7 @@
 //! numeric dates (`17/06/09` is YY/MM/DD or DD/MM/YY), fractions whose unit is unclear
 //! (`22:15:29:6`), anything not fully understood. The original value always stays as it is.
 
-use crate::tokens::{MONTHS, WEEKDAYS, month};
+use crate::tokens::{MONTHS, WEEKDAYS, month, offset_parts, valid_calendar_day};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Normalized {
@@ -92,7 +92,7 @@ fn ymd(t: &str) -> Option<(String, u32, u32, &str)> {
 /// `22:15:29:606`, `19.36.09:089` (#170). Returns time, fraction and the rest (a zone).
 fn time(t: &str) -> Option<(String, String, &str)> {
     let end = t
-        .find(['Z', '+'])
+        .find(['Z', 'z', '+'])
         .or_else(|| t.rfind('-'))
         .unwrap_or(t.len());
     let (body, rest) = t.split_at(end);
@@ -102,15 +102,19 @@ fn time(t: &str) -> Option<(String, String, &str)> {
     };
     let mut p: Vec<&str> = body.split(['.', ':']).collect();
     let frac = match (frac, p.len()) {
-        (Some(f), 3) => f,
-        (None, 4) => p.pop().unwrap(),
-        (None, 3) => "",
+        (Some(f), 3) => Some(f),
+        (None, 4) => {
+            let digits = p.pop()?;
+            let separator = body.as_bytes()[body.len() - digits.len() - 1];
+            if separator == b':' && ![3, 6, 9].contains(&digits.len()) {
+                return None;
+            }
+            Some(digits)
+        }
+        (None, 3) => None,
         _ => return None,
     };
-    if p.len() != 3 || !(frac.is_empty() || [3, 6, 9].contains(&frac.len())) {
-        return None;
-    }
-    if !frac.bytes().all(|b| b.is_ascii_digit()) {
+    if frac.is_some_and(|f| f.is_empty() || !f.bytes().all(|b| b.is_ascii_digit())) {
         return None;
     }
     let (h, m, s) = (
@@ -118,21 +122,20 @@ fn time(t: &str) -> Option<(String, String, &str)> {
         number(p[1], 1..=2, 59)?,
         number(p[2], 1..=2, 60)?,
     );
-    Some((format!("{h:02}:{m:02}:{s:02}"), frac.into(), rest))
+    Some((
+        format!("{h:02}:{m:02}:{s:02}"),
+        frac.unwrap_or_default().into(),
+        rest,
+    ))
 }
 
 /// `Z`, `UTC`, `GMT`, `+02:00`, `-0700` as `Z` or `±HH:MM`.
 fn zone(t: &str) -> Option<String> {
-    if matches!(t, "Z" | "UTC" | "GMT") {
+    if matches!(t, "Z" | "z" | "UTC" | "GMT") {
         return Some("Z".into());
     }
-    let sign = t.chars().next().filter(|c| "+-".contains(*c))?;
-    let z = t[1..].replace(':', "");
-    let (h, m) = (
-        number(z.get(..2)?, 2..=2, 23)?,
-        number(z.get(2..)?, 2..=2, 59)?,
-    );
-    (z.len() == 4).then(|| format!("{sign}{h:02}:{m:02}"))
+    let (sign, hours, minutes) = offset_parts(t)?;
+    Some(format!("{sign}{hours}:{minutes}"))
 }
 
 fn parse(ts: &str) -> Option<Parts> {
@@ -167,7 +170,7 @@ fn parse(ts: &str) -> Option<Parts> {
         rest = &rest[1..];
         match after {
             "" => time_text = rest.first().copied().inspect(|_| rest = &rest[1..]),
-            a => time_text = Some(a.strip_prefix(['T', ':', '-'])?),
+            a => time_text = Some(a.strip_prefix(['T', 't', ':', '-'])?),
         }
     } else if let Some(sep) = first.as_bytes().get(2).filter(|&&b| b == b'/' || b == b'-')
         && first.len() >= 11
@@ -219,6 +222,12 @@ fn parse(ts: &str) -> Option<Parts> {
         parts.zone = Some(zone(z)?);
         rest = &rest[1..];
     }
+    if let Some((month, day)) = parts.date {
+        let year = parts.year.as_deref().and_then(|year| year.parse().ok());
+        if !valid_calendar_day(year, month, day) {
+            return None;
+        }
+    }
     rest.is_empty().then_some(parts)
 }
 
@@ -234,12 +243,16 @@ pub fn normalize_with(ts: &str, ctx: &Context) -> Option<Normalized> {
     let mut p = parse(ts)?;
     let mut supplemented = Vec::new();
     if let (None, Some((m, d)), Some((year, fm, fd))) = (&p.year, p.date, ctx.modified) {
-        let year = if (m, d) > (fm, fd) { year - 1 } else { year };
-        p.year = Some(year.to_string());
-        supplemented.push("file_mtime");
+        let candidate = year.checked_sub(i64::from((m, d) > (fm, fd)));
+        if let Some(year) = candidate
+            .filter(|year| (0..=9999).contains(year) && valid_calendar_day(Some(*year), m, d))
+        {
+            p.year = Some(format!("{year:04}"));
+            supplemented.push("file_mtime");
+        }
     }
-    if let (None, Some(_), Some(z)) = (&p.zone, &p.time, &ctx.zone) {
-        p.zone = Some(z.clone());
+    if let (None, Some(_), Some(z)) = (&p.zone, &p.time, ctx.zone.as_deref().and_then(zone)) {
+        p.zone = Some(z);
         supplemented.push("option");
     }
     let mut value = match (&p.year, p.date) {
@@ -343,6 +356,76 @@ mod tests {
         assert_eq!(n("20:01:03"), ok("20:01:03", false));
         assert_eq!(n("20:01:03.123456"), ok("20:01:03.123456", false));
         assert_eq!(n("2026-11-24"), ok("2026-11-24", false));
+    }
+
+    #[test]
+    fn decimal_fractions_and_offsets_follow_their_syntax() {
+        for (original, normalized) in [
+            ("2026-03-04t11:27:09.2z", "2026-03-04T11:27:09.2Z"),
+            (
+                "2026-03-04T11:27:09.1234+0230",
+                "2026-03-04T11:27:09.1234+02:30",
+            ),
+            (
+                "2026-03-04 11:27:09,12 +02:30",
+                "2026-03-04T11:27:09.12+02:30",
+            ),
+        ] {
+            assert_eq!(n(original), ok(normalized, true));
+            assert_eq!(
+                crate::tokens::classify(original),
+                crate::model::DataType::Timestamp
+            );
+        }
+        for invalid in ["+02::00", "+0:200", "+0160"] {
+            assert_eq!(parse_zone(invalid), None);
+            let ts = format!("2026-03-04T11:27:09{invalid}");
+            assert_eq!(n(&ts), None);
+            assert_ne!(
+                crate::tokens::classify(&ts),
+                crate::model::DataType::Timestamp
+            );
+        }
+        assert_eq!(n("2026-03-04T11:27:09.Z"), None);
+        assert_eq!(n("2026-03-04T11:27:09,Z"), None);
+        assert_eq!(n("2026-03-04 11:27:09:2"), None);
+    }
+
+    #[test]
+    fn calendar_days_are_checked_before_classification_or_normalization() {
+        for invalid in [
+            "2026-02-29T11:27:09Z",
+            "1900-02-29",
+            "2026-04-31",
+            "2026-00-01",
+            "2026-01-00",
+            "31-Apr-2026 11:27:09",
+            "29 Feb 2026 11:27:09",
+            "Apr 31 11:27:09",
+            "20260229-11:27:09:123",
+        ] {
+            assert_eq!(n(invalid), None, "{invalid}");
+            assert_ne!(
+                crate::tokens::classify(invalid),
+                crate::model::DataType::Timestamp
+            );
+        }
+        assert_eq!(n("2000-02-29"), ok("2000-02-29", false));
+        assert_eq!(n("Feb 29 11:27:09"), ok("--02-29T11:27:09", false));
+
+        let mut ctx = Context {
+            modified: Some((2025, 5, 1)),
+            zone: None,
+        };
+        assert_eq!(
+            normalize_with("Feb 29 11:27:09", &ctx).unwrap().value,
+            "--02-29T11:27:09"
+        );
+        ctx.modified = Some((2025, 1, 1));
+        assert_eq!(
+            normalize_with("Feb 29 11:27:09", &ctx).unwrap().value,
+            "2024-02-29T11:27:09"
+        );
     }
 
     #[test]

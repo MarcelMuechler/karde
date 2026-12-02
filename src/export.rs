@@ -285,7 +285,9 @@ fn csv(b: &mut Builder, delimiter: char, names: &[String], header: Option<&str>)
     b.note("quoted values keep their quotes and doubled quotes");
     b.note("empty cells are captured as empty instead of being missing");
     match header {
-        Some(h) if h.starts_with('#') => b.note("`-` is captured instead of being missing"),
+        Some(h) if h.starts_with('#') => {
+            b.note("the missing-value marker `-` is captured");
+        }
         Some(_) => b.note("the header row matches too; skip the first line"),
         None => {}
     }
