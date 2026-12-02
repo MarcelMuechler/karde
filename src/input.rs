@@ -171,7 +171,15 @@ impl Read for Zstd {
                     Err(FrameDecoderError::ReadFrameHeaderError(
                         ReadFrameHeaderError::SkipFrame { length, .. },
                     )) => {
-                        io::copy(&mut (&mut self.source).take(length.into()), &mut io::sink())?;
+                        let length = u64::from(length);
+                        let skipped =
+                            io::copy(&mut (&mut self.source).take(length), &mut io::sink())?;
+                        if skipped != length {
+                            return Err(io::Error::new(
+                                io::ErrorKind::UnexpectedEof,
+                                "truncated Zstandard skippable frame",
+                            ));
+                        }
                     }
                     Err(e) => return Err(io::Error::new(io::ErrorKind::InvalidData, e)),
                 }
@@ -196,11 +204,22 @@ const SNIFF_BYTES: usize = 4096;
 
 const GZIP_MAGIC: &[u8] = &[0x1f, 0x8b];
 const ZSTD_MAGIC: &[u8] = &[0x28, 0xb5, 0x2f, 0xfd];
+// RFC 8878 skippable frame signatures share these last three bytes.
+const ZSTD_SKIPPABLE_TAIL: &[u8] = &[0x2a, 0x4d, 0x18];
+
+fn skippable_tail(head: &[u8]) -> Option<&[u8]> {
+    let (&first, tail) = head.split_first()?;
+    (0x50..=0x5f).contains(&first).then_some(tail)
+}
 
 fn compression_ready(head: &[u8]) -> bool {
-    [GZIP_MAGIC, ZSTD_MAGIC]
-        .into_iter()
-        .all(|magic| head.len() >= magic.len() || !magic.starts_with(head))
+    let partial_skippable = skippable_tail(head).is_some_and(|tail| {
+        tail.len() < ZSTD_SKIPPABLE_TAIL.len() && ZSTD_SKIPPABLE_TAIL.starts_with(tail)
+    });
+    !partial_skippable
+        && [GZIP_MAGIC, ZSTD_MAGIC]
+            .into_iter()
+            .all(|magic| head.len() >= magic.len() || !magic.starts_with(head))
 }
 
 fn encoding_ready(head: &[u8], rereadable: bool) -> bool {
@@ -245,7 +264,11 @@ fn buffered(
 fn sniff_compression(head: &[u8]) -> Compression {
     match head {
         _ if head.starts_with(GZIP_MAGIC) => Compression::Gzip,
-        _ if head.starts_with(ZSTD_MAGIC) => Compression::Zstd,
+        _ if head.starts_with(ZSTD_MAGIC)
+            || skippable_tail(head).is_some_and(|tail| tail.starts_with(ZSTD_SKIPPABLE_TAIL)) =>
+        {
+            Compression::Zstd
+        }
         _ => Compression::None,
     }
 }
@@ -396,6 +419,28 @@ mod tests {
         let input = Input::from_reader("x.zst", io::Cursor::new(data)).unwrap();
         assert_eq!(input.source.compression, Compression::Zstd);
         assert_eq!(read_all(input), "one\ntwo\n");
+    }
+
+    #[test]
+    fn zstd_stream_can_start_with_a_skippable_frame() {
+        use ruzstd::encoding::{CompressionLevel, compress_to_vec};
+
+        let mut data = vec![0x5f, 0x2a, 0x4d, 0x18, 3, 0, 0, 0, b'x', b'y', b'z'];
+        data.extend(compress_to_vec(
+            &b"first log line\n"[..],
+            CompressionLevel::Fastest,
+        ));
+        let input = Input::from_reader("pipe", Trickle(data, 0)).unwrap();
+        assert_eq!(input.source.compression, Compression::Zstd);
+        assert_eq!(read_all(input), "first log line\n");
+    }
+
+    #[test]
+    fn truncated_zstd_skippable_payload_is_an_io_error() {
+        let data = [0x50, 0x2a, 0x4d, 0x18, 3, 0, 0, 0, b'x', b'y'];
+        let result = Input::from_reader("pipe", Trickle(data.to_vec(), 0))
+            .and_then(|input| io::read_to_string(input.into_reader()));
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
     }
 
     #[test]
