@@ -21,6 +21,9 @@ pub struct Grouper {
     depth: i64,
     /// XML scanner state carried over line ends.
     xml: Scan,
+    record_lines: usize,
+    record_bytes: usize,
+    rejecting_record: bool,
 }
 
 /// What a line is to the record it belongs to.
@@ -41,6 +44,9 @@ impl Grouper {
             base,
             depth: 0,
             xml: Scan::Text,
+            record_lines: 0,
+            record_bytes: 0,
+            rejecting_record: false,
         }
     }
 
@@ -102,10 +108,48 @@ impl Grouper {
         }
     }
 
+    /// Advance with the original byte count. An unreadable or oversized line rejects the
+    /// pending record, so sampling and streaming resume in the same parser state.
+    pub(crate) fn step_line(&mut self, line: Option<(&str, usize)>) -> Option<Step> {
+        let Some((text, bytes)) = line else {
+            self.reset();
+            return None;
+        };
+        let step = self.step(text);
+        if self.rejecting_record {
+            // Keep scanning the syntax so a nested element cannot become a new record.
+            self.rejecting_record = step != Step::Close;
+            return None;
+        }
+        if step == Step::Outside {
+            return Some(step);
+        }
+
+        self.record_lines += 1;
+        self.record_bytes += bytes;
+        let over_limit =
+            self.record_lines > MAX_RECORD_LINES || self.record_bytes > MAX_RECORD_BYTES;
+        if over_limit || matches!(step, Step::Close | Step::Whole) {
+            self.clear_record_size();
+        }
+        if over_limit {
+            self.rejecting_record = matches!(step, Step::Open | Step::Inside);
+            return None;
+        }
+        Some(step)
+    }
+
+    fn clear_record_size(&mut self) {
+        self.record_lines = 0;
+        self.record_bytes = 0;
+    }
+
     /// Forgets an unfinished record (it was too long, or unreadable).
     pub fn reset(&mut self) {
         self.depth = self.depth.min(self.base);
         self.xml = Scan::Text;
+        self.clear_record_size();
+        self.rejecting_record = false;
     }
 
     /// The text of a record from its lines: the separator after a JSON array element is dropped.
@@ -116,21 +160,39 @@ impl Grouper {
     }
 }
 
+pub(crate) const MAX_RECORD_LINES: usize = 1000;
+pub(crate) const MAX_RECORD_BYTES: usize = 1024 * 1024;
+
 /// The lines of `texts` joined into records; lines outside records are left out.
-pub fn records(mut grouper: Grouper, texts: &[&str]) -> Vec<String> {
+pub fn records(grouper: Grouper, texts: &[&str]) -> Vec<String> {
+    bounded_records(grouper, texts.iter().map(|&text| Some((text, text.len()))))
+}
+
+pub(crate) fn bounded_records<'a>(
+    mut grouper: Grouper,
+    lines: impl IntoIterator<Item = Option<(&'a str, usize)>>,
+) -> Vec<String> {
     let mut out = Vec::new();
     let mut open: Vec<&str> = Vec::new();
-    for &t in texts {
-        match grouper.step(t) {
+    for line in lines {
+        let Some(step) = grouper.step_line(line) else {
+            open.clear();
+            continue;
+        };
+        let (text, _) = line.unwrap();
+        match step {
             Step::Outside => open.clear(),
-            Step::Whole => out.push(Grouper::text([t])),
+            Step::Whole => {
+                open.clear();
+                out.push(Grouper::text([text]));
+            }
             Step::Open => {
                 open.clear();
-                open.push(t);
+                open.push(text);
             }
-            Step::Inside => open.push(t),
+            Step::Inside => open.push(text),
             Step::Close => {
-                open.push(t);
+                open.push(text);
                 out.push(Grouper::text(open.drain(..)));
             }
         }
