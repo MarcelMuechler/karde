@@ -259,6 +259,40 @@ fn schema_output_cannot_overwrite_the_input_log() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
+fn native_paths_work_for_inputs_profiles_and_sidecars() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let dir = std::env::temp_dir().join(format!("loglens-native-paths-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let input = dir.join(OsStr::from_bytes(b"input-\xff.log"));
+    let profile = dir.join(OsStr::from_bytes(b"profile-\xfe.json"));
+    let schema = dir.join(OsStr::from_bytes(b"schema-\xfd.json"));
+    std::fs::copy(golden("logfmt.log"), &input).unwrap();
+    std::fs::copy(golden("logfmt.schema.json"), &profile).unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_loglens"))
+        .arg("parse")
+        .arg(&input)
+        .arg("--profile")
+        .arg(&profile)
+        .arg("--schema")
+        .arg(&schema)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert_eq!(
+        output.stdout,
+        loglens(&["parse", golden("logfmt.log").to_str().unwrap()], b"").stdout
+    );
+    let schema_json: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&schema).unwrap()).unwrap();
+    assert_eq!(schema_json["schemas"][0]["format"], "logfmt");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn schema_sidecar_is_a_profile_for_the_next_run() {
     let dir = std::env::temp_dir().join(format!("loglens cli ü {}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

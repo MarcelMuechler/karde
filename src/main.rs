@@ -1,3 +1,4 @@
+use std::ffi::{OsStr, OsString};
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufReader, BufWriter, IsTerminal, Seek, Write};
 use std::path::Path;
@@ -38,44 +39,59 @@ usage: loglens inspect <file> [--profile <profile.json>] [--explain]
 /// Parsed command line.
 struct Args<'a> {
     command: &'a str,
-    file: &'a str,
-    schema: Option<&'a str>,
-    profile: Option<&'a str>,
+    file: &'a Path,
+    schema: Option<&'a Path>,
+    profile: Option<&'a Path>,
     format: Option<&'a str>,
     explain: bool,
     params: bool,
     timezone: Option<&'a str>,
 }
 
-fn args(args: &[String]) -> Option<Args<'_>> {
+fn args(args: &[OsString]) -> Option<Args<'_>> {
     let (command, rest) = args.split_first()?;
+    let command = command.to_str()?;
     let (mut file, mut schema, mut profile, mut format) = (None, None, None, None);
     let (mut explain, mut params) = (false, false);
     let mut timezone = None;
-    let mut it = rest.iter().map(String::as_str);
+    let mut it = rest.iter().map(OsString::as_os_str);
     while let Some(arg) = it.next() {
-        let slot = match arg {
-            "--schema" if command == "parse" => &mut schema,
-            "--profile" if command != "export" => &mut profile,
-            "--format" if command == "export" => &mut format,
-            "--timezone" if command == "parse" || command == "tail" => &mut timezone,
-            "--explain" if command == "inspect" => {
+        let slot = match arg.to_str() {
+            Some("--schema") if command == "parse" => &mut schema,
+            Some("--profile") if command != "export" => &mut profile,
+            Some("--format") if command == "export" => {
+                format
+                    .replace(it.next()?.to_str()?)
+                    .is_none()
+                    .then_some(())?;
+                continue;
+            }
+            Some("--timezone") if matches!(command, "parse" | "tail") => {
+                timezone
+                    .replace(it.next()?.to_str()?)
+                    .is_none()
+                    .then_some(())?;
+                continue;
+            }
+            Some("--explain") if command == "inspect" => {
                 explain = true;
                 continue;
             }
-            "--params" if command == "parse" => {
+            Some("--params") if command == "parse" => {
                 params = true;
                 continue;
             }
-            a if a.starts_with("--") => return None,
-            a => {
-                file.replace(a).is_none().then_some(())?;
+            _ if arg.as_encoded_bytes().starts_with(b"--") => return None,
+            _ => {
+                file.replace(Path::new(arg)).is_none().then_some(())?;
                 continue;
             }
         };
-        slot.replace(it.next()?).is_none().then_some(())?;
+        slot.replace(Path::new(it.next()?))
+            .is_none()
+            .then_some(())?;
     }
-    let ok = match command.as_str() {
+    let ok = match command {
         "inspect" | "parse" | "tail" => true,
         "export" => format.is_some(),
         _ => false,
@@ -93,11 +109,16 @@ fn args(args: &[String]) -> Option<Args<'_>> {
 }
 
 fn main() -> ExitCode {
-    let raw: Vec<String> = std::env::args().skip(1).collect();
-    let help_flag = |flag: &str| matches!(flag, "-h" | "--help");
+    let raw: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let help_flag = |flag: &OsStr| flag == "-h" || flag == "--help";
     let help = match raw.as_slice() {
         [flag] => help_flag(flag),
-        [command, flag] if matches!(command.as_str(), "inspect" | "parse" | "tail" | "export") => {
+        [command, flag]
+            if matches!(
+                command.to_str(),
+                Some("inspect" | "parse" | "tail" | "export")
+            ) =>
+        {
             help_flag(flag)
         }
         _ => false,
@@ -128,8 +149,13 @@ fn main() -> ExitCode {
     }
 }
 
-fn read_profile(path: &str) -> io::Result<Vec<Schema>> {
-    let invalid = |e: String| io::Error::new(io::ErrorKind::InvalidData, format!("{path}: {e}"));
+fn read_profile(path: &Path) -> io::Result<Vec<Schema>> {
+    let invalid = |e: String| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("{}: {e}", path.display()),
+        )
+    };
     let doc: serde_json::Value = serde_json::from_reader(BufReader::new(File::open(path)?))
         .map_err(|e| invalid(e.to_string()))?;
     profile::read_all(&doc).map_err(invalid)
@@ -170,7 +196,7 @@ fn open(
     input_file: Option<File>,
     profile: Option<Vec<Schema>>,
 ) -> io::Result<(Structure, Events, Option<Handle>)> {
-    let path = Path::new(args.file);
+    let path = args.file;
     if args.command == "tail" {
         let (structure, events) = loglens::discover::follow(path, profile)?;
         return Ok((structure, events, None));
@@ -184,7 +210,7 @@ fn open(
 }
 
 fn open_input(args: &Args, input_file: Option<File>) -> io::Result<(Input, Option<Handle>)> {
-    let path = Path::new(args.file);
+    let path = args.file;
     let protect_input = args.schema.is_some() && path != Path::new("-");
     let input_file = match input_file {
         None if protect_input => Some(File::open(path)?),
@@ -204,7 +230,7 @@ fn open_input(args: &Args, input_file: Option<File>) -> io::Result<(Input, Optio
 }
 
 /// Check the destination handle before truncating a schema output file.
-fn schema_file(path: &str, input: Option<Handle>) -> io::Result<File> {
+fn schema_file(path: &Path, input: Option<Handle>) -> io::Result<File> {
     let file = OpenOptions::new()
         .write(true)
         .create(true)
@@ -276,7 +302,7 @@ fn parse(args: &Args) -> io::Result<()> {
     // Parameter values need the final templates (#87): first mine, then write the events.
     let mut replay = args
         .params
-        .then(|| ReplayFile::open(Path::new(args.file)))
+        .then(|| ReplayFile::open(args.file))
         .transpose()?;
     let profile = args.profile.map(read_profile).transpose()?;
     let (first, mut structure, mut events, source) = if let Some(replay) = &mut replay {
