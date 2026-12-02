@@ -158,8 +158,9 @@ fn export(args: &Args) -> io::Result<()> {
     for note in &e.limitations {
         eprintln!("note: {note}");
     }
-    println!("{}", e.pattern);
-    Ok(())
+    let mut out = io::stdout().lock();
+    writeln!(out, "{}", e.pattern)?;
+    out.flush()
 }
 
 /// Discovers the structure, or takes it from the profile. A schema-writing parse also

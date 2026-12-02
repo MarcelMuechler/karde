@@ -302,6 +302,19 @@ fn raw_bytes_stay_raw_and_inspect_summarizes() {
 }
 
 #[test]
+fn export_handles_a_closed_stdout() {
+    let profile = golden("text.schema.json");
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let output = Command::new(env!("CARGO_BIN_EXE_loglens"))
+        .args(["export", profile.to_str().unwrap(), "--format", "regex"])
+        .stdout(writer)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+}
+
+#[test]
 fn closed_stdout_is_not_an_error() {
     // An interrupted stream writes no schema (#97): its templates would be incomplete.
     let schema = std::env::temp_dir().join(format!("loglens closed {}.json", std::process::id()));
