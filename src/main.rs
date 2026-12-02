@@ -199,11 +199,13 @@ fn schema_file(path: &str, inputs: impl Iterator<Item = Handle>) -> io::Result<F
 fn parse(args: &Args) -> io::Result<()> {
     // Parameter values need the final templates (#87): a first run mines them, the second one
     // writes the events. Template ids are the same, as both runs see the same input.
+    if args.params && (args.file == "-" || !Path::new(args.file).metadata()?.is_file()) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "--params needs a regular file: the input is read twice",
+        ));
+    }
     let first = match args.params {
-        true if args.file == "-" => {
-            let msg = "--params needs a file: the input is read twice";
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, msg));
-        }
         true => {
             let (_, mut events, source) = open(args)?;
             for item in &mut events {
