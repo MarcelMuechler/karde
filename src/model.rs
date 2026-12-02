@@ -166,8 +166,12 @@ pub enum TokenKind {
 /// Where the header of a text log ends and the message begins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextBoundary {
-    /// After the `k`-th token (1-based) of this kind.
-    After { kind: TokenKind, k: usize },
+    /// After the `k`-th token (1-based) of this kind and `then` more tokens (#175).
+    After {
+        kind: TokenKind,
+        k: usize,
+        then: usize,
+    },
     /// After a fixed number of tokens.
     Count(usize),
 }

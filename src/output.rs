@@ -385,8 +385,13 @@ fn parser(spec: &ParserSpec) -> J {
         } => {
             let kinds = |k: &[TokenKind]| k.iter().map(|k| token_kind_name(*k)).collect::<Vec<_>>();
             let boundary = match boundary {
-                TextBoundary::After { kind, k } => {
-                    json!({"after": token_kind_name(*kind), "k": k})
+                TextBoundary::After { kind, k, then } => {
+                    let mut b = json!({"after": token_kind_name(*kind), "k": k});
+                    // Optional (#175): absent means 0.
+                    if *then > 0 {
+                        b["then"] = json!(then);
+                    }
+                    b
                 }
                 TextBoundary::Count(n) => json!({"count": n}),
             };

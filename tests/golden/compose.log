@@ -1,0 +1,12 @@
+web-1    | 2026-12-02T08:00:00.124Z DEBUG Connection to redis-3.internal:6379 established
+web-1    | 2026-12-02T08:00:07.688Z INFO Loaded 3995 payment entries from backup.yaml
+web-1    | 2026-12-02T08:00:14.201Z DEBUG Cache miss for key metric:5715
+db-1     | 2026-12-02T08:00:21.395Z INFO Processing queue id=7908
+db-1     | 2026-12-02T08:00:28.455Z INFO Unable to reach shard service, retrying in 11 s
+web-1    | 2026-12-02T08:00:35.224Z DEBUG Received 269 messages on topic table-column
+worker-1 | 2026-12-02T08:00:42.324Z INFO Shutting down task order
+web-1    | 2026-12-02T08:00:49.892Z INFO Cache miss for key task:6876
+db-1     | 2026-12-02T08:00:56.479Z INFO Unable to reach node service, retrying in 3 s
+worker-1 | 2026-12-02T08:01:03.766Z INFO Request GET /api/config/8869 took 769 ms
+worker-1 | 2026-12-02T08:01:10.442Z INFO Request GET /api/metric/1857 took 57 ms
+db-1     | 2026-12-02T08:01:17.557Z DEBUG Shutting down row connection

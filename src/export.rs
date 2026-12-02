@@ -330,7 +330,16 @@ fn text(
                 TokenKind::Word => {
                     let more = format!(r"(?:[ \t]+{WORD}){{{}}}", c.words.saturating_sub(1));
                     let more = if c.words > 1 { more } else { String::new() };
-                    b.group(&name, &format!("{WORD}{more}"))
+                    match c.value {
+                        // A comma after a timestamp is not part of it (#176).
+                        DataType::Timestamp => {
+                            let head =
+                                format!(r"(?:{WORD}[ \t]+){{{}}}", c.words.saturating_sub(1));
+                            let last = r"[^ \t|]*[^ \t|:,]";
+                            format!("{},?", b.group(&name, &format!("{head}{last}")))
+                        }
+                        _ => b.group(&name, &format!("{WORD}{more}")),
+                    }
                 }
                 TokenKind::Bracket => format!(r"\[[ \t]*{}[ \t]*\]", b.group(&name, ".*?")),
                 TokenKind::Quoted => format!(r#""{}""#, b.group(&name, QUOTED_BODY)),

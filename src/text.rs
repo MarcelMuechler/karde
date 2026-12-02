@@ -158,14 +158,30 @@ fn merge_timestamps(line: &str, raw: Vec<Token>) -> Vec<Token> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < raw.len() && out.len() < MAX_HEADER_TOKENS {
+        // A comma after a timestamp is punctuation (`2026-12-02 08:00:00, Info`, #176).
         let run: Vec<&str> = raw[i..]
             .iter()
             .take_while(|t| t.kind == Kind::Word)
-            .map(|t| &line[t.start..t.end])
+            .map(|t| {
+                line[t.start..t.end]
+                    .strip_suffix(',')
+                    .unwrap_or(&line[t.start..t.end])
+            })
             .collect();
-        let n = tokens::compound_timestamp(&run).max(1);
+        // Classifying is costly: only a word that lost a comma can newly be a timestamp.
+        let comma = run
+            .first()
+            .is_some_and(|w| w.len() < raw[i].end - raw[i].start);
+        let n = match tokens::compound_timestamp(&run) {
+            0 if comma && tokens::classify(run[0]) == DataType::Timestamp => 1,
+            n => n,
+        };
         let mut token = raw[i];
-        token.end = raw[i + n - 1].end;
+        token.end = match n {
+            0 => raw[i].end,
+            n => raw[i + n - 1].start + run[n - 1].len(),
+        };
+        let n = n.max(1);
         out.push(token);
         i += n;
     }
@@ -176,8 +192,9 @@ fn merge_timestamps(line: &str, raw: Vec<Token>) -> Vec<Token> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Boundary {
     /// After the `k`-th token (1-based) of this kind, e.g. the first `sshd[42]:` or the second
-    /// ` - `. Works for headers of varying length.
-    Marker { kind: Kind, k: usize },
+    /// ` - `, and `then` more tokens: a wrapped log's own timestamp and level
+    /// (`web-1 | 2026-12-02T08:00:00Z INFO msg`, #175). Works for headers of varying length.
+    Marker { kind: Kind, k: usize, then: usize },
     /// After a fixed number of tokens, for logs without structural markers.
     Count(usize),
 }
@@ -186,14 +203,15 @@ impl Boundary {
     /// Number of header tokens in this line, if the line has the boundary.
     fn find(self, tokens: &[Token]) -> Option<usize> {
         match self {
-            Boundary::Marker { kind, k } => {
+            Boundary::Marker { kind, k, then } => {
                 let (i, _) = tokens
                     .iter()
                     .enumerate()
                     .filter(|(_, t)| t.kind == kind)
                     .nth(k - 1)?;
                 // A separator needs something before it to separate.
-                (i > 0 || !matches!(kind, Kind::Sep(_))).then_some(i + 1)
+                let end = i + 1 + then;
+                (end <= tokens.len() && (i > 0 || !matches!(kind, Kind::Sep(_)))).then_some(end)
             }
             Boundary::Count(n) => (tokens.len() >= n).then_some(n),
         }
@@ -243,7 +261,7 @@ pub fn find_boundary(sample: &[&str]) -> Option<Boundary> {
     let mut best = None;
     for kind in kinds {
         for k in 1..=MAX_HEADER_TOKENS {
-            let boundary = Boundary::Marker { kind, k };
+            let boundary = Boundary::Marker { kind, k, then: 0 };
             let ends: Vec<usize> = lines.iter().filter_map(|(_, t)| boundary.find(t)).collect();
             if share(ends.len(), lines.len()) < MIN_SHARE {
                 break;
@@ -258,7 +276,11 @@ pub fn find_boundary(sample: &[&str]) -> Option<Boundary> {
             // Lowercase words before a later marker (`login attempt:`, `duration:`) are message
             // words (#161): this marker and all later ones of its kind are in the message.
             if k > 1 {
-                let earlier = Boundary::Marker { kind, k: k - 1 };
+                let earlier = Boundary::Marker {
+                    kind,
+                    k: k - 1,
+                    then: 0,
+                };
                 let worded = lines
                     .iter()
                     .filter(|(l, t)| {
@@ -285,8 +307,39 @@ pub fn find_boundary(sample: &[&str]) -> Option<Boundary> {
     }
     consistent
         .or(best)
-        .map(|(_, b)| b)
+        .map(|(_, b)| wrapped(&lines, b))
         .or_else(|| column_boundary(&lines))
+}
+
+/// Tokens a wrapped log puts right after the marker (`web-1 | 2026-… INFO msg`, #175): up to
+/// two columns that are a timestamp or a level in nearly all lines extend the header.
+fn wrapped(lines: &[(&str, Vec<Token>)], boundary: Boundary) -> Boundary {
+    let Boundary::Marker { kind, k, .. } = boundary else {
+        return boundary;
+    };
+    let mut then = 0;
+    while then < 2 {
+        let typed = lines
+            .iter()
+            .filter(|(l, t)| {
+                let Some(end) = boundary.find(t) else {
+                    return false;
+                };
+                t.get(end + then).is_some_and(|t| {
+                    t.kind == Kind::Word
+                        && matches!(
+                            tokens::classify(t.value(l)),
+                            DataType::Timestamp | DataType::Level
+                        )
+                })
+            })
+            .count();
+        if share(typed, lines.len()) < MIN_SHARE {
+            break;
+        }
+        then += 1;
+    }
+    Boundary::Marker { kind, k, then }
 }
 
 /// A lowercase word such as `attempt`, but no level (`[notice]`): message text rather than a
@@ -304,6 +357,7 @@ fn column_boundary(lines: &[(&str, Vec<Token>)]) -> Option<Boundary> {
     // message words. Calibration belongs to #63.
     let low_cardinality = (lines.len() / 100).clamp(1, 20);
     let (mut header, mut typed) = (0, false);
+    let mut last_typed = None;
     for i in 0..MAX_HEADER_TOKENS {
         let values: Vec<&str> = lines
             .iter()
@@ -313,11 +367,24 @@ fn column_boundary(lines: &[(&str, Vec<Token>)]) -> Option<Boundary> {
             break;
         }
         let (ty, n) = mode(values.iter().map(|v| discriminant(&tokens::classify(v)))).unwrap();
-        let is_typed = ty != discriminant(&DataType::String) && share(n, values.len()) >= MIN_SHARE;
+        // A whole column of `Info`/`Error` is a level, though such a word alone is not (#178).
+        let levels = values
+            .iter()
+            .filter(|v| tokens::level(&v.to_ascii_uppercase()).is_some())
+            .count();
+        let is_typed = (ty != discriminant(&DataType::String)
+            && share(n, values.len()) >= MIN_SHARE)
+            || share(levels, values.len()) >= MIN_SHARE;
         let distinct = values.iter().collect::<HashSet<_>>().len();
-        if is_typed || distinct <= low_cardinality {
+        // An untyped column only right after a typed one (a logger, a caller): services log
+        // few distinct messages, whose first words are of low cardinality, too (#178).
+        let next_to_typed = last_typed.is_some_and(|t| i == t + 1);
+        if is_typed || (distinct <= low_cardinality && (next_to_typed || last_typed.is_none())) {
             header = i + 1;
             typed |= is_typed;
+        }
+        if is_typed {
+            last_typed = Some(i);
         }
     }
     (header > 0 && typed).then_some(Boundary::Count(header))
@@ -659,9 +726,10 @@ impl TextParser {
             return None;
         };
         let boundary = match *boundary {
-            TextBoundary::After { kind, k } if k > 0 => Boundary::Marker {
+            TextBoundary::After { kind, k, then } if k > 0 => Boundary::Marker {
                 kind: Kind::from_spec(kind),
                 k,
+                then,
             },
             TextBoundary::Count(n) if n > 0 => Boundary::Count(n),
             _ => return None,
@@ -699,9 +767,10 @@ impl FormatParser for TextParser {
 
     fn spec(&self) -> ParserSpec {
         let boundary = match self.boundary {
-            Boundary::Marker { kind, k } => TextBoundary::After {
+            Boundary::Marker { kind, k, then } => TextBoundary::After {
                 kind: kind.spec(),
                 k,
+                then,
             },
             Boundary::Count(n) => TextBoundary::Count(n),
         };
@@ -836,6 +905,17 @@ mod tests {
         );
         // Only a leading level starts the chain; a glued word without it stays one token.
         assert_eq!(toks("user:root:x y")[0], (Word, "user:root:x"));
+        // A comma after a timestamp is punctuation (#176).
+        assert_eq!(
+            toks("2026-12-02 08:00:00, Info  CSI  Ending"),
+            [
+                (Word, "2026-12-02 08:00:00"),
+                (Word, "Info"),
+                (Word, "CSI"),
+                (Word, "Ending")
+            ]
+        );
+        assert_eq!(toks("a, b")[0], (Word, "a,"));
         // Padding is not part of the value (#164).
         assert_eq!(toks("[    3.780077] x")[0], (Bracket, "3.780077"));
         assert_eq!(
@@ -909,7 +989,8 @@ mod tests {
             find_boundary(&syslog),
             Some(Boundary::Marker {
                 kind: Kind::Colon,
-                k: 1
+                k: 1,
+                then: 0
             })
         );
         assert_eq!(
@@ -991,6 +1072,30 @@ mod tests {
         let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
         assert_eq!(find_boundary(&lines), Some(Boundary::Count(6)));
         assert_eq!(messages(&lines)[2].as_deref(), Some("ciod: failed"));
+
+        // zap console (#178): few distinct messages; only the caller follows the typed columns.
+        let zap: Vec<String> = (0..200)
+            .map(|i| {
+                let message = ["request served", "cache miss", "worker started"][i % 3];
+                format!(
+                    "2026-12-02T08:00:{:02}.000+0100\tINFO\tsrv/http.go:{}\t{message}",
+                    i % 60,
+                    i % 2
+                )
+            })
+            .collect();
+        let zap: Vec<&str> = zap.iter().map(String::as_str).collect();
+        assert_eq!(find_boundary(&zap), Some(Boundary::Count(3)));
+        // Windows CBS: a column of `Info` is a level, the component after it is header.
+        let cbs: Vec<String> = (0..200)
+            .map(|i| {
+                let level = ["Info", "Info", "Error"][i % 3];
+                let message = ["Ending txn", "Loaded 3 packages from store", "Cache miss"][i % 3];
+                format!("2026-12-02 08:00:{:02}, {level}  CSI  {message}", i % 60)
+            })
+            .collect();
+        let cbs: Vec<&str> = cbs.iter().map(String::as_str).collect();
+        assert_eq!(find_boundary(&cbs), Some(Boundary::Count(3)));
     }
 
     #[test]
