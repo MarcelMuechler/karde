@@ -143,6 +143,7 @@ impl Grouper {
 
     pub fn step(&mut self, line: &str) -> Step {
         let before = self.depth;
+        let starts_in_text = self.xml == Scan::Text;
         let n = match self.syntax {
             Syntax::Json => json_nesting(line),
             Syntax::Xml => self.xml.nesting(line),
@@ -153,7 +154,8 @@ impl Grouper {
             Syntax::Json => line.trim_start().starts_with('{'),
             Syntax::Xml => {
                 let t = line.trim_start();
-                t.starts_with('<')
+                starts_in_text
+                    && t.starts_with('<')
                     && !t.starts_with("</")
                     && !t.starts_with("<?")
                     && !t.starts_with("<!")
@@ -385,7 +387,9 @@ impl Scan {
                         (Scan::Skip(b"-->"), 4)
                     } else if rest.starts_with(b"<![CDATA[") {
                         (Scan::Skip(b"]]>"), 9)
-                    } else if rest.starts_with(b"<?") || rest.starts_with(b"<!") {
+                    } else if rest.starts_with(b"<?") {
+                        (Scan::Skip(b"?>"), 2)
+                    } else if rest.starts_with(b"<!") {
                         (Scan::Skip(b">"), 2)
                     } else if rest.starts_with(b"</") {
                         n -= 1;

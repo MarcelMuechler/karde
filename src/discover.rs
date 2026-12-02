@@ -757,6 +757,34 @@ mod tests {
     }
 
     #[test]
+    fn xml_markup_inside_a_comment_or_instruction_stays_raw() {
+        let data = concat!(
+            "<event>\n  <value>1</value>\n</event>\n",
+            "<!-- sample\n<event><fake>9</fake></event>\n-->\n",
+            "<?sample x > y\n<event><instruction>2</instruction></event>\n?>\n",
+            "<event>\n  <value>2</value>\n</event>\n",
+        );
+        let (structure, events) = run(data.as_bytes());
+        let schema = &structure.schemas[0];
+        assert_eq!(schema.format, Format::Xml);
+        assert_eq!(schema.fields.len(), 1);
+        assert_eq!(schema.fields[0].name, "value");
+        assert_eq!(
+            lines_of(&events),
+            [
+                (1, true),
+                (4, false),
+                (5, false),
+                (6, false),
+                (7, false),
+                (8, false),
+                (9, false),
+                (10, true)
+            ]
+        );
+    }
+
+    #[test]
     fn json_array_lookahead_includes_a_full_size_first_record() {
         let padding = "\n".repeat(MAX_RECORD_LINES - 3);
         let data = format!("\n[\n{{\n  \"first\": 1\n{padding}}},\n{{\"last\": 2}}\n]\n");
