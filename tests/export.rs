@@ -53,6 +53,7 @@ fn exported_regex_agrees_with_the_parser() {
         "access",
         "brackets",
         "python",
+        "compose",
     ] {
         let path = dir.join(format!("{name}.log"));
         let mut data = Vec::new();

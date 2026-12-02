@@ -193,8 +193,9 @@ fn merge_timestamps(line: &str, raw: Vec<Token>) -> Vec<Token> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Boundary {
     /// After the `k`-th token (1-based) of this kind, e.g. the first `sshd[42]:` or the second
-    /// ` - `. Works for headers of varying length.
-    Marker { kind: Kind, k: usize },
+    /// ` - `, and `then` more tokens: a wrapped log's own timestamp and level
+    /// (`web-1 | 2026-12-02T08:00:00Z INFO msg`, #175). Works for headers of varying length.
+    Marker { kind: Kind, k: usize, then: usize },
     /// After a fixed number of tokens, for logs without structural markers.
     Count(usize),
 }
@@ -203,14 +204,15 @@ impl Boundary {
     /// Number of header tokens in this line, if the line has the boundary.
     fn find(self, tokens: &[Token]) -> Option<usize> {
         match self {
-            Boundary::Marker { kind, k } => {
+            Boundary::Marker { kind, k, then } => {
                 let (i, _) = tokens
                     .iter()
                     .enumerate()
                     .filter(|(_, t)| t.kind == kind)
                     .nth(k - 1)?;
                 // A separator needs something before it to separate.
-                (i > 0 || !matches!(kind, Kind::Sep(_))).then_some(i + 1)
+                let end = i + 1 + then;
+                (end <= tokens.len() && (i > 0 || !matches!(kind, Kind::Sep(_)))).then_some(end)
             }
             Boundary::Count(n) => (tokens.len() >= n).then_some(n),
         }
@@ -260,7 +262,7 @@ pub fn find_boundary(sample: &[&str]) -> Option<Boundary> {
     let mut best = None;
     for kind in kinds {
         for k in 1..=MAX_HEADER_TOKENS {
-            let boundary = Boundary::Marker { kind, k };
+            let boundary = Boundary::Marker { kind, k, then: 0 };
             let ends: Vec<usize> = lines.iter().filter_map(|(_, t)| boundary.find(t)).collect();
             if share(ends.len(), lines.len()) < MIN_SHARE {
                 break;
@@ -275,7 +277,11 @@ pub fn find_boundary(sample: &[&str]) -> Option<Boundary> {
             // Lowercase words before a later marker (`login attempt:`, `duration:`) are message
             // words (#161): this marker and all later ones of its kind are in the message.
             if k > 1 {
-                let earlier = Boundary::Marker { kind, k: k - 1 };
+                let earlier = Boundary::Marker {
+                    kind,
+                    k: k - 1,
+                    then: 0,
+                };
                 let worded = lines
                     .iter()
                     .filter(|(l, t)| {
@@ -302,8 +308,39 @@ pub fn find_boundary(sample: &[&str]) -> Option<Boundary> {
     }
     consistent
         .or(best)
-        .map(|(_, b)| b)
+        .map(|(_, b)| wrapped(&lines, b))
         .or_else(|| column_boundary(&lines))
+}
+
+/// Tokens a wrapped log puts right after the marker (`web-1 | 2026-… INFO msg`, #175): up to
+/// two columns that are a timestamp or a level in nearly all lines extend the header.
+fn wrapped(lines: &[(&str, Vec<Token>)], boundary: Boundary) -> Boundary {
+    let Boundary::Marker { kind, k, .. } = boundary else {
+        return boundary;
+    };
+    let mut then = 0;
+    while then < 2 {
+        let typed = lines
+            .iter()
+            .filter(|(l, t)| {
+                let Some(end) = boundary.find(t) else {
+                    return false;
+                };
+                t.get(end + then).is_some_and(|t| {
+                    t.kind == Kind::Word
+                        && matches!(
+                            tokens::classify(t.value(l)),
+                            DataType::Timestamp | DataType::Level
+                        )
+                })
+            })
+            .count();
+        if share(typed, lines.len()) < MIN_SHARE {
+            break;
+        }
+        then += 1;
+    }
+    Boundary::Marker { kind, k, then }
 }
 
 /// A lowercase word such as `attempt`, but no level (`[notice]`): message text rather than a
@@ -676,9 +713,10 @@ impl TextParser {
             return None;
         };
         let boundary = match *boundary {
-            TextBoundary::After { kind, k } if k > 0 => Boundary::Marker {
+            TextBoundary::After { kind, k, then } if k > 0 => Boundary::Marker {
                 kind: Kind::from_spec(kind),
                 k,
+                then,
             },
             TextBoundary::Count(n) if n > 0 => Boundary::Count(n),
             _ => return None,
@@ -716,9 +754,10 @@ impl FormatParser for TextParser {
 
     fn spec(&self) -> ParserSpec {
         let boundary = match self.boundary {
-            Boundary::Marker { kind, k } => TextBoundary::After {
+            Boundary::Marker { kind, k, then } => TextBoundary::After {
                 kind: kind.spec(),
                 k,
+                then,
             },
             Boundary::Count(n) => TextBoundary::Count(n),
         };
@@ -937,7 +976,8 @@ mod tests {
             find_boundary(&syslog),
             Some(Boundary::Marker {
                 kind: Kind::Colon,
-                k: 1
+                k: 1,
+                then: 0
             })
         );
         assert_eq!(

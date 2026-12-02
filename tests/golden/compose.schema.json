@@ -1,0 +1,207 @@
+{
+  "version": 1,
+  "source": {
+    "name": "compose.log",
+    "encoding": "UTF-8"
+  },
+  "schemas": [
+    {
+      "format": "text",
+      "confidence": 1.0,
+      "validation": {
+        "lines": 6,
+        "fit": 1.0
+      },
+      "message": "message",
+      "fields": [
+        {
+          "name": "field_1",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "field_2",
+          "type": "timestamp",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0,
+          "semantic": {
+            "meaning": "timestamp",
+            "confidence": 1.0
+          }
+        },
+        {
+          "name": "field_3",
+          "type": "level",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0,
+          "semantic": {
+            "meaning": "level",
+            "confidence": 1.0
+          }
+        },
+        {
+          "name": "message",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        }
+      ],
+      "parser": {
+        "boundary": {
+          "after": "pipe",
+          "k": 1,
+          "then": 2
+        },
+        "columns": [
+          {
+            "token": "word",
+            "type": "string",
+            "optional": false,
+            "split": false,
+            "extras_before": 0,
+            "separators": [],
+            "words": 1
+          },
+          {
+            "token": "word",
+            "type": "timestamp",
+            "optional": false,
+            "split": false,
+            "extras_before": 0,
+            "separators": [
+              "pipe"
+            ],
+            "words": 1
+          },
+          {
+            "token": "word",
+            "type": "level",
+            "optional": false,
+            "split": false,
+            "extras_before": 0,
+            "separators": [],
+            "words": 1
+          }
+        ],
+        "extras_after": 0,
+        "trailing": []
+      }
+    }
+  ],
+  "templates": [
+    {
+      "id": 0,
+      "template": "Connection to redis-3.internal:6379 established",
+      "params": [],
+      "names": [],
+      "events": 1,
+      "fingerprint": "328704db4ee3e29b",
+      "structure_fingerprint": "328704db4ee3e29b"
+    },
+    {
+      "id": 1,
+      "template": "Loaded <*> payment entries from backup.yaml",
+      "params": [
+        "int"
+      ],
+      "names": [
+        "Loaded"
+      ],
+      "events": 1,
+      "fingerprint": "62cf038387f4cac8",
+      "structure_fingerprint": "b5286af0d4dff769"
+    },
+    {
+      "id": 2,
+      "template": "Cache miss for key <*>",
+      "params": [
+        "int"
+      ],
+      "names": [
+        "key"
+      ],
+      "events": 2,
+      "fingerprint": "68f852b753f540b4",
+      "structure_fingerprint": "c8c1d4cecdbbe3c9"
+    },
+    {
+      "id": 3,
+      "template": "Processing queue id=<*>",
+      "params": [
+        "int"
+      ],
+      "names": [
+        "id"
+      ],
+      "events": 1,
+      "fingerprint": "e06eb29f6d614570",
+      "structure_fingerprint": "1ecf776386dd6c2d"
+    },
+    {
+      "id": 4,
+      "template": "Unable to reach <*> service, retrying in <*> s",
+      "params": [
+        "string",
+        "int"
+      ],
+      "names": [
+        "reach",
+        null
+      ],
+      "events": 2,
+      "fingerprint": "6b18917eaa44daff",
+      "structure_fingerprint": "7685c10e10c2a191"
+    },
+    {
+      "id": 5,
+      "template": "Received <*> messages on topic table-column",
+      "params": [
+        "int"
+      ],
+      "names": [
+        "Received"
+      ],
+      "events": 1,
+      "fingerprint": "dbfb307075b59638",
+      "structure_fingerprint": "b90892dc2c0db2e5"
+    },
+    {
+      "id": 6,
+      "template": "Shutting down task order",
+      "params": [],
+      "names": [],
+      "events": 1,
+      "fingerprint": "a34d7113577b64d4",
+      "structure_fingerprint": "a34d7113577b64d4"
+    },
+    {
+      "id": 7,
+      "template": "Request GET <*> took <*> ms",
+      "params": [
+        "path",
+        "int"
+      ],
+      "names": [
+        "GET",
+        "took"
+      ],
+      "events": 2,
+      "fingerprint": "4df72c4d7eba3d77",
+      "structure_fingerprint": "9cbe42d4e457e9c1"
+    },
+    {
+      "id": 8,
+      "template": "Shutting down row connection",
+      "params": [],
+      "names": [],
+      "events": 1,
+      "fingerprint": "d8dc5333f21fdaa7",
+      "structure_fingerprint": "d8dc5333f21fdaa7"
+    }
+  ]
+}

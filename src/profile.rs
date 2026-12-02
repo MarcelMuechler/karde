@@ -227,6 +227,10 @@ fn parser(j: &J) -> Result<ParserSpec> {
         None => TextBoundary::After {
             kind: token_kind(str_of(b, "after")?)?,
             k: usize_of(b, "k")?,
+            then: match b.get("then") {
+                Some(_) => usize_of(b, "then")?,
+                None => 0,
+            },
         },
     };
     let columns = j
