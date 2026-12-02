@@ -8,7 +8,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::model::{DataType, Format, ParserSpec, Schema, TextBoundary, TextColumn, TokenKind};
+use crate::format::access::{COMBINED_PARTS, MAX_PARTS};
+use crate::model::{
+    DataType, FieldSource, Format, ParserSpec, Schema, TextBoundary, TextColumn, TokenKind,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dialect {
@@ -165,15 +168,32 @@ pub fn export(schema: &Schema, dialect: Dialect) -> Result<Export, String> {
         (_, Format::AccessLog) => {
             b.note("missing values (-) are captured as \"-\"");
             b.note("escapes in quoted fields stay escaped");
-            // Fields appended to Combined (#186), by position.
-            let appended: String = schema
+            // Fields appended to Combined (#186) are positional, even if a slot was
+            // always the missing-value marker and never appeared in the schema.
+            let first = COMBINED_PARTS + 1;
+            let last = schema
                 .fields
                 .iter()
-                .filter(|f| f.name.starts_with("field_"))
-                .map(|f| format!("(?: {})?", b.group(&f.name, r#""(?:[^"\\]|\\.)*"|\S+"#)))
+                .flat_map(|field| match &field.source {
+                    None => std::slice::from_ref(&field.name),
+                    Some(FieldSource::Key(key) | FieldSource::Part { key, .. }) => {
+                        std::slice::from_ref(key)
+                    }
+                    Some(FieldSource::Join { keys, .. }) => keys.as_slice(),
+                })
+                .filter_map(|name| name.strip_prefix("field_")?.parse::<usize>().ok())
+                .filter(|position| (first..=MAX_PARTS).contains(position))
+                .max()
+                .unwrap_or(COMBINED_PARTS);
+            let appended: String = (first..=last)
+                .map(|position| {
+                    let name = format!("field_{position}");
+                    let value = format!(r#""{QUOTED_BODY}"|\[[^\]]*\]|\S+"#);
+                    format!("(?: {})?", b.group(&name, &value))
+                })
                 .collect();
             if !appended.is_empty() {
-                b.note("appended quoted fields keep their quotes");
+                b.note("appended quoted and bracketed fields keep their delimiters");
             }
             format!(
                 r#"^{} {} {} \[{}\] "{}" {} {}(?: "{}" "{}"{appended})?$"#,

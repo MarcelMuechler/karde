@@ -14,8 +14,9 @@ use crate::model::{Format, Value};
 
 pub struct AccessLog;
 
-/// Combined (9 parts) and at most this many appended fields.
-const MAX_PARTS: usize = 15;
+pub(crate) const COMBINED_PARTS: usize = 9;
+/// Combined and its optional appended positions.
+pub(crate) const MAX_PARTS: usize = 15;
 
 /// A quoted field with `\"` / `\\` escapes after its opening quote; the value and the rest.
 fn quoted(s: &str) -> Option<(String, &str)> {
@@ -96,11 +97,11 @@ impl FormatParser for AccessLog {
         }
         push("status", &parts[5]);
         push("bytes", &parts[6]);
-        if parts.len() >= 9 {
+        if parts.len() >= COMBINED_PARTS {
             push("referer", &parts[7]);
             push("user_agent", &parts[8]);
         }
-        for (i, value) in parts.iter().enumerate().skip(9) {
+        for (i, value) in parts.iter().enumerate().skip(COMBINED_PARTS) {
             push(&format!("field_{}", i + 1), value);
         }
         Some(record)

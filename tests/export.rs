@@ -104,6 +104,32 @@ fn grok_and_refused_formats() {
 }
 
 #[test]
+fn access_export_keeps_missing_appended_positions() {
+    let line = r#"127.0.0.1 - user [10/Oct/2000:13:55:36 -0700] "GET /log HTTP/1.1" 200 3 "-" "agent" - [edge internal]"#;
+    let data = format!("{line}\n{line}\n");
+    let input = Input::from_reader("x", Cursor::new(data)).unwrap();
+    let mut schema = discover(input).unwrap().0.schemas.remove(0);
+    assert!(schema.fields.iter().all(|field| field.name != "field_10"));
+
+    let check = |schema: &loglens::model::Schema| {
+        let pattern = export(schema, Dialect::Regex).unwrap().pattern;
+        let re = Regex::new(&pattern).unwrap();
+        let captures = re.captures(line).unwrap();
+        assert_eq!(&captures["field_10"], "-");
+        assert_eq!(&captures["field_11"], "[edge internal]");
+    };
+    check(&schema);
+    let appended = schema
+        .fields
+        .iter_mut()
+        .find(|field| field.name == "field_11")
+        .unwrap();
+    appended.name = "upstream".into();
+    appended.source = Some(FieldSource::Key("field_11".into()));
+    check(&schema);
+}
+
+#[test]
 fn export_reports_profile_source_corrections() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
     for name in ["text.log", "jsonl.log"] {
