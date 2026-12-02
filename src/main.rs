@@ -266,8 +266,9 @@ fn unmined(events: &Events) -> Option<String> {
     let n = events.miner().unmined();
     (n > 0).then(|| {
         format!(
-            "{n} messages without template: over {} words or the template memory limit reached",
-            loglens::drain::MAX_UNITS
+            "{n} messages without template: over {} words, over {} bytes or the template memory limit reached",
+            loglens::drain::MAX_UNITS,
+            loglens::drain::MAX_MESSAGE_BYTES,
         )
     })
 }

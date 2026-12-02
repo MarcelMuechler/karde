@@ -24,6 +24,10 @@ pub const MAX_TEMPLATES: usize = 10_000;
 /// and type counts (≈ 270 bytes measured), so a 1 MiB message alone could hold hundreds of MB.
 /// Loghub messages have at most 123.
 pub const MAX_UNITS: usize = 512;
+/// Maximum UTF-8 bytes analyzed per message. Larger messages remain intact without a template.
+pub const MAX_MESSAGE_BYTES: usize = 256 * 1024;
+/// Upper bound on retained literal and group-key bytes, in addition to the slot budget.
+pub const MAX_LITERAL_BYTES: usize = 16 * 1024 * 1024;
 /// Upper bound of slots over all templates (#89), ≈ 135 MB at the measured cost. Typical logs
 /// stay far below (10 000 templates of 15 words are 150 000 slots).
 pub const MAX_SLOTS: usize = 500_000;
@@ -87,6 +91,16 @@ enum Slot {
     Keyed(String),
     /// `prefix<param>suffix`: a typed value in punctuation (`[<param>]`, `<param>,`).
     Wrapped(String, String),
+}
+
+impl Slot {
+    fn literal_bytes(&self) -> usize {
+        match self {
+            Self::Literal(text) | Self::Keyed(text) => text.len(),
+            Self::Wrapped(prefix, suffix) => prefix.len() + suffix.len(),
+            Self::Param => 0,
+        }
+    }
 }
 
 /// A message unit: usually one whitespace token, a compound timestamp is one unit.
@@ -392,6 +406,8 @@ pub struct Drain {
     groups: HashMap<(usize, Vec<String>), Group>,
     /// Slots over all clusters, bounded by [`MAX_SLOTS`].
     slots: usize,
+    /// Bytes in retained literals and group keys.
+    literal_bytes: usize,
     /// Messages that got no template because of a limit.
     unmined: u64,
 }
@@ -411,9 +427,13 @@ fn key_token(unit: &Unit) -> String {
     }
 }
 
+fn within_message_limits(message: &str) -> bool {
+    message.len() <= MAX_MESSAGE_BYTES && message.split_whitespace().nth(MAX_UNITS).is_none()
+}
+
 impl Drain {
-    /// Adds a message and returns its template id, or `None` when it is over [`MAX_UNITS`], or
-    /// a limit ([`MAX_TEMPLATES`], [`MAX_SLOTS`]) is reached and no existing template fits.
+    /// Adds a message and returns its template id. Oversized messages return `None`.
+    /// Once the template, slot or literal budget is reached, existing templates still match.
     pub fn add(&mut self, message: &str) -> Option<usize> {
         let id = self.mine(message);
         self.unmined += u64::from(id.is_none());
@@ -427,7 +447,7 @@ impl Drain {
 
     fn mine(&mut self, message: &str) -> Option<usize> {
         // Counted before anything is allocated per word.
-        if message.split_whitespace().nth(MAX_UNITS).is_some() {
+        if !within_message_limits(message) {
             return None;
         }
         let units = units(message);
@@ -459,6 +479,8 @@ impl Drain {
                 for (i, (slot, unit)) in cluster.slots.iter_mut().zip(&units).enumerate() {
                     let merged = merge(slot, unit);
                     if merged != *slot {
+                        self.literal_bytes =
+                            self.literal_bytes - slot.literal_bytes() + merged.literal_bytes();
                         *slot = merged;
                         if i >= PREFIX {
                             group.add_posting(id, i, slot);
@@ -467,14 +489,23 @@ impl Drain {
                 }
                 id
             }
-            None if self.clusters.len() >= MAX_TEMPLATES
-                || self.slots + units.len() > MAX_SLOTS =>
-            {
-                return None;
-            }
             None => {
+                if self.clusters.len() >= MAX_TEMPLATES || self.slots + units.len() > MAX_SLOTS {
+                    return None;
+                }
+                let mut bytes = units
+                    .iter()
+                    .map(|unit| unit.slot.literal_bytes())
+                    .sum::<usize>();
+                if !self.groups.contains_key(&key) {
+                    bytes += key.1.iter().map(String::len).sum::<usize>();
+                }
+                if self.literal_bytes + bytes > MAX_LITERAL_BYTES {
+                    return None;
+                }
                 let id = self.clusters.len();
                 self.slots += units.len();
+                self.literal_bytes += bytes;
                 self.clusters.push(Cluster {
                     slots: units.iter().map(|u| u.slot.clone()).collect(),
                     types: vec![TypeCounts::default(); units.len()],
@@ -499,6 +530,9 @@ impl Drain {
     /// template's shape: no values are guessed.
     pub fn params(&self, id: usize, message: &str) -> Option<Vec<Range<usize>>> {
         let cluster = self.clusters.get(id)?;
+        if !within_message_limits(message) {
+            return None;
+        }
         let units = units(message);
         if units.len() != cluster.slots.len() {
             return None;
@@ -1045,6 +1079,24 @@ mod tests {
         assert_eq!(d.unmined(), 2);
         // Existing templates still match.
         assert_eq!(d.add(&long[2..]), Some(0));
+    }
+
+    #[test]
+    fn literal_memory_is_bounded_alongside_slot_count() {
+        let mut d = Drain::default();
+        let large = "x".repeat(MAX_MESSAGE_BYTES + 1);
+        assert_eq!(d.add(&large), None);
+        let id = d.add("send packet").unwrap();
+        assert_eq!(d.literal_bytes, 2 * ("send".len() + "packet".len()));
+        assert_eq!(d.params(id, &large), None);
+
+        // A new group needs both the slot and the key strings.
+        d.literal_bytes = MAX_LITERAL_BYTES - 3;
+        assert_eq!(d.add("xy"), None);
+        assert_eq!(d.add("x"), Some(1));
+        assert_eq!(d.literal_bytes, MAX_LITERAL_BYTES - 1);
+        assert_eq!(d.add("send packet"), Some(id));
+        assert_eq!(d.groups.len(), 2);
     }
 
     #[test]
