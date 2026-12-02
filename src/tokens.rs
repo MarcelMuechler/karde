@@ -71,9 +71,11 @@ fn is_float(t: &str) -> bool {
 
 /// Severity names and their normalized level (#15), on the syslog scale plus `trace`.
 /// Three-letter codes are Serilog's (`[INF]`, `[WRN]`).
-const LEVELS: [(&str, &str); 21] = [
+const LEVELS: [(&str, &str); 22] = [
     ("TRACE", "trace"),
     ("VRB", "trace"),
+    // Steam, .NET (#188).
+    ("VERBOSE", "trace"),
     ("DEBUG", "debug"),
     ("DBG", "debug"),
     ("INFO", "info"),
@@ -97,7 +99,9 @@ const LEVELS: [(&str, &str); 21] = [
 ];
 
 /// Names that are words or values in lower case (`inf`, `alert`) count in upper case only.
-const UPPER_ONLY: [&str; 8] = ["VRB", "DBG", "INF", "WRN", "FTL", "ALERT", "LOG", "PANIC"];
+const UPPER_ONLY: [&str; 9] = [
+    "VRB", "DBG", "INF", "WRN", "FTL", "ALERT", "LOG", "PANIC", "VERBOSE",
+];
 
 /// Normalized level of a severity token: upper or lower case only, since `Error` at a sentence
 /// start is more likely a word.
@@ -606,6 +610,7 @@ mod tests {
             ("trace", "trace"),
             ("LOG", "info"),
             ("PANIC", "critical"),
+            ("VERBOSE", "trace"),
         ] {
             assert_eq!(level(t), Some(l), "{t}");
         }
