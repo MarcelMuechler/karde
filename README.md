@@ -34,7 +34,8 @@ The output contract (event keys, schema document, versioning and compatibility) 
 
 Detected fields can be corrected in the profile: change `name` or `type`, or say where a value
 comes from with `"source"` — another key (rename), a list of keys with `"join": " "` (merge), or a key
-with `"split": " ", "part": 1` (split). The corrections apply whenever the profile is used.
+with `"split": " ", "part": 1` (split). Loglens applies these corrections when parsing with the
+profile. Export notes identify corrections that the consuming tool needs to apply.
 
 ## Installation
 

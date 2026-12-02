@@ -74,6 +74,12 @@ fn escape(c: char) -> String {
     }
 }
 
+const SOURCE_CORRECTION_NOTE: &str = "exported fields use the original parser names. Apply profile source corrections in the consumer";
+
+fn has_source_corrections(schema: &Schema) -> bool {
+    schema.fields.iter().any(|field| field.source.is_some())
+}
+
 pub fn export(schema: &Schema, dialect: Dialect) -> Result<Export, String> {
     crate::format::parser(schema.format, &schema.parser)
         .ok_or("the profile's parser description does not fit its format")?;
@@ -84,6 +90,9 @@ pub fn export(schema: &Schema, dialect: Dialect) -> Result<Export, String> {
         dialect,
         limitations: Vec::new(),
     };
+    if has_source_corrections(schema) {
+        b.note(SOURCE_CORRECTION_NOTE);
+    }
     let pattern = match (&schema.parser, schema.format) {
         (_, Format::JsonLines) => return Err(
             "JSON Lines needs a JSON parser; it has no fixed field order a pattern could describe"
@@ -201,7 +210,7 @@ pub fn export(schema: &Schema, dialect: Dialect) -> Result<Export, String> {
 
 /// VRL: JSON Lines and logfmt have parse functions; every other format is the exported regex.
 fn vrl(schema: &Schema) -> Result<Export, String> {
-    let (call, limitations) = match schema.format {
+    let (call, mut limitations) = match schema.format {
         Format::JsonLines => ("parse_json(.message)".to_string(), Vec::new()),
         Format::Logfmt => ("parse_logfmt(.message)".to_string(), Vec::new()),
         Format::Xml => (
@@ -229,6 +238,13 @@ fn vrl(schema: &Schema) -> Result<Export, String> {
             )
         }
     };
+    if has_source_corrections(schema)
+        && !limitations
+            .iter()
+            .any(|note| note == SOURCE_CORRECTION_NOTE)
+    {
+        limitations.push(SOURCE_CORRECTION_NOTE.into());
+    }
     let mut program = String::new();
     for note in &limitations {
         program += &format!("# note: {note}\n");
