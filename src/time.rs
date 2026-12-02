@@ -169,17 +169,23 @@ fn parse(ts: &str) -> Option<Parts> {
             "" => time_text = rest.first().copied().inspect(|_| rest = &rest[1..]),
             a => time_text = Some(a.strip_prefix(['T', ':', '-'])?),
         }
-    } else if first.as_bytes().get(2) == Some(&b'/') && first.len() > 11 && first.is_ascii() {
-        // Apache: `10/Oct/2000:13:55:36`.
+    } else if let Some(sep) = first.as_bytes().get(2).filter(|&&b| b == b'/' || b == b'-')
+        && first.len() >= 11
+        && first.is_ascii()
+    {
+        // Apache `10/Oct/2000:13:55:36`; Tomcat, PHP-FPM `02-Dec-2026 08:00:00` (#187).
         let (d, after) = first.split_at(11);
-        let p: Vec<&str> = d.split('/').collect();
+        let p: Vec<&str> = d.split(*sep as char).collect();
         let m = MONTHS.iter().position(|m| Some(m) == p.get(1))? as u32 + 1;
         let day = number(p.first()?, 2..=2, 31)?;
         number(p.get(2)?, 4..=4, 9999)?;
         parts.year = Some(p[2].into());
         parts.date = Some((m, day));
-        time_text = Some(after.strip_prefix(':')?);
         rest = &rest[1..];
+        time_text = match after {
+            "" => rest.first().copied().inspect(|_| rest = &rest[1..]),
+            a => Some(a.strip_prefix(':')?),
+        };
     } else {
         time_text = Some(first);
         rest = &rest[1..];
@@ -330,6 +336,10 @@ mod tests {
         );
         // Unpadded milliseconds are ambiguous.
         assert_eq!(n("2026.11.24-19.36.09:89"), None);
+        assert_eq!(
+            n("02-Dec-2026 08:00:00.012"),
+            ok("2026-12-02T08:00:00.012", false)
+        );
         assert_eq!(n("20:01:03"), ok("20:01:03", false));
         assert_eq!(n("20:01:03.123456"), ok("20:01:03.123456", false));
         assert_eq!(n("2026-11-24"), ok("2026-11-24", false));
