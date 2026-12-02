@@ -1,0 +1,44 @@
+02-Dec-2026 08:00:00.534 SEVERE [http-nio-8080-exec-3] org.apache.catalina.core.StandardService.startInternal Started order in 297 ms
+02-Dec-2026 08:00:01.178 WARNING [main] org.apache.catalina.core.StandardService.startInternal Started cache in 255 ms
+02-Dec-2026 08:00:02.393 SEVERE [http-nio-8080-exec-3] org.apache.catalina.core.StandardService.startInternal Started worker in 514 ms
+02-Dec-2026 08:00:03.821 WARNING [http-nio-8080-exec-3] org.apache.catalina.core.StandardService.startInternal Started user in 565 ms
+02-Dec-2026 08:00:04.063 INFO [main] org.apache.catalina.core.StandardService.startInternal Started user in 723 ms
+02-Dec-2026 08:00:05.545 INFO [http-nio-8080-exec-3] org.apache.catalina.core.StandardService.startInternal Started token in 127 ms
+02-Dec-2026 08:00:06.903 INFO [http-nio-8080-exec-3] org.apache.catalina.core.StandardService.startInternal Started session in 84 ms
+02-Dec-2026 08:00:07.519 SEVERE [main] org.apache.catalina.core.StandardService.startInternal Started queue in 832 ms
+02-Dec-2026 08:00:08.418 WARNING [main] org.apache.catalina.core.StandardService.startInternal Started session in 382 ms
+02-Dec-2026 08:00:09.585 INFO [http-nio-8080-exec-3] org.apache.catalina.core.StandardService.startInternal Started cache in 489 ms
+02-Dec-2026 08:00:10.383 INFO [http-nio-8080-exec-3] org.apache.catalina.core.StandardService.startInternal Started user in 120 ms
+02-Dec-2026 08:00:11.570 INFO [main] org.apache.catalina.core.StandardService.startInternal Started token in 369 ms
+02-Dec-2026 08:00:12.059 WARNING [main] org.apache.catalina.core.StandardService.startInternal Started worker in 283 ms
+02-Dec-2026 08:00:13.197 INFO [http-nio-8080-exec-3] org.apache.catalina.core.StandardService.startInternal Started queue in 315 ms
+	at org.apache.catalina.core.StandardService.start(StandardService.java:412)
+	at java.base/java.lang.Thread.run(Thread.java:1583)
+02-Dec-2026 08:00:14.938 WARNING [http-nio-8080-exec-3] org.apache.catalina.core.StandardService.startInternal Started user in 341 ms
+02-Dec-2026 08:00:15.096 WARNING [http-nio-8080-exec-3] org.apache.catalina.core.StandardService.startInternal Started cache in 52 ms
+02-Dec-2026 08:00:16.771 WARNING [main] org.apache.catalina.core.StandardService.startInternal Started session in 763 ms
+02-Dec-2026 08:00:17.279 SEVERE [main] org.apache.catalina.core.StandardService.startInternal Started queue in 204 ms
+02-Dec-2026 08:00:18.317 WARNING [main] org.apache.catalina.core.StandardService.startInternal Started queue in 733 ms
+02-Dec-2026 08:00:19.931 SEVERE [main] org.apache.catalina.core.StandardService.startInternal Started token in 578 ms
+02-Dec-2026 08:00:20.537 INFO [http-nio-8080-exec-3] org.apache.catalina.core.StandardService.startInternal Started session in 750 ms
+02-Dec-2026 08:00:21.974 SEVERE [main] org.apache.catalina.core.StandardService.startInternal Started user in 258 ms
+02-Dec-2026 08:00:22.983 INFO [main] org.apache.catalina.core.StandardService.startInternal Started user in 52 ms
+02-Dec-2026 08:00:23.862 WARNING [http-nio-8080-exec-3] org.apache.catalina.core.StandardService.startInternal Started worker in 324 ms
+02-Dec-2026 08:00:24.050 INFO [http-nio-8080-exec-3] org.apache.catalina.core.StandardService.startInternal Started cache in 708 ms
+02-Dec-2026 08:00:25.789 WARNING [http-nio-8080-exec-3] org.apache.catalina.core.StandardService.startInternal Started queue in 414 ms
+02-Dec-2026 08:00:26.491 INFO [main] org.apache.catalina.core.StandardService.startInternal Started token in 652 ms
+02-Dec-2026 08:00:27.247 INFO [http-nio-8080-exec-3] org.apache.catalina.core.StandardService.startInternal Started token in 168 ms
+02-Dec-2026 08:00:28.820 WARNING [main] org.apache.catalina.core.StandardService.startInternal Started queue in 499 ms
+02-Dec-2026 08:00:29.600 SEVERE [http-nio-8080-exec-3] org.apache.catalina.core.StandardService.startInternal Started user in 568 ms
+02-Dec-2026 08:00:30.417 SEVERE [main] org.apache.catalina.core.StandardService.startInternal Started session in 770 ms
+02-Dec-2026 08:00:31.223 INFO [http-nio-8080-exec-3] org.apache.catalina.core.StandardService.startInternal Started order in 840 ms
+	at org.apache.catalina.core.StandardService.start(StandardService.java:412)
+	at java.base/java.lang.Thread.run(Thread.java:1583)
+02-Dec-2026 08:00:32.193 WARNING [main] org.apache.catalina.core.StandardService.startInternal Started queue in 592 ms
+02-Dec-2026 08:00:33.581 SEVERE [main] org.apache.catalina.core.StandardService.startInternal Started worker in 337 ms
+02-Dec-2026 08:00:34.987 INFO [main] org.apache.catalina.core.StandardService.startInternal Started token in 321 ms
+02-Dec-2026 08:00:35.376 INFO [main] org.apache.catalina.core.StandardService.startInternal Started order in 445 ms
+02-Dec-2026 08:00:36.364 SEVERE [main] org.apache.catalina.core.StandardService.startInternal Started token in 109 ms
+02-Dec-2026 08:00:37.535 INFO [main] org.apache.catalina.core.StandardService.startInternal Started token in 721 ms
+02-Dec-2026 08:00:38.566 INFO [http-nio-8080-exec-3] org.apache.catalina.core.StandardService.startInternal Started session in 457 ms
+02-Dec-2026 08:00:39.876 INFO [http-nio-8080-exec-3] org.apache.catalina.core.StandardService.startInternal Started session in 13 ms

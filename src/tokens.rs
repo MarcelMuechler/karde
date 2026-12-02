@@ -71,9 +71,11 @@ fn is_float(t: &str) -> bool {
 
 /// Severity names and their normalized level (#15), on the syslog scale plus `trace`.
 /// Three-letter codes are Serilog's (`[INF]`, `[WRN]`).
-const LEVELS: [(&str, &str); 21] = [
+const LEVELS: [(&str, &str); 22] = [
     ("TRACE", "trace"),
     ("VRB", "trace"),
+    // Steam, .NET (#188).
+    ("VERBOSE", "trace"),
     ("DEBUG", "debug"),
     ("DBG", "debug"),
     ("INFO", "info"),
@@ -97,7 +99,9 @@ const LEVELS: [(&str, &str); 21] = [
 ];
 
 /// Names that are words or values in lower case (`inf`, `alert`) count in upper case only.
-const UPPER_ONLY: [&str; 8] = ["VRB", "DBG", "INF", "WRN", "FTL", "ALERT", "LOG", "PANIC"];
+const UPPER_ONLY: [&str; 9] = [
+    "VRB", "DBG", "INF", "WRN", "FTL", "ALERT", "LOG", "PANIC", "VERBOSE",
+];
 
 /// Normalized level of a severity token: upper or lower case only, since `Error` at a sentence
 /// start is more likely a word.
@@ -263,9 +267,12 @@ fn date(t: &str) -> Option<&str> {
     if ymd('-') || ymd('/') || ymd('.') {
         return Some(&t[10..]);
     }
-    let apache = parts(11, '/')
-        .is_some_and(|p| num(p[0], 2, 31) && MONTHS.contains(&p[1]) && num(p[2], 4, 9999));
-    apache.then(|| &t[11..])
+    // Apache `10/Oct/2000`, Tomcat and PHP-FPM `02-Dec-2026` (#187).
+    let named = |sep| {
+        parts(11, sep)
+            .is_some_and(|p| num(p[0], 2, 31) && MONTHS.contains(&p[1]) && num(p[2], 4, 9999))
+    };
+    (named('/') || named('-')).then(|| &t[11..])
 }
 
 /// `20:01:01`, optionally with fraction (`.123`, `,123`). Returns the rest after the time.
@@ -435,6 +442,7 @@ mod tests {
                 "20171223-22:15:29:606",
                 "20171223-23:21:0:125",
                 "2026.11.24-19.36.09:089",
+                "02-Dec-2026",
             ],
         );
     }
@@ -551,6 +559,7 @@ mod tests {
         assert_eq!(n("12-02 08:00:00.576 2026 x"), 2);
         assert_eq!(n("Dec 02 08:00:00 2026 x"), 4);
         assert_eq!(n("Dec 02 08:00:00 3488 x"), 3);
+        assert_eq!(n("02-Dec-2026 08:00:00.012 SEVERE"), 2);
         assert_eq!(n("Mär 01 22:06:17 host kernel:"), 3);
         assert_eq!(n("Jul 1 09:00:55 host"), 3);
         assert_eq!(n("Sun Dec 04 04:47:44 2005 rest"), 5);
@@ -601,6 +610,7 @@ mod tests {
             ("trace", "trace"),
             ("LOG", "info"),
             ("PANIC", "critical"),
+            ("VERBOSE", "trace"),
         ] {
             assert_eq!(level(t), Some(l), "{t}");
         }

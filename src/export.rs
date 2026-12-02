@@ -149,8 +149,18 @@ pub fn export(schema: &Schema, dialect: Dialect) -> Result<Export, String> {
         (_, Format::AccessLog) => {
             b.note("missing values (-) are captured as \"-\"");
             b.note("escapes in quoted fields stay escaped");
+            // Fields appended to Combined (#186), by position.
+            let appended: String = schema
+                .fields
+                .iter()
+                .filter(|f| f.name.starts_with("field_"))
+                .map(|f| format!("(?: {})?", b.group(&f.name, r#""(?:[^"\\]|\\.)*"|\S+"#)))
+                .collect();
+            if !appended.is_empty() {
+                b.note("appended quoted fields keep their quotes");
+            }
             format!(
-                r#"^{} {} {} \[{}\] "{}" {} {}(?: "{}" "{}")?$"#,
+                r#"^{} {} {} \[{}\] "{}" {} {}(?: "{}" "{}"{appended})?$"#,
                 b.group("remote_host", r"\S+"),
                 b.group("ident", r"\S+"),
                 b.group("user", r"\S+"),

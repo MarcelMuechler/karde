@@ -110,22 +110,41 @@ impl Csv {
         })
     }
 
-    /// Columns named by `#Fields: date time …` (W3C, space separated) or `#fields\tts\t…`
-    /// (Zeek, tab separated): nothing has to be guessed.
+    /// Columns named by a directive: `#Fields: date time …` (W3C, IIS, Windows Firewall),
+    /// `#fields\tts\t…` (Zeek), also with tab separated data (CloudFront) or comma separated
+    /// names and data (Exchange message tracking). The delimiter is the one that splits the data
+    /// lines into as many cells as there are names (#185).
     fn from_directive(sample: &[&str]) -> Option<Self> {
         let line = sample
             .iter()
-            .find(|l| l.starts_with("#Fields: ") || l.starts_with("#fields\t"))?;
-        let delimiter = if line.starts_with("#fields\t") {
-            '\t'
-        } else {
-            ' '
-        };
-        let names = line.split_once([' ', '\t'])?.1.split(delimiter);
-        Self::from_spec(&ParserSpec::Csv {
-            delimiter,
-            names: names.filter(|n| !n.is_empty()).map(String::from).collect(),
-            header: Some(line.to_string()),
+            .find(|l| l.starts_with("#Fields:") || l.starts_with("#fields\t"))?;
+        let rest = line.split_once([':', '\t'])?.1.trim();
+        let data: Vec<&str> = sample
+            .iter()
+            .copied()
+            .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
+            .collect();
+        ['\t', ',', ' '].into_iter().find_map(|delimiter| {
+            let mut names: Vec<String> = rest
+                .split(delimiter)
+                .map(|n| n.trim().to_string())
+                .collect();
+            if names.len() < 2 {
+                names = rest.split_whitespace().map(String::from).collect();
+            }
+            names.retain(|n| !n.is_empty());
+            let fits = data
+                .iter()
+                .filter(|l| split(l, delimiter).is_some_and(|c| c.len() == names.len()))
+                .count();
+            if data.is_empty() || (fits as f32) < MIN_CONSISTENT * data.len() as f32 {
+                return None;
+            }
+            Self::from_spec(&ParserSpec::Csv {
+                delimiter,
+                names,
+                header: Some(line.to_string()),
+            })
         })
     }
 
@@ -308,6 +327,21 @@ mod tests {
         let csv = Csv::discover(&zeek).unwrap();
         assert_eq!((csv.delimiter, csv.names.len()), ('\t', 3));
         assert_eq!(Csv::from_spec(&csv.spec()), Some(csv));
+        // CloudFront: names space separated, data tab separated; Exchange: commas (#185).
+        let cloudfront = [
+            "#Version: 1.0",
+            "#Fields: date time c-ip sc-status",
+            "2026-12-02\t08:00:01\t10.0.0.7\t200",
+        ];
+        let csv = Csv::discover(&cloudfront).unwrap();
+        assert_eq!((csv.delimiter, csv.names.len()), ('\t', 4));
+        let exchange = [
+            "#Fields: date-time,client-ip,event-id",
+            "2026-12-02T08:00:00Z,10.1.0.1,RECEIVE",
+        ];
+        let csv = Csv::discover(&exchange).unwrap();
+        assert_eq!((csv.delimiter, csv.names[1].as_str()), (',', "client-ip"));
+        assert_eq!(csv.parse(exchange[0]), None);
     }
 
     #[test]
