@@ -1,0 +1,33 @@
+{"description": "pretty-printed JSON: a top-level array of records over several lines, records containing brackets in strings (#182)"}
+{"lines": [1, 1], "raw": true}
+{"lines": [2, 2], "raw": false, "fields": ["2026-12-02T08:00:00Z"], "message": "slow query \"]\""}
+{"lines": [3, 11], "raw": false, "fields": ["2026-12-02T08:00:01Z"], "message": "upstream timeout {after 3 retries}"}
+{"lines": [12, 20], "raw": false, "fields": ["2026-12-02T08:00:02Z"], "message": "cache miss [key=a]"}
+{"lines": [21, 29], "raw": false, "fields": ["2026-12-02T08:00:03Z"], "message": "request served"}
+{"lines": [30, 38], "raw": false, "fields": ["2026-12-02T08:00:04Z"], "message": "cache miss [key=a]"}
+{"lines": [39, 39], "raw": false, "fields": ["2026-12-02T08:00:05Z"], "message": "upstream timeout {after 3 retries}"}
+{"lines": [40, 48], "raw": false, "fields": ["2026-12-02T08:00:06Z"], "message": "request served"}
+{"lines": [49, 57], "raw": false, "fields": ["2026-12-02T08:00:07Z"], "message": "request served"}
+{"lines": [58, 66], "raw": false, "fields": ["2026-12-02T08:00:08Z"], "message": "request served"}
+{"lines": [67, 75], "raw": false, "fields": ["2026-12-02T08:00:09Z"], "message": "upstream timeout {after 3 retries}"}
+{"lines": [76, 76], "raw": false, "fields": ["2026-12-02T08:00:10Z"], "message": "slow query \"]\""}
+{"lines": [77, 85], "raw": false, "fields": ["2026-12-02T08:00:11Z"], "message": "slow query \"]\""}
+{"lines": [86, 94], "raw": false, "fields": ["2026-12-02T08:00:12Z"], "message": "upstream timeout {after 3 retries}"}
+{"lines": [95, 103], "raw": false, "fields": ["2026-12-02T08:00:13Z"], "message": "request served"}
+{"lines": [104, 112], "raw": false, "fields": ["2026-12-02T08:00:14Z"], "message": "upstream timeout {after 3 retries}"}
+{"lines": [113, 113], "raw": false, "fields": ["2026-12-02T08:00:15Z"], "message": "cache miss [key=a]"}
+{"lines": [114, 122], "raw": false, "fields": ["2026-12-02T08:00:16Z"], "message": "request served"}
+{"lines": [123, 131], "raw": false, "fields": ["2026-12-02T08:00:17Z"], "message": "upstream timeout {after 3 retries}"}
+{"lines": [132, 140], "raw": false, "fields": ["2026-12-02T08:00:18Z"], "message": "request served"}
+{"lines": [141, 149], "raw": false, "fields": ["2026-12-02T08:00:19Z"], "message": "request served"}
+{"lines": [150, 150], "raw": false, "fields": ["2026-12-02T08:00:20Z"], "message": "cache miss [key=a]"}
+{"lines": [151, 159], "raw": false, "fields": ["2026-12-02T08:00:21Z"], "message": "request served"}
+{"lines": [160, 168], "raw": false, "fields": ["2026-12-02T08:00:22Z"], "message": "request served"}
+{"lines": [169, 177], "raw": false, "fields": ["2026-12-02T08:00:23Z"], "message": "request served"}
+{"lines": [178, 186], "raw": false, "fields": ["2026-12-02T08:00:24Z"], "message": "upstream timeout {after 3 retries}"}
+{"lines": [187, 187], "raw": false, "fields": ["2026-12-02T08:00:25Z"], "message": "request served"}
+{"lines": [188, 196], "raw": false, "fields": ["2026-12-02T08:00:26Z"], "message": "cache miss [key=a]"}
+{"lines": [197, 205], "raw": false, "fields": ["2026-12-02T08:00:27Z"], "message": "request served"}
+{"lines": [206, 214], "raw": false, "fields": ["2026-12-02T08:00:28Z"], "message": "request served"}
+{"lines": [215, 223], "raw": false, "fields": ["2026-12-02T08:00:29Z"], "message": "slow query \"]\""}
+{"lines": [224, 224], "raw": true}

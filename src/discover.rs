@@ -13,6 +13,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
 use std::time::Duration;
 
 use crate::drain::Drain;
+use crate::format::json::{Grouper, Step};
 use crate::format::{self, FieldEvidence, FormatParser, Record};
 use crate::input::Input;
 use crate::lines::{DEFAULT_MAX_LINE_LEN, Lines, RawLine};
@@ -28,6 +29,15 @@ use crate::sample::Sampled;
 pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
     let sampled = Sampled::take(input)?;
     let mut texts: Vec<&str> = sampled.sample.iter().map(String::as_str).collect();
+    // Pretty-printed JSON (#182): records instead of lines.
+    let mut grouper = texts
+        .iter()
+        .find(|t| !t.trim().is_empty())
+        .and_then(|t| Grouper::detect(t));
+    let records = grouper.map(|g| records(g, &texts)).unwrap_or_default();
+    if grouper.is_some() {
+        texts = records.iter().map(String::as_str).collect();
+    }
     // Continuation lines would lower the format score; they are only analyzed when nothing
     // else is left (e.g. a file of indented lines).
     let headers: Vec<&str> = texts
@@ -35,10 +45,13 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
         .copied()
         .filter(|t| evidence(t) == Evidence::None)
         .collect();
-    if headers.iter().any(|t| !t.trim().is_empty()) {
+    if grouper.is_none() && headers.iter().any(|t| !t.trim().is_empty()) {
         texts = headers;
     }
     let (detections, scores) = format::detect_all(&texts);
+    if detections.first().map(|d| d.parser.format()) != Some(Format::JsonLines) {
+        grouper = None;
+    }
     let mut explanation = Explanation {
         scores,
         fields: Vec::new(),
@@ -89,6 +102,8 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
         block: Vec::new(),
         ready: VecDeque::new(),
         explanation,
+        grouper,
+        record: Vec::new(),
     };
     Ok((structure, events))
 }
@@ -128,15 +143,29 @@ pub fn with_schemas(input: Input, schemas: Vec<Schema>) -> io::Result<(Structure
         templates: Vec::new(),
     };
     let encoding = input.encoding;
-    let lines = Lines::new(input.into_reader(), DEFAULT_MAX_LINE_LEN).with_encoding(encoding);
+    let mut lines = Lines::new(input.into_reader(), DEFAULT_MAX_LINE_LEN).with_encoding(encoding);
+    // Pretty-printed JSON (#182) shows in its first line.
+    let first = lines.next();
+    let grouper = match &first {
+        Some(Ok(l))
+            if parsers
+                .first()
+                .is_some_and(|(p, _)| p.format() == Format::JsonLines) =>
+        {
+            l.text().and_then(Grouper::detect)
+        }
+        _ => None,
+    };
     let events = Events {
         parsers,
-        lines: Box::new(lines),
+        lines: Box::new(first.into_iter().chain(lines)),
         drain: Drain::default(),
         last: None,
         block: Vec::new(),
         ready: VecDeque::new(),
         explanation: Explanation::default(),
+        grouper,
+        record: Vec::new(),
     };
     Ok((structure, events))
 }
@@ -216,6 +245,27 @@ pub struct Events {
     block: Vec<RawLine>,
     ready: VecDeque<(Vec<RawLine>, Event)>,
     explanation: Explanation,
+    /// Joins pretty-printed JSON records (#182); `record` holds the lines of the open one.
+    grouper: Option<Grouper>,
+    record: Vec<RawLine>,
+}
+
+/// The sample's lines joined into records, for detection (#182).
+fn records(mut grouper: Grouper, texts: &[&str]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut open: Vec<&str> = Vec::new();
+    for &t in texts {
+        match grouper.step(t) {
+            Step::Outside => {}
+            Step::Whole => out.push(Grouper::text([t])),
+            Step::Open | Step::Inside => open.push(t),
+            Step::Close => {
+                open.push(t);
+                out.push(Grouper::text(open.drain(..)));
+            }
+        }
+    }
+    out
 }
 
 /// Upper bound of continuation lines (and their analyzed bytes) per event; lines beyond it
@@ -310,6 +360,95 @@ impl Events {
     }
 }
 
+impl Events {
+    /// A line of pretty-printed JSON (#182): records become one event each, spanning their
+    /// lines; only the first line is returned, the fields hold the content.
+    fn group(&mut self, line: RawLine) {
+        let grouper = self.grouper.as_mut().unwrap();
+        let Some(text) = line.text().filter(|_| !line.truncated()) else {
+            grouper.reset();
+            self.unfinished();
+            let event = line.raw_event();
+            return self.ready.push_back((vec![line], event));
+        };
+        let step = grouper.step(text);
+        if matches!(step, Step::Outside | Step::Open | Step::Whole) {
+            self.unfinished();
+        }
+        match step {
+            Step::Outside => {
+                let event = line.raw_event();
+                self.ready.push_back((vec![line], event));
+            }
+            Step::Open | Step::Inside => {
+                self.record.push(line);
+                let bytes: usize = self.record.iter().map(|l| l.bytes.len()).sum();
+                if self.record.len() > MAX_CONTINUATION || bytes > MAX_CONTINUATION_BYTES {
+                    self.grouper.as_mut().unwrap().reset();
+                    self.unfinished();
+                }
+            }
+            Step::Close | Step::Whole => {
+                self.record.push(line);
+                let lines = std::mem::take(&mut self.record);
+                let text = Grouper::text(lines.iter().filter_map(RawLine::text));
+                let (first, last) = (&lines[0], &lines[lines.len() - 1]);
+                let mut span = first.span;
+                span.len = last.span.offset + last.span.len - span.offset;
+                let mut event = self.structured(&text, span);
+                if event.schema.is_none() {
+                    // Not a record after all: every line stays raw.
+                    for l in lines {
+                        let e = l.raw_event();
+                        self.ready.push_back((vec![l], e));
+                    }
+                    return;
+                }
+                event.span = span;
+                let first = lines.into_iter().next().unwrap();
+                self.ready.push_back((vec![first], event));
+            }
+        }
+    }
+
+    /// The lines of a record that will not be completed become raw events.
+    fn unfinished(&mut self) {
+        for l in std::mem::take(&mut self.record) {
+            let e = l.raw_event();
+            self.ready.push_back((vec![l], e));
+        }
+    }
+
+    /// The event of a text under the first schema that fits it (exactly if possible, #91).
+    fn structured(&mut self, text: &str, span: crate::model::Span) -> Event {
+        let mut event = Event {
+            schema: None,
+            values: Vec::new(),
+            extra: Vec::new(),
+            span,
+            template: None,
+        };
+        for (id, (parser, schema)) in self.parsers.iter().enumerate() {
+            let record = parser.parse(text).map(|r| format::correct(schema, r));
+            let e = format::to_event(schema, id, record, span);
+            let exact = e.schema.is_some() && e.extra.is_empty();
+            if exact || (e.schema.is_some() && event.schema.is_none()) {
+                event = e;
+            }
+            if exact {
+                break;
+            }
+        }
+        if let Some(id) = event.schema
+            && let Some(i) = self.parsers[id].1.message
+            && let Some(Value::Str(message)) = &event.values[i]
+        {
+            event.template = self.drain.add(message);
+        }
+        event
+    }
+}
+
 impl Iterator for Events {
     type Item = io::Result<(Vec<RawLine>, Event)>;
 
@@ -325,9 +464,14 @@ impl Iterator for Events {
                 Some(Err(e)) => return Some(Err(e)),
                 None => {
                     self.flush();
+                    self.unfinished();
                     break;
                 }
             };
+            if self.grouper.is_some() {
+                self.group(line);
+                continue;
+            }
             if self.parsers.is_empty() {
                 let mut event = line.raw_event();
                 // Free text (#96): no schema is claimed, but repeated lines share a template.

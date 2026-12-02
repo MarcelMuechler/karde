@@ -1,0 +1,6 @@
+{"line":1,"offset":0,"len":1,"raw":"["}
+{"line":2,"offset":2,"len":155,"schema":0,"fields":{"time":"2026-12-02T08:00:00Z","severity":"INFO","message":"request served","labels":{"service":"api","path":"/v1/items"}},"normalized":{"time":{"value":"2026-12-02T08:00:00Z","status":"complete"},"severity":"info"},"template":0}
+{"line":8,"offset":158,"len":177,"schema":0,"fields":{"time":"2026-12-02T08:00:01Z","severity":"ERROR","message":"upstream timeout {after 3 retries}","labels":{"service":"api","path":"/v1/orders"}},"normalized":{"time":{"value":"2026-12-02T08:00:01Z","status":"complete"},"severity":"error"},"template":1}
+{"line":14,"offset":336,"len":127,"schema":0,"fields":{"time":"2026-12-02T08:00:02Z","severity":"INFO","message":"request served","labels":{"service":"web","path":"/"}},"normalized":{"time":{"value":"2026-12-02T08:00:02Z","status":"complete"},"severity":"info"},"template":0}
+{"line":15,"offset":464,"len":150,"schema":0,"fields":{"time":"2026-12-02T08:00:03Z","severity":"WARNING","message":"slow query \"]\"","labels":{"service":"db","path":"-"}},"normalized":{"time":{"value":"2026-12-02T08:00:03Z","status":"complete"},"severity":"warning"},"template":2}
+{"line":21,"offset":615,"len":1,"raw":"]"}

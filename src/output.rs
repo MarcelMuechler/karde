@@ -47,6 +47,9 @@
 //! ```text
 //! {"line":4,"offset":30,"len":52,"schema":0,"fields":{…},"template":1,"continuation":["\tat a.B.c(B.java:1)"]}
 //! ```
+//!
+//! A pretty-printed JSON record (#182) is one event whose `offset`/`len` cover its lines; it has
+//! no `continuation`, its fields hold the content. `[` and `]` of a top-level array are raw.
 
 //!
 //! # Contract (#97)

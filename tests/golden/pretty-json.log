@@ -1,0 +1,21 @@
+[
+  {
+    "time": "2026-12-02T08:00:00Z",
+    "severity": "INFO",
+    "message": "request served",
+    "labels": {"service": "api", "path": "/v1/items"}
+  },
+  {
+    "time": "2026-12-02T08:00:01Z",
+    "severity": "ERROR",
+    "message": "upstream timeout {after 3 retries}",
+    "labels": {"service": "api", "path": "/v1/orders"}
+  },
+  {"time": "2026-12-02T08:00:02Z", "severity": "INFO", "message": "request served", "labels": {"service": "web", "path": "/"}},
+  {
+    "time": "2026-12-02T08:00:03Z",
+    "severity": "WARNING",
+    "message": "slow query \"]\"",
+    "labels": {"service": "db", "path": "-"}
+  }
+]
