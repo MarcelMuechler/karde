@@ -19,7 +19,8 @@
 //! `fields` (#14): timestamps as `{"value": ISO 8601, "status": "complete" | "partial" |
 //! "supplemented"}` (see [`crate::time`]); a partial value contains only what the original has, a
 //! supplemented one names what completed it in `"from"`: `"file_mtime"` (year), `"option"`
-//! (declared zone). Levels as one of
+//! (declared zone), or the name of the time field that follows a date-only field (#167). Levels
+//! as one of
 //! `trace`, `debug`, `info`, `notice`, `warning`, `error`, `critical`, `alert`, `emergency` (#15).
 //!
 //! `pairs` holds `key=value` pairs found in the message (#18, see
@@ -210,19 +211,36 @@ fn normalized(
     ctx: &time::Context,
 ) -> Map<String, J> {
     let mut out = Map::new();
-    for (f, v) in fields.iter().zip(values) {
+    let text = |i: usize| match (fields.get(i), values.get(i)) {
+        (Some(f), Some(Some(Value::Str(s)))) if f.data_type == DataType::Timestamp => Some(s),
+        _ => None,
+    };
+    for (i, (f, v)) in fields.iter().zip(values).enumerate() {
         let Some(Value::Str(s)) = v else { continue };
         if f.data_type == DataType::Timestamp
-            && let Some(n) = time::normalize_with(s, ctx)
+            && let Some(mut n) = time::normalize_with(s, ctx)
         {
-            let status = match (n.complete, n.supplemented.is_empty()) {
+            // A date column followed by a time column (W3C `date time`, #167): the date's
+            // normalized value is completed by the time.
+            let time_only =
+                |t: &str| time::normalize(t).is_some_and(|n| n.value.get(2..3) == Some(":"));
+            let mut from: Vec<&str> = Vec::new();
+            if !n.value.contains(':')
+                && let Some(t) = text(i + 1).filter(|t| time_only(t))
+                && let Some(joined) = time::normalize_with(&format!("{s} {t}"), ctx)
+            {
+                from.push(&fields[i + 1].name);
+                n = joined;
+            }
+            from.extend(&n.supplemented);
+            let status = match (n.complete && from.is_empty(), from.is_empty()) {
                 (true, _) => "complete",
                 (false, true) => "partial",
                 (false, false) => "supplemented",
             };
             let mut v = json!({"value": n.value, "status": status});
-            if !n.supplemented.is_empty() {
-                v["from"] = json!(n.supplemented);
+            if !from.is_empty() {
+                v["from"] = json!(from);
             }
             out.insert(f.name.clone(), v);
         }

@@ -10,7 +10,7 @@
 //! numeric dates (`17/06/09` is YY/MM/DD or DD/MM/YY), fractions whose unit is unclear
 //! (`22:15:29:6`), anything not fully understood. The original value always stays as it is.
 
-use crate::tokens::{MONTHS, WEEKDAYS};
+use crate::tokens::{MONTHS, WEEKDAYS, month};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Normalized {
@@ -89,9 +89,8 @@ fn ymd(t: &str) -> Option<(String, u32, u32, &str)> {
 }
 
 /// `HH:MM:SS` with `.f`/`,f` fraction, or the loose shapes after a date: `15.42.50.675872`,
-/// `22:15:29:606`. Returns time, fraction and the rest (a zone).
+/// `22:15:29:606`, `19.36.09:089` (#170). Returns time, fraction and the rest (a zone).
 fn time(t: &str) -> Option<(String, String, &str)> {
-    let sep = if t.contains(':') { ':' } else { '.' };
     let end = t
         .find(['Z', '+'])
         .or_else(|| t.rfind('-'))
@@ -101,17 +100,11 @@ fn time(t: &str) -> Option<(String, String, &str)> {
         Some((b, f)) => (b, Some(f)),
         None => (body, None),
     };
-    let mut p: Vec<&str> = body.split(sep).collect();
+    let mut p: Vec<&str> = body.split(['.', ':']).collect();
     let frac = match (frac, p.len()) {
         (Some(f), 3) => f,
         (None, 4) => p.pop().unwrap(),
-        (None, 3) if sep == ':' => match p[2].split_once('.') {
-            Some((s, f)) => {
-                p[2] = s;
-                f
-            }
-            None => "",
-        },
+        (None, 3) => "",
         _ => return None,
     };
     if p.len() != 3 || !(frac.is_empty() || [3, 6, 9].contains(&frac.len())) {
@@ -151,18 +144,18 @@ fn parse(ts: &str) -> Option<Parts> {
     let mut rest: &[&str] = &words;
     let first = *rest.first()?;
     let time_text: Option<&str>;
-    if let Some(m) = MONTHS.iter().position(|m| *m == first) {
+    if let Some(m) = month(first) {
         let day = number(rest.get(1)?, 1..=2, 31)?;
-        parts.date = Some((m as u32 + 1, day));
+        parts.date = Some((m, day));
         time_text = Some(rest.get(2)?);
         rest = &rest[3..];
         if let Some(y) = rest.first().filter(|y| number(y, 4..=4, 9999).is_some()) {
             parts.year = Some(y.to_string());
             rest = &rest[1..];
         }
-    } else if let Some(m) = MONTHS.iter().position(|m| rest.get(1) == Some(m)) {
+    } else if let Some(m) = rest.get(1).and_then(|t| month(t)) {
         // `24 Nov 2026 10:00:07` (#157).
-        parts.date = Some((m as u32 + 1, number(first, 1..=2, 31)?));
+        parts.date = Some((m, number(first, 1..=2, 31)?));
         let year = rest.get(2)?;
         number(year, 4..=4, 9999)?;
         parts.year = Some(year.to_string());
@@ -309,6 +302,7 @@ mod tests {
         // Month-day or day-month: ambiguous.
         assert_eq!(n("11-24 00:00:07.177"), None);
         assert_eq!(n("Jun 14 15:16:01"), ok("--06-14T15:16:01", false));
+        assert_eq!(n("Dez 01 22:06:17"), ok("--12-01T22:06:17", false));
         assert_eq!(n("Feb  5 07:02:08"), ok("--02-05T07:02:08", false));
         assert_eq!(
             n("Sun Dec 04 04:47:44 2005"),
@@ -330,6 +324,12 @@ mod tests {
             n("20171223-22:15:29:606"),
             ok("2017-12-23T22:15:29.606", false)
         );
+        assert_eq!(
+            n("2026.11.24-19.36.09:089"),
+            ok("2026-11-24T19:36:09.089", false)
+        );
+        // Unpadded milliseconds are ambiguous.
+        assert_eq!(n("2026.11.24-19.36.09:89"), None);
         assert_eq!(n("20:01:03"), ok("20:01:03", false));
         assert_eq!(n("20:01:03.123456"), ok("20:01:03.123456", false));
         assert_eq!(n("2026-11-24"), ok("2026-11-24", false));
