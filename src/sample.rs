@@ -7,7 +7,6 @@
 
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
-use std::path::Path;
 
 use crate::input::Input;
 use crate::lines::{DEFAULT_MAX_LINE_LEN, Encoding, Lines, RawLine};
@@ -82,11 +81,11 @@ fn add(lines: &[RawLine], sample: &mut Vec<String>, sizes: &mut Vec<Option<usize
 }
 
 impl Sampled {
-    pub fn take(input: Input) -> io::Result<Self> {
+    pub fn take(mut input: Input) -> io::Result<Self> {
         let source = input.source.clone();
-        let path = input.path.clone();
+        let sample_file = input.sample_file.take();
         let encoding = input.encoding;
-        let regions = if path.is_some() { REGIONS } else { 1 };
+        let regions = if sample_file.is_some() { REGIONS } else { 1 };
         let budget = Budget(SAMPLE_LINES / regions, SAMPLE_BYTES / regions);
 
         let mut rest =
@@ -98,7 +97,11 @@ impl Sampled {
         let mut sample_sizes = Vec::new();
         let mut excluded = add(&head[..within], &mut sample, &mut sample_sizes);
 
-        if let (false, Some(path), Some(size)) = (ended, &path, source.capabilities.size) {
+        if let (false, Some(mut file), Some(size)) = (ended, sample_file, source.capabilities.size)
+        {
+            // A cloned handle shares its cursor with the streaming reader, whose own buffer
+            // still contains any lines it read ahead. Restore the physical cursor after sampling.
+            let position = file.stream_position()?;
             // The head's byte length estimates how long a region is, so the last region can
             // end at the end of the file.
             let mut start = head.last().map_or(0, |l| l.span.offset + l.span.len);
@@ -108,12 +111,13 @@ impl Sampled {
                 if encoding.is_utf16() {
                     start &= !1; // regions start on a code unit
                 }
-                let (region, ended) = sample_region(path, start, budget, encoding)?;
+                let (region, ended) = sample_region(&mut file, start, budget, encoding)?;
                 sample_ended = ended;
                 sample_sizes.push(None); // A record cannot span separate sample regions.
                 excluded += add(&region, &mut sample, &mut sample_sizes);
                 start = region.last().map_or(start, |l| l.span.offset + l.span.len);
             }
+            file.seek(SeekFrom::Start(position))?;
         }
         Ok(Self {
             source,
@@ -151,12 +155,11 @@ impl Sampled {
 
 /// Samples lines starting at byte `start`, skipping the first one if it is partial.
 fn sample_region(
-    path: &Path,
+    file: &mut File,
     start: u64,
     budget: Budget,
     encoding: Encoding,
 ) -> io::Result<(Vec<RawLine>, bool)> {
-    let mut file = File::open(path)?;
     let newline: &[u8] = match encoding {
         Encoding::Utf16Le => b"\n\0",
         Encoding::Utf16Be => b"\0\n",
@@ -270,6 +273,34 @@ mod tests {
     }
 
     #[test]
+    fn file_sampling_and_replay_stay_on_the_opened_file() {
+        let root =
+            std::env::temp_dir().join(format!("loglens-sample-rotated-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("active.log");
+        let retired = root.join("rotated.log");
+        let count = 3 * SAMPLE_LINES;
+        let original = numbered(count);
+        std::fs::write(&path, &original).unwrap();
+        let input = Input::open(&path).unwrap();
+        std::fs::rename(&path, &retired).unwrap();
+        std::fs::write(&path, "replacement text\n".repeat(count)).unwrap();
+
+        let sampled = Sampled::take(input).unwrap();
+        assert!(sampled.sample.iter().all(|line| line.starts_with("line ")));
+        assert!(index(sampled.sample.last().unwrap()) >= count - 2);
+        let replayed: Vec<_> = sampled.lines().map(Result::unwrap).collect();
+        assert_eq!(replayed.len(), count);
+        assert!(
+            replayed
+                .iter()
+                .zip(original.lines())
+                .all(|(line, expected)| line.text() == Some(expected))
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn sample_region_skips_only_a_partial_line() {
         let path = std::env::temp_dir().join(format!(
             "loglens-sample-boundary-{}.log",
@@ -289,7 +320,9 @@ mod tests {
                 (5 * unit, "\u{feff}two"),
                 (if unit == 1 { 8 } else { 6 * unit }, "three"),
             ] {
-                let (region, _) = sample_region(&path, offset, Budget(10, 100), encoding).unwrap();
+                let mut file = File::open(&path).unwrap();
+                let (region, _) =
+                    sample_region(&mut file, offset, Budget(10, 100), encoding).unwrap();
                 assert_eq!(region[0].text(), Some(expected), "{encoding:?} at {offset}");
             }
         }

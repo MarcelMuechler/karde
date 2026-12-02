@@ -2,7 +2,7 @@
 
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
 
 use flate2::bufread::MultiGzDecoder;
@@ -15,8 +15,8 @@ use crate::model::{Capabilities, Compression, Source};
 /// An opened source. Reads original bytes; decoding sits on top.
 pub struct Input {
     pub source: Source,
-    /// Set for regular files, which can be opened again for sampling.
-    pub(crate) path: Option<PathBuf>,
+    /// Duplicate of the original uncompressed regular file handle for seek sampling.
+    pub(crate) sample_file: Option<File>,
     pub(crate) encoding: Encoding,
     reader: Box<dyn BufRead>,
 }
@@ -35,8 +35,8 @@ impl Input {
         Self::from_file(path, File::open(path)?)
     }
 
-    /// Uses an already opened file. For a regular uncompressed file, `path` is used
-    /// to reopen the same source when sampling its middle and end.
+    /// Uses an already opened file at its start. `path` names the source in the output.
+    /// Seek sampling uses the opened file even if the pathname changes.
     pub fn from_file(path: &Path, file: File) -> io::Result<Self> {
         let meta = file.metadata()?;
         // Pipes, FIFOs and device files are not regular files.
@@ -45,12 +45,14 @@ impl Input {
             rereadable: meta.is_file(),
             size: meta.is_file().then_some(meta.len()),
         };
+        let sample_file = meta.is_file().then(|| file.try_clone()).transpose()?;
         let reader = Box::new(BufReader::with_capacity(64 * 1024, file));
         let mut input = Self::new(path.display().to_string(), caps, reader)?;
         input.source.modified = meta.is_file().then(|| meta.modified().ok()).flatten();
         // Sampling the middle and end seeks in the file, which needs uncompressed data.
-        input.path = (caps.rereadable && input.source.compression == Compression::None)
-            .then(|| path.to_path_buf());
+        if input.source.compression == Compression::None {
+            input.sample_file = sample_file;
+        }
         Ok(input)
     }
 
@@ -92,7 +94,7 @@ impl Input {
         };
         Ok(Self {
             source,
-            path: None,
+            sample_file: None,
             encoding,
             reader,
         })
@@ -459,7 +461,7 @@ mod tests {
         e.finish().unwrap();
         let input = Input::open(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
-        assert!(input.path.is_none());
+        assert!(input.sample_file.is_none());
         let c = input.source.capabilities;
         assert!(!c.seekable && c.rereadable && c.size.is_none());
         assert_eq!(read_all(input), "hello\n");
