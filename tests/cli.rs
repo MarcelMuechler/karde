@@ -81,6 +81,12 @@ fn usage_errors_exit_2_and_io_errors_exit_1() {
         &["parse"],
         &["parse", "a", "b"],
         &["parse", "x", "--nope"],
+        &["parse", "-", "--schema", "--params"],
+        &["parse", "-", "--profile", "--schema", "out.json"],
+        &["parse", "-", "--timezone", "--params"],
+        &["parse", "--"],
+        &["parse", "--", "a", "b"],
+        &["export", "profile.json", "--format", "--nope"],
     ] {
         let out = loglens(args, b"");
         assert_eq!(out.status.code(), Some(2), "{args:?}");
@@ -91,6 +97,31 @@ fn usage_errors_exit_2_and_io_errors_exit_1() {
     assert!(text(&out.stderr).starts_with("loglens: "));
     let out = loglens(&["parse", "-", "--timezone", "nowhere"], b"a=1\n");
     assert_eq!(out.status.code(), Some(1));
+    let out = loglens(&["parse", "-", "--timezone", "-01:30"], b"a=1\n");
+    assert!(out.status.success());
+}
+
+#[test]
+fn end_of_options_allows_a_dash_prefixed_input_path() {
+    let dir = std::env::temp_dir().join(format!("loglens-dash-path-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(golden("logfmt.log"), dir.join("--service.log")).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_loglens"))
+        .args([
+            "parse",
+            "--schema",
+            "./--schema.json",
+            "--",
+            "--service.log",
+        ])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    let schema = std::fs::read(dir.join("--schema.json"));
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert!(!output.stdout.is_empty());
+    assert!(schema.is_ok());
 }
 
 #[test]
