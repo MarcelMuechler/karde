@@ -18,14 +18,14 @@ fn loglens(args: &[&str], stdin: &[u8]) -> Output {
     child.wait_with_output().unwrap()
 }
 
-fn wait_without_input(mut child: Child) -> Output {
+fn wait_for_test_child(mut child: Child) -> Output {
     let deadline = Instant::now() + Duration::from_secs(5);
     while child.try_wait().unwrap().is_none() {
         if Instant::now() >= deadline {
             // The process may have exited between the status check and the kill attempt.
             let _ = child.kill();
             child.wait().unwrap();
-            panic!("loglens waited for a source it should reject before opening");
+            panic!("loglens did not exit within five seconds");
         }
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -84,7 +84,7 @@ fn tail_rejects_stdin_while_the_pipe_is_still_open() {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    let output = wait_without_input(child);
+    let output = wait_for_test_child(child);
     assert_eq!(output.status.code(), Some(1));
     assert!(text(&output.stderr).contains("only uncompressed regular files"));
 }
@@ -142,10 +142,54 @@ fn params_rejects_a_fifo_without_waiting_for_a_writer() {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    let output = wait_without_input(child);
+    let output = wait_for_test_child(child);
     std::fs::remove_file(path).unwrap();
     assert_eq!(output.status.code(), Some(1));
     assert!(text(&output.stderr).contains("--params needs a regular file"));
+}
+
+#[cfg(unix)]
+#[test]
+fn parameter_replay_reads_a_profile_pipe_once() {
+    let dir = std::env::temp_dir().join(format!("loglens-params-profile-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let pipe = dir.join("profile");
+    assert!(
+        Command::new("mkfifo")
+            .arg(&pipe)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let source = dir.join("data.log");
+    std::fs::write(
+        &source,
+        concat!(
+            "ts=2026-03-04T11:00:00Z level=info msg=\"received job 15\"\n",
+            "ts=2026-03-04T11:01:00Z level=info msg=\"received job 16\"\n"
+        ),
+    )
+    .unwrap();
+    let child = Command::new(env!("CARGO_BIN_EXE_loglens"))
+        .arg("parse")
+        .arg(&source)
+        .args(["--params", "--profile"])
+        .arg(&pipe)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let writer = std::thread::spawn(move || {
+        let profile = std::fs::read(golden("logfmt.schema.json")).unwrap();
+        std::fs::write(pipe, profile).unwrap();
+    });
+    let output = wait_for_test_child(child);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    writer.join().unwrap();
+    let first = text(&output.stdout).lines().next().unwrap();
+    let event: serde_json::Value = serde_json::from_str(first).unwrap();
+    assert_eq!(event["params"][0]["value"], "15");
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

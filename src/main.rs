@@ -150,10 +150,13 @@ fn export(args: &Args) -> io::Result<()> {
 
 /// Discovers the structure, or takes it from the profile. A schema-writing parse also
 /// retains the identity of the input file it opened.
-fn open(args: &Args, input_file: Option<File>) -> io::Result<(Structure, Events, Option<Handle>)> {
+fn open(
+    args: &Args,
+    input_file: Option<File>,
+    profile: Option<Vec<Schema>>,
+) -> io::Result<(Structure, Events, Option<Handle>)> {
     let path = Path::new(args.file);
     if args.command == "tail" {
-        let profile = args.profile.map(read_profile).transpose()?;
         let (structure, events) = loglens::discover::follow(path, profile)?;
         return Ok((structure, events, None));
     }
@@ -172,8 +175,8 @@ fn open(args: &Args, input_file: Option<File>) -> io::Result<(Structure, Events,
     } else {
         (Input::open(path)?, None)
     };
-    let (structure, events) = match args.profile {
-        Some(path) => with_schemas(input, read_profile(path)?)?,
+    let (structure, events) = match profile {
+        Some(schemas) => with_schemas(input, schemas)?,
         None => discover(input)?,
     };
     Ok((structure, events, source))
@@ -254,8 +257,9 @@ fn parse(args: &Args) -> io::Result<()> {
         .params
         .then(|| ReplayFile::open(Path::new(args.file)))
         .transpose()?;
+    let profile = args.profile.map(read_profile).transpose()?;
     let first = if let Some(replay) = &mut replay {
-        let (_, mut events, _) = open(args, Some(replay.pass()?))?;
+        let (_, mut events, _) = open(args, Some(replay.pass()?), profile.clone())?;
         for item in &mut events {
             item?;
         }
@@ -264,7 +268,7 @@ fn parse(args: &Args) -> io::Result<()> {
         None
     };
     let second = replay.as_mut().map(ReplayFile::pass).transpose()?;
-    let (mut structure, mut events, source) = open(args, second)?;
+    let (mut structure, mut events, source) = open(args, second, profile)?;
     if let Some(replay) = &replay {
         replay.check()?;
     }
@@ -371,7 +375,8 @@ impl Progress {
 }
 
 fn inspect(args: &Args) -> io::Result<()> {
-    let (mut structure, mut events, _) = open(args, None)?;
+    let profile = args.profile.map(read_profile).transpose()?;
+    let (mut structure, mut events, _) = open(args, None, profile)?;
     let mut progress = Progress::new(&structure);
     // Only counted: serializing events nobody reads cost ~20 % of the time (#90).
     let mut counts = Counts::default();
