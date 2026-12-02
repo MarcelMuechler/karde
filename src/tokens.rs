@@ -71,13 +71,15 @@ fn is_float(t: &str) -> bool {
 
 /// Severity names and their normalized level (#15), on the syslog scale plus `trace`.
 /// Three-letter codes are Serilog's (`[INF]`, `[WRN]`).
-const LEVELS: [(&str, &str); 19] = [
+const LEVELS: [(&str, &str); 21] = [
     ("TRACE", "trace"),
     ("VRB", "trace"),
     ("DEBUG", "debug"),
     ("DBG", "debug"),
     ("INFO", "info"),
     ("INF", "info"),
+    // PostgreSQL (#160).
+    ("LOG", "info"),
     ("NOTICE", "notice"),
     ("WARN", "warning"),
     ("WARNING", "warning"),
@@ -89,12 +91,13 @@ const LEVELS: [(&str, &str); 19] = [
     ("CRITICAL", "critical"),
     ("FATAL", "critical"),
     ("FTL", "critical"),
+    ("PANIC", "critical"),
     ("ALERT", "alert"),
     ("EMERG", "emergency"),
 ];
 
 /// Names that are words or values in lower case (`inf`, `alert`) count in upper case only.
-const UPPER_ONLY: [&str; 6] = ["VRB", "DBG", "INF", "WRN", "FTL", "ALERT"];
+const UPPER_ONLY: [&str; 8] = ["VRB", "DBG", "INF", "WRN", "FTL", "ALERT", "LOG", "PANIC"];
 
 /// Normalized level of a severity token: upper or lower case only, since `Error` at a sentence
 /// start is more likely a word.
@@ -574,10 +577,12 @@ mod tests {
             ("SEVERE", "error"),
             ("EMERG", "emergency"),
             ("trace", "trace"),
+            ("LOG", "info"),
+            ("PANIC", "critical"),
         ] {
             assert_eq!(level(t), Some(l), "{t}");
         }
-        for t in ["Warning", "inf", "alert", "Info", "verbose"] {
+        for t in ["Warning", "inf", "alert", "Info", "verbose", "log", "panic"] {
             assert_eq!(level(t), None, "{t}");
         }
     }
