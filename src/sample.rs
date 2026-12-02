@@ -31,6 +31,7 @@ pub struct Sampled {
     /// Sampled lines left out of [`Sampled::sample`]: invalid in the encoding, or longer than
     /// the analysis limit.
     pub excluded: usize,
+    sample_sizes: Vec<Option<usize>>,
     head: Vec<RawLine>,
     rest: Lines<Box<dyn BufRead>>,
 }
@@ -70,9 +71,12 @@ fn text(line: &RawLine) -> Option<String> {
 }
 
 /// Adds the eligible lines to `sample`; returns how many were left out.
-fn add(lines: &[RawLine], sample: &mut Vec<String>) -> usize {
+fn add(lines: &[RawLine], sample: &mut Vec<String>, sizes: &mut Vec<Option<usize>>) -> usize {
     let before = sample.len();
-    sample.extend(lines.iter().filter_map(text));
+    sizes.extend(lines.iter().map(|line| {
+        sample.push(text(line)?);
+        Some(line.bytes.len())
+    }));
     lines.len() - (sample.len() - before)
 }
 
@@ -89,7 +93,8 @@ impl Sampled {
         let mut head = Vec::new();
         let (ended, within) = fill(&mut rest, budget, &mut head)?;
         let mut sample = Vec::new();
-        let mut excluded = add(&head[..within], &mut sample);
+        let mut sample_sizes = Vec::new();
+        let mut excluded = add(&head[..within], &mut sample, &mut sample_sizes);
 
         if let (false, Some(path), Some(size)) = (ended, &path, source.capabilities.size) {
             // The head's byte length estimates how long a region is, so the last region can
@@ -102,7 +107,8 @@ impl Sampled {
                     start &= !1; // regions start on a code unit
                 }
                 let region = sample_region(path, start, budget, encoding)?;
-                excluded += add(&region, &mut sample);
+                sample_sizes.push(None); // A record cannot span separate sample regions.
+                excluded += add(&region, &mut sample, &mut sample_sizes);
                 start = region
                     .last()
                     .map_or(start, |l| start + l.span.offset + l.span.len);
@@ -112,8 +118,18 @@ impl Sampled {
             source,
             sample,
             excluded,
+            sample_sizes,
             head,
             rest,
+        })
+    }
+
+    /// The sample in source order, preserving interruptions and original byte counts.
+    pub(crate) fn record_lines(&self) -> impl Iterator<Item = Option<(&str, usize)>> {
+        let mut texts = self.sample.iter();
+        self.sample_sizes.iter().map(move |&size| {
+            let size = size?;
+            Some((texts.next().unwrap().as_str(), size))
         })
     }
 

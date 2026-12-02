@@ -17,7 +17,7 @@ use crate::format::{self, FieldEvidence, FormatParser, Record};
 use crate::input::Input;
 use crate::lines::{DEFAULT_MAX_LINE_LEN, Lines, RawLine};
 use crate::model::{Compression, Event, Format, Schema, Structure, Template, Value};
-use crate::records::{self, Grouper, Step, Syntax};
+use crate::records::{self, Grouper, MAX_RECORD_BYTES, MAX_RECORD_LINES, Step, Syntax};
 use crate::sample::Sampled;
 
 /// Discovers the structure from a bounded sample, then streams all lines as [`Events`].
@@ -33,9 +33,9 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
     // XML records indeed (a syslog `<34>` line only looks like markup).
     // ponytail: the sample starts with the file's first lines; with a head shorter than
     // GROUP_PEEK lines (very long lines) a profile run could decide differently.
-    let mut grouper = group(&lines[..lines.len().min(GROUP_PEEK)]);
+    let mut grouper = group(&sampled.record_lines().take(GROUP_PEEK).collect::<Vec<_>>());
     let records = grouper
-        .map(|g| records::records(g, &lines))
+        .map(|g| records::bounded_records(g, sampled.record_lines()))
         .unwrap_or_default();
     let mut texts: Vec<&str> = records.iter().map(String::as_str).collect();
     let (mut detections, mut scores) = match grouper {
@@ -111,7 +111,6 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
         explanation,
         grouper,
         record: Vec::new(),
-        record_bytes: 0,
     };
     Ok((structure, events))
 }
@@ -154,11 +153,8 @@ pub fn with_schemas(input: Input, schemas: Vec<Schema>) -> io::Result<(Structure
     let mut lines = Lines::new(input.into_reader(), DEFAULT_MAX_LINE_LEN).with_encoding(encoding);
     // Pretty-printed JSON and XML (#182, #149) show in the first lines.
     let head: Vec<io::Result<RawLine>> = lines.by_ref().take(GROUP_PEEK).collect();
-    // Like the sample: only complete, readable lines.
-    let texts: Vec<&str> = head
-        .iter()
-        .filter_map(|l| l.as_ref().ok().filter(|l| !l.truncated())?.text())
-        .collect();
+    // Like the sample: unreadable lines interrupt records.
+    let texts: Vec<_> = head.iter().map(|l| record_line(l.as_ref().ok()?)).collect();
     let grouper = group(&texts).filter(|g| {
         parsers
             .first()
@@ -174,7 +170,6 @@ pub fn with_schemas(input: Input, schemas: Vec<Schema>) -> io::Result<(Structure
         explanation: Explanation::default(),
         grouper,
         record: Vec::new(),
-        record_bytes: 0,
     };
     Ok((structure, events))
 }
@@ -257,7 +252,6 @@ pub struct Events {
     /// Joins pretty-printed JSON records (#182); `record` holds the lines of the open one.
     grouper: Option<Grouper>,
     record: Vec<RawLine>,
-    record_bytes: usize,
 }
 
 /// Lines a profile run looks at to recognize records over several lines.
@@ -272,9 +266,10 @@ fn format_of(syntax: Syntax) -> Format {
 
 /// How input starting with `head` groups into records over several lines (#182, #149): only
 /// if nearly all of the head's records parse, so that a discovery and a profile run agree.
-fn group(head: &[&str]) -> Option<Grouper> {
-    let g = Grouper::detect(head, |t| format::xml::Xml.parse(t).is_some())?;
-    let records = records::records(g, head);
+fn group(head: &[Option<(&str, usize)>]) -> Option<Grouper> {
+    let texts: Vec<_> = head.iter().flatten().map(|&(text, _)| text).collect();
+    let g = Grouper::detect(&texts, |t| format::xml::Xml.parse(t).is_some())?;
+    let records = records::bounded_records(g, head.iter().copied());
     let parses = |r: &String| match g.syntax {
         Syntax::Json => format::json::JsonLines.parse(r).is_some(),
         Syntax::Xml => format::xml::Xml.parse(r).is_some(),
@@ -284,11 +279,10 @@ fn group(head: &[&str]) -> Option<Grouper> {
     (!records.is_empty() && ok as f32 >= 0.9 * records.len() as f32).then_some(g)
 }
 
-/// Upper bound of continuation lines (and their analyzed bytes) per event; lines beyond it
-/// become raw events.
-/// ponytail: fixed caps keep the buffer bounded, make them configurable if real traces exceed them.
-const MAX_CONTINUATION: usize = 1000;
-const MAX_CONTINUATION_BYTES: usize = 1024 * 1024;
+fn record_line(line: &RawLine) -> Option<(&str, usize)> {
+    let text = line.text().filter(|_| !line.truncated())?;
+    Some((text, line.bytes.len()))
+}
 
 /// How strongly a line that does not parse indicates the continuation of the previous event.
 #[derive(Debug, PartialEq)]
@@ -380,33 +374,19 @@ impl Events {
     /// A line of pretty-printed JSON (#182): records become one event each, spanning their
     /// lines; only the first line is returned, the fields hold the content.
     fn group(&mut self, line: RawLine) {
-        let grouper = self.grouper.as_mut().unwrap();
-        let Some(text) = line.text().filter(|_| !line.truncated()) else {
-            grouper.reset();
-            self.unfinished();
-            let event = line.raw_event();
-            return self.ready.push_back((vec![line], event));
-        };
-        let step = grouper.step(text);
-        if matches!(step, Step::Outside | Step::Open | Step::Whole) {
+        let step = self.grouper.as_mut().unwrap().step_line(record_line(&line));
+        if !matches!(step, Some(Step::Inside | Step::Close)) {
             self.unfinished();
         }
-        if step == Step::Outside {
+        let Some(step @ (Step::Open | Step::Inside | Step::Close | Step::Whole)) = step else {
             let event = line.raw_event();
             self.ready.push_back((vec![line], event));
             return;
-        }
+        };
 
-        self.record_bytes += line.bytes.len();
         self.record.push(line);
-        if self.record.len() > MAX_CONTINUATION || self.record_bytes > MAX_CONTINUATION_BYTES {
-            self.grouper.as_mut().unwrap().reset();
-            self.unfinished();
-            return;
-        }
         if matches!(step, Step::Close | Step::Whole) {
             let lines = std::mem::take(&mut self.record);
-            self.record_bytes = 0;
             let text = Grouper::text(lines.iter().filter_map(RawLine::text));
             let (first, last) = (&lines[0], &lines[lines.len() - 1]);
             let mut span = first.span;
@@ -428,7 +408,6 @@ impl Events {
 
     /// The lines of a record that will not be completed become raw events.
     fn unfinished(&mut self) {
-        self.record_bytes = 0;
         for l in std::mem::take(&mut self.record) {
             let e = l.raw_event();
             self.ready.push_back((vec![l], e));
@@ -519,9 +498,9 @@ impl Iterator for Events {
                 }
             }
             if event.schema.is_none() {
-                let room = self.block.len() < MAX_CONTINUATION
-                    && self.block.iter().map(|l| l.bytes.len()).sum::<usize>()
-                        < MAX_CONTINUATION_BYTES;
+                // Cap the pending continuation buffer.
+                let room = self.block.len() < MAX_RECORD_LINES
+                    && self.block.iter().map(|l| l.bytes.len()).sum::<usize>() < MAX_RECORD_BYTES;
                 if self.last.is_some()
                     && room
                     && text.is_some_and(|t| evidence(t) != Evidence::None)
@@ -583,13 +562,13 @@ mod tests {
 
     #[test]
     fn closing_line_counts_toward_multiline_record_limits() {
-        let start = "{\n  \"a\": 1\n";
-        let closing_padding = MAX_CONTINUATION_BYTES - (start.len() - 2) - 2;
+        let start = "{\n  \"record_only\": 1\n";
+        let closing_padding = MAX_RECORD_BYTES - (start.len() - 2) - 2;
         // The extra line or byte still fits in the pending record. Only the closing line
         // puts it over the limit.
         for (padding, closing, oversized) in [
-            ("\n".repeat(MAX_CONTINUATION - 3), "},".to_string(), false),
-            ("\n".repeat(MAX_CONTINUATION - 2), "},".to_string(), true),
+            ("\n".repeat(MAX_RECORD_LINES - 3), "},".to_string(), false),
+            ("\n".repeat(MAX_RECORD_LINES - 2), "},".to_string(), true),
             (
                 String::new(),
                 format!("{}}},", " ".repeat(closing_padding)),
@@ -604,7 +583,15 @@ mod tests {
             let data = format!("[\n{{\"a\": 0}},\n{start}{padding}{closing}\n{{\"a\": 2}}\n]\n");
             let input = Input::from_reader("t", std::io::Cursor::new(data.into_bytes())).unwrap();
             let (structure, events) = discover(input).unwrap();
-            assert_eq!(structure.schemas[0].format, Format::JsonLines);
+            let schema = &structure.schemas[0];
+            assert_eq!(schema.format, Format::JsonLines);
+            assert_eq!(
+                schema
+                    .fields
+                    .iter()
+                    .any(|field| field.name == "record_only"),
+                !oversized
+            );
             let events: Vec<_> = events.map(Result::unwrap).collect();
             let (record, rest) = events[2..].split_at(events.len() - 4);
             assert_eq!(events[1].1.schema, Some(0));
@@ -626,6 +613,34 @@ mod tests {
                 assert_eq!(record[0].1.schema, Some(0));
             }
         }
+    }
+
+    #[test]
+    fn oversized_utf16_xml_record_does_not_shape_the_schema() {
+        let start = "<event><oversized>value</oversized>";
+        let end = "</event>";
+        // The decoded text fits in a UTF-8 budget. The source bytes exceed it on the padding
+        // line, leaving a nested element that must stay part of the rejected record.
+        let padding = " ".repeat(MAX_RECORD_BYTES / 2 - start.len() + 1);
+        let data = format!(
+            "<event>\n<first>1</first>\n</event>\n{start}\n{padding}\n<nested>also rejected</nested>\n{end}\n<event><last>2</last></event>\n"
+        );
+        let bytes: Vec<_> = std::iter::once(0xfeff)
+            .chain(data.encode_utf16())
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        let input = Input::from_reader("t", std::io::Cursor::new(bytes)).unwrap();
+        let (structure, events) = discover(input).unwrap();
+        let schema = &structure.schemas[0];
+        assert_eq!(schema.format, Format::Xml);
+        let names: Vec<_> = schema
+            .fields
+            .iter()
+            .map(|field| field.name.as_str())
+            .collect();
+        assert_eq!(names, ["first", "last"]);
+        let events: Vec<_> = events.map(|event| event.unwrap().1.schema).collect();
+        assert_eq!(events, [Some(0), None, None, None, None, Some(0)]);
     }
 
     /// Text log with `n` header lines, `extra` inserted after the first one.
