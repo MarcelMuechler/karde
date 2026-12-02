@@ -139,6 +139,21 @@ fn tail_rejects_stdin_while_the_pipe_is_still_open() {
 
 #[test]
 fn live_profile_writes_events_before_stdin_closes() {
+    let first = first_live_event(
+        b"ts=2026-03-04T11:00:00Z level=info msg=first\nts=2026-03-04T11:01:00Z level=info msg=second\n",
+    );
+    let event: serde_json::Value = serde_json::from_str(&first).unwrap();
+    assert_eq!(event["fields"]["msg"], "first");
+}
+
+#[test]
+fn live_profile_writes_short_lines_before_stdin_closes() {
+    let first = first_live_event(b"msg=x\n");
+    let event: serde_json::Value = serde_json::from_str(&first).unwrap();
+    assert_eq!(event["raw"], "msg=x");
+}
+
+fn first_live_event(bytes: &[u8]) -> String {
     use std::io::{BufRead, BufReader};
     use std::sync::mpsc::channel;
 
@@ -157,19 +172,13 @@ fn live_profile_writes_events_before_stdin_closes() {
         output.read_line(&mut line).unwrap();
         send.send(line).unwrap();
     });
-    input
-        .write_all(
-            b"ts=2026-03-04T11:00:00Z level=info msg=first\nts=2026-03-04T11:01:00Z level=info msg=second\n",
-        )
-        .unwrap();
+    input.write_all(bytes).unwrap();
     let first = receive.recv_timeout(Duration::from_secs(5));
     drop(input);
     let status = child.wait().unwrap();
     reader.join().unwrap();
-    let first = first.expect("the first event should arrive while stdin is open");
     assert!(status.success());
-    let event: serde_json::Value = serde_json::from_str(&first).unwrap();
-    assert_eq!(event["fields"]["msg"], "first");
+    first.expect("the first event should arrive while stdin is open")
 }
 
 #[cfg(unix)]
