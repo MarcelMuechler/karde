@@ -48,7 +48,9 @@ impl Token {
         let text = &line[self.start..self.end];
         match self.kind {
             Kind::Word | Kind::Sep(_) => text,
-            Kind::Bracket | Kind::Quoted => &text[1..text.len() - 1],
+            // Padding is alignment, not value (`[    3.780077]`, #164).
+            Kind::Bracket => text[1..text.len() - 1].trim_matches(|c| blank(c as u8)),
+            Kind::Quoted => &text[1..text.len() - 1],
             Kind::Colon => &text[..text.len() - 1],
         }
     }
@@ -115,10 +117,25 @@ pub fn tokenize(line: &str) -> Vec<Token> {
             b'[' if bracket_end(b, i).is_some() => (Kind::Bracket, bracket_end(b, i).unwrap()),
             b'"' if quote_end(b, i).is_some() => (Kind::Quoted, quote_end(b, i).unwrap()),
             _ => {
-                let end = b[i..]
+                let mut end = b[i..]
                     .iter()
                     .position(|&c| blank(c) || c == b'|')
                     .map_or(b.len(), |n| i + n);
+                // Python's default `LEVEL:logger:message` (#163): a leading level and the
+                // logger glued to it end at their colon.
+                let glued = raw.last().is_some_and(|t: &Token| t.end == start);
+                if let Some(n) = line[start..end].find(':')
+                    && start + n + 1 < end
+                {
+                    let head = &line[start..start + n];
+                    let logger = !head.is_empty()
+                        && head
+                            .bytes()
+                            .all(|c| c.is_ascii_alphanumeric() || b"._".contains(&c));
+                    if (raw.is_empty() && tokens::level(head).is_some()) || (glued && logger) {
+                        end = start + n + 1;
+                    }
+                }
                 let word = &line[start..end];
                 let kind = match word {
                     "-" => Kind::Sep(b'-'),
@@ -238,6 +255,23 @@ pub fn find_boundary(sample: &[&str]) -> Option<Boundary> {
                 .values()
                 .filter(|&&n| share(n, ends.len()) >= FREQUENT_POSITION)
                 .count();
+            // Lowercase words before a later marker (`login attempt:`, `duration:`) are message
+            // words (#161): this marker and all later ones of its kind are in the message.
+            if k > 1 {
+                let earlier = Boundary::Marker { kind, k: k - 1 };
+                let worded = lines
+                    .iter()
+                    .filter(|(l, t)| {
+                        let (Some(from), Some(to)) = (earlier.find(t), boundary.find(t)) else {
+                            return false;
+                        };
+                        t[from..to].iter().any(|&t| plain_word(t.value(l)))
+                    })
+                    .count();
+                if share(worded, ends.len()) > 0.5 {
+                    break;
+                }
+            }
             let (end, _) = mode(ends.into_iter()).unwrap();
             for slot in [&mut best, &mut consistent] {
                 if slot.is_none_or(|(e, _)| end > e) {
@@ -253,6 +287,12 @@ pub fn find_boundary(sample: &[&str]) -> Option<Boundary> {
         .or(best)
         .map(|(_, b)| b)
         .or_else(|| column_boundary(&lines))
+}
+
+/// A lowercase word such as `attempt`, but no level (`[notice]`): message text rather than a
+/// header value.
+fn plain_word(v: &str) -> bool {
+    v.len() > 1 && v.bytes().all(|b| b.is_ascii_lowercase()) && tokens::level(v).is_none()
 }
 
 /// Fallback for headers without markers (e.g. BGL): columns by token position. The header ends
@@ -782,6 +822,23 @@ mod tests {
             ]
         );
         assert_eq!(
+            toks("INFO:urllib3.connectionpool:Starting new HTTPS connection (1): x:443"),
+            [
+                (Colon, "INFO"),
+                (Colon, "urllib3.connectionpool"),
+                (Word, "Starting"),
+                (Word, "new"),
+                (Word, "HTTPS"),
+                (Word, "connection"),
+                (Colon, "(1)"),
+                (Word, "x:443"),
+            ]
+        );
+        // Only a leading level starts the chain; a glued word without it stays one token.
+        assert_eq!(toks("user:root:x y")[0], (Word, "user:root:x"));
+        // Padding is not part of the value (#164).
+        assert_eq!(toks("[    3.780077] x")[0], (Bracket, "3.780077"));
+        assert_eq!(
             toks("20171223-22:15:29:606|Step_LSC|30002312|onStand 3579"),
             [
                 (Word, "20171223-22:15:29:606"),
@@ -874,6 +931,24 @@ mod tests {
         assert_eq!(
             messages(&apache)[1].as_deref(),
             Some("[client 1.2.3.4] Directory index forbidden")
+        );
+
+        // A later colon after lowercase words is in the message, even in every line (#161).
+        let pgbouncer = [
+            "2018-09-12 16:09:05.505 3394 LOG C-0x5623: db/u@127.0.0.1:44090 login attempt: db=x",
+            "2018-09-12 16:09:05.506 3394 LOG C-0x5624: db/u@127.0.0.1:44091 closing because: ok",
+        ];
+        assert_eq!(
+            messages(&pgbouncer)[0].as_deref(),
+            Some("db/u@127.0.0.1:44090 login attempt: db=x")
+        );
+        let postgres = [
+            "2017-09-06 08:41:42 UTC [36]: [253-1] LOG:  duration: 0.168 ms  statement: BEGIN;",
+            "2017-09-06 08:41:43 UTC [37]: [254-1] LOG:  duration: 2.280 ms  statement: END;",
+        ];
+        assert_eq!(
+            messages(&postgres)[1].as_deref(),
+            Some("duration: 2.280 ms  statement: END;")
         );
     }
 

@@ -1,0 +1,8 @@
+#Software: Microsoft Internet Information Services 10.0
+#Version: 1.0
+#Date: 2026-11-30 00:00:01
+#Fields: date time s-ip cs-method cs-uri-stem cs-uri-query s-port cs-username c-ip cs(User-Agent) sc-status time-taken
+2026-11-30 00:00:01 10.0.0.5 GET /api/items - 443 - 192.168.1.20 Mozilla/5.0+(Windows+NT+10.0;+Win64;+x64) 200 15
+2026-11-30 00:00:02 10.0.0.5 POST /api/login - 443 - 192.168.1.31 curl/8.5.0 302 41
+2026-11-30 00:00:04 10.0.0.5 GET /api/items id=17 443 alice 192.168.1.20 Mozilla/5.0+(Windows+NT+10.0;+Win64;+x64) 200 9
+2026-11-30 00:00:07 10.0.0.5 GET /favicon.ico - 443 - 192.168.1.44 Mozilla/5.0+(X11;+Linux+x86_64) 404 2

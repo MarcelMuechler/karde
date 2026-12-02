@@ -1,5 +1,5 @@
 //! CSV and TSV: delimiter, quoting (RFC 4180) and an optional header row, discovered from the
-//! sample.
+//! sample. W3C extended (IIS) and Zeek logs name their columns in a `#Fields` directive (#162).
 //!
 //! Only `,`, `;` and tab count as delimiters; `|`-separated headers in front of a free-text
 //! message are text logs (#7). A line is a record only with exactly the discovered column count,
@@ -17,7 +17,8 @@ pub struct Csv {
     delimiter: char,
     /// Column names: from the header row, else `field_1`, `field_2`, ….
     names: Vec<String>,
-    /// The header row itself; it is no event and stays raw.
+    /// The header row itself; it is no event and stays raw. A directive header (`#…`) makes
+    /// every `#` line a non-record and `-` an empty value.
     header: Option<String>,
 }
 
@@ -79,6 +80,9 @@ impl Csv {
     /// Delimiter with the most columns that splits nearly all lines into the same count; the
     /// first line is the header if it looks like one ([`is_header`]).
     pub fn discover(sample: &[&str]) -> Option<Self> {
+        if let Some(csv) = Self::from_directive(sample) {
+            return Some(csv);
+        }
         let (delimiter, columns) = [',', '\t', ';']
             .into_iter()
             .filter_map(|d| Some((d, consistent_columns(sample, d)?)))
@@ -106,6 +110,29 @@ impl Csv {
         })
     }
 
+    /// Columns named by `#Fields: date time …` (W3C, space separated) or `#fields\tts\t…`
+    /// (Zeek, tab separated): nothing has to be guessed.
+    fn from_directive(sample: &[&str]) -> Option<Self> {
+        let line = sample
+            .iter()
+            .find(|l| l.starts_with("#Fields: ") || l.starts_with("#fields\t"))?;
+        let delimiter = if line.starts_with("#fields\t") {
+            '\t'
+        } else {
+            ' '
+        };
+        let names = line.split_once([' ', '\t'])?.1.split(delimiter);
+        Self::from_spec(&ParserSpec::Csv {
+            delimiter,
+            names: names.filter(|n| !n.is_empty()).map(String::from).collect(),
+            header: Some(line.to_string()),
+        })
+    }
+
+    fn directive(&self) -> bool {
+        self.header.as_deref().is_some_and(|h| h.starts_with('#'))
+    }
+
     pub fn from_spec(spec: &ParserSpec) -> Option<Self> {
         let ParserSpec::Csv {
             delimiter,
@@ -128,6 +155,13 @@ impl Csv {
 
     /// Lines of the sample that are records, i.e. without the header row.
     pub fn records<'a>(&self, sample: &[&'a str]) -> Vec<&'a str> {
+        if self.directive() {
+            return sample
+                .iter()
+                .filter(|l| !l.starts_with('#'))
+                .copied()
+                .collect();
+        }
         let skip = usize::from(self.header.is_some());
         sample.iter().skip(skip).copied().collect()
     }
@@ -182,9 +216,10 @@ impl FormatParser for Csv {
 
     /// Empty cells are missing fields; all values are text, their type is inferred later.
     fn parse(&self, line: &str) -> Option<Record> {
-        if self.header.as_deref() == Some(line) {
+        if self.header.as_deref() == Some(line) || (self.directive() && line.starts_with('#')) {
             return None;
         }
+        let empty = |c: &str| c.is_empty() || (self.directive() && c == "-");
         let cells = split(line, self.delimiter)?;
         if cells.len() != self.names.len() {
             return None;
@@ -193,7 +228,7 @@ impl FormatParser for Csv {
             self.names
                 .iter()
                 .zip(cells)
-                .filter(|(_, c)| !c.is_empty())
+                .filter(|(_, c)| !empty(c))
                 .map(|(n, c)| (n.clone(), Value::Str(c)))
                 .collect(),
         )
@@ -245,6 +280,34 @@ mod tests {
         let keys: Vec<&str> = r.iter().map(|(k, _)| k.as_str()).collect();
         assert_eq!(keys, ["time", "level", "message"]);
         assert_eq!(csv.parse("a,b"), None);
+    }
+
+    #[test]
+    fn directive_names_the_columns() {
+        // W3C extended (IIS), space separated; `-` is no value, directives are no records.
+        let w3c = [
+            "#Software: Microsoft Internet Information Services 10.0",
+            "#Fields: date time c-ip cs-method sc-status",
+            "2026-11-30 00:00:01 10.0.0.7 GET 200",
+            "2026-11-30 00:00:02 - POST 500",
+        ];
+        let csv = Csv::discover(&w3c).unwrap();
+        assert_eq!(
+            csv.names,
+            ["date", "time", "c-ip", "cs-method", "sc-status"]
+        );
+        assert_eq!(csv.records(&w3c), &w3c[2..]);
+        assert_eq!(csv.parse(w3c[0]), None);
+        assert_eq!(csv.parse(w3c[3]).unwrap().len(), 4);
+        // Zeek, tab separated.
+        let zeek = [
+            "#separator \\x09",
+            "#fields\tts\tuid\tproto",
+            "1.5\tCx1\ttcp",
+        ];
+        let csv = Csv::discover(&zeek).unwrap();
+        assert_eq!((csv.delimiter, csv.names.len()), ('\t', 3));
+        assert_eq!(Csv::from_spec(&csv.spec()), Some(csv));
     }
 
     #[test]

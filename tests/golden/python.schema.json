@@ -1,0 +1,168 @@
+{
+  "version": 1,
+  "source": {
+    "name": "python.log",
+    "encoding": "UTF-8"
+  },
+  "schemas": [
+    {
+      "format": "text",
+      "confidence": 1.0,
+      "validation": {
+        "lines": 3,
+        "fit": 1.0
+      },
+      "message": "message",
+      "fields": [
+        {
+          "name": "field_1",
+          "type": "level",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0,
+          "semantic": {
+            "meaning": "level",
+            "confidence": 1.0
+          }
+        },
+        {
+          "name": "field_2",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "message",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        }
+      ],
+      "parser": {
+        "boundary": {
+          "after": "colon",
+          "k": 2
+        },
+        "columns": [
+          {
+            "token": "colon",
+            "type": "level",
+            "optional": false,
+            "split": false,
+            "extras_before": 0,
+            "separators": [],
+            "words": 1
+          },
+          {
+            "token": "colon",
+            "type": "string",
+            "optional": false,
+            "split": false,
+            "extras_before": 0,
+            "separators": [],
+            "words": 1
+          }
+        ],
+        "extras_after": 0,
+        "trailing": []
+      }
+    }
+  ],
+  "templates": [
+    {
+      "id": 0,
+      "template": "worker started",
+      "params": [],
+      "names": [],
+      "events": 1,
+      "fingerprint": "a006d004635a8138",
+      "structure_fingerprint": "a006d004635a8138"
+    },
+    {
+      "id": 1,
+      "template": "Starting new HTTPS connection (<*>): api.example.com:443",
+      "params": [
+        "int"
+      ],
+      "names": [
+        "connection"
+      ],
+      "events": 1,
+      "fingerprint": "30f4c3c3eb6e1272",
+      "structure_fingerprint": "ab0e580656717681"
+    },
+    {
+      "id": 2,
+      "template": "<*> \"GET <*> HTTP/1.1\" <*> <*>",
+      "params": [
+        "url",
+        "path",
+        "int",
+        "int"
+      ],
+      "names": [
+        null,
+        "GET",
+        null,
+        null
+      ],
+      "events": 1,
+      "fingerprint": "9c117c5e5191b6d0",
+      "structure_fingerprint": "29b46c1ac2dc224c"
+    },
+    {
+      "id": 3,
+      "template": "job <*> took <*>",
+      "params": [
+        "int",
+        "duration"
+      ],
+      "names": [
+        "job",
+        "took"
+      ],
+      "events": 1,
+      "fingerprint": "5f58f4b66f5c326e",
+      "structure_fingerprint": "a672ae9a971029cd"
+    },
+    {
+      "id": 4,
+      "template": "job <*> failed",
+      "params": [
+        "int"
+      ],
+      "names": [
+        "job"
+      ],
+      "events": 1,
+      "fingerprint": "7b67b9e889737cf0",
+      "structure_fingerprint": "2814edda627ba17d"
+    },
+    {
+      "id": 5,
+      "template": "job <*> done in <*>",
+      "params": [
+        "int",
+        "duration"
+      ],
+      "names": [
+        "job",
+        null
+      ],
+      "events": 1,
+      "fingerprint": "f15b859a11c76834",
+      "structure_fingerprint": "7f76fa3b85f09bad"
+    },
+    {
+      "id": 6,
+      "template": "worker stopped",
+      "params": [],
+      "names": [],
+      "events": 1,
+      "fingerprint": "6f111f9c858595a8",
+      "structure_fingerprint": "6f111f9c858595a8"
+    }
+  ]
+}

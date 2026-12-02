@@ -1,0 +1,127 @@
+{
+  "version": 1,
+  "source": {
+    "name": "w3c.log",
+    "encoding": "UTF-8"
+  },
+  "schemas": [
+    {
+      "format": "csv",
+      "confidence": 1.0,
+      "validation": {
+        "lines": 2,
+        "fit": 1.0
+      },
+      "message": null,
+      "fields": [
+        {
+          "name": "date",
+          "type": "timestamp",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0,
+          "semantic": {
+            "meaning": "timestamp",
+            "confidence": 0.5
+          }
+        },
+        {
+          "name": "time",
+          "type": "timestamp",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "s-ip",
+          "type": "ipv4",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "cs-method",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "cs-uri-stem",
+          "type": "path",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "cs-uri-query",
+          "type": "string",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "s-port",
+          "type": "int",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "cs-username",
+          "type": "string",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "c-ip",
+          "type": "ipv4",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "cs(User-Agent)",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "sc-status",
+          "type": "int",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "time-taken",
+          "type": "int",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        }
+      ],
+      "parser": {
+        "delimiter": " ",
+        "names": [
+          "date",
+          "time",
+          "s-ip",
+          "cs-method",
+          "cs-uri-stem",
+          "cs-uri-query",
+          "s-port",
+          "cs-username",
+          "c-ip",
+          "cs(User-Agent)",
+          "sc-status",
+          "time-taken"
+        ],
+        "header": "#Fields: date time s-ip cs-method cs-uri-stem cs-uri-query s-port cs-username c-ip cs(User-Agent) sc-status time-taken"
+      }
+    }
+  ],
+  "templates": []
+}
