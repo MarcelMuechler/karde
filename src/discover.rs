@@ -134,6 +134,15 @@ pub fn with_schema(input: Input, schema: Schema) -> io::Result<(Structure, Event
 pub fn with_schemas(input: Input, schemas: Vec<Schema>) -> io::Result<(Structure, Events)> {
     let mut parsers = Vec::new();
     for schema in &schemas {
+        if schema
+            .message
+            .is_some_and(|index| index >= schema.fields.len())
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "the profile's message index does not refer to a field",
+            ));
+        }
         let parser = format::parser(schema.format, &schema.parser).ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -625,6 +634,17 @@ mod tests {
         for e in &events {
             assert_eq!(st.check(e), Ok(()));
         }
+    }
+
+    #[test]
+    fn supplied_schema_with_unknown_message_index_is_rejected() {
+        let (mut structure, _) = run(b"a=1 b=x\na=2 b=y\n");
+        let schema = &mut structure.schemas[0];
+        schema.message = Some(schema.fields.len());
+        let input = Input::from_reader("t", &b"a=1 b=x\n"[..]).unwrap();
+        let err = with_schemas(input, structure.schemas).err().unwrap();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        assert!(err.to_string().contains("message index"));
     }
 
     #[test]

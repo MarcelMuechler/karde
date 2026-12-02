@@ -6,6 +6,8 @@
 //! (JSON Lines, logfmt) are refused. Types are not checked by the pattern: field types are
 //! claims of the schema, the pattern only splits.
 
+use std::collections::{HashMap, HashSet};
+
 use crate::model::{DataType, Format, ParserSpec, Schema, TextBoundary, TextColumn, TokenKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,6 +75,8 @@ fn escape(c: char) -> String {
 }
 
 pub fn export(schema: &Schema, dialect: Dialect) -> Result<Export, String> {
+    crate::format::parser(schema.format, &schema.parser)
+        .ok_or("the profile's parser description does not fit its format")?;
     if dialect == Dialect::Vrl {
         return vrl(schema);
     }
@@ -237,14 +241,36 @@ fn vrl(schema: &Schema) -> Result<Export, String> {
 
 fn csv(b: &mut Builder, delimiter: char, names: &[String], header: Option<&str>) -> String {
     let d = escape(delimiter);
+    let bases: Vec<_> = names.iter().map(|name| group_name(name)).collect();
+    let reserved: HashSet<_> = bases.iter().map(String::as_str).collect();
+    // Give existing valid names priority, regardless of where they occur in the header.
+    let mut used: HashSet<_> = names
+        .iter()
+        .zip(&bases)
+        .filter(|(name, base)| name == base)
+        .map(|(name, _)| name.clone())
+        .collect();
+    let mut suffixes = HashMap::new();
     let cells: Vec<String> = names
         .iter()
-        .map(|n| {
-            let g = group_name(n);
-            if g != *n {
-                b.note(format!("field {n:?} is the group {g:?}"));
+        .zip(&bases)
+        .map(|(name, base)| {
+            let group = if name == base || used.insert(base.clone()) {
+                base.clone()
+            } else {
+                let suffix = suffixes.entry(base).or_insert(2);
+                loop {
+                    let candidate = format!("{base}_{suffix}");
+                    *suffix += 1;
+                    if !reserved.contains(candidate.as_str()) && used.insert(candidate.clone()) {
+                        break candidate;
+                    }
+                }
+            };
+            if group != *name {
+                b.note(format!("field {name:?} is the group {group:?}"));
             }
-            b.group(&g, &format!(r#""(?:[^"]|"")*"|[^{d}"]*"#))
+            b.group(&group, &format!(r#""(?:[^"]|"")*"|[^{d}"]*"#))
         })
         .collect();
     b.note("quoted values keep their quotes and doubled quotes");

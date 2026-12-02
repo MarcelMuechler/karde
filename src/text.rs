@@ -208,12 +208,12 @@ impl Boundary {
                     .iter()
                     .enumerate()
                     .filter(|(_, t)| t.kind == kind)
-                    .nth(k - 1)?;
+                    .nth(k.checked_sub(1)?)?;
                 // A separator needs something before it to separate.
-                let end = i + 1 + then;
+                let end = (i + 1).checked_add(then)?;
                 (end <= tokens.len() && (i > 0 || !matches!(kind, Kind::Sep(_)))).then_some(end)
             }
-            Boundary::Count(n) => (tokens.len() >= n).then_some(n),
+            Boundary::Count(n) => (n > 0 && tokens.len() >= n).then_some(n),
         }
     }
 }
@@ -725,13 +725,25 @@ impl TextParser {
         else {
             return None;
         };
+        if columns.len() > MAX_HEADER_TOKENS
+            || *extras_after > MAX_HEADER_TOKENS
+            || columns
+                .iter()
+                .any(|column| column.extras_before > MAX_HEADER_TOKENS)
+        {
+            return None;
+        }
         let boundary = match *boundary {
-            TextBoundary::After { kind, k, then } if k > 0 => Boundary::Marker {
-                kind: Kind::from_spec(kind),
-                k,
-                then,
-            },
-            TextBoundary::Count(n) if n > 0 => Boundary::Count(n),
+            TextBoundary::After { kind, k, then }
+                if (1..=MAX_HEADER_TOKENS).contains(&k) && then <= MAX_HEADER_TOKENS - k =>
+            {
+                Boundary::Marker {
+                    kind: Kind::from_spec(kind),
+                    k,
+                    then,
+                }
+            }
+            TextBoundary::Count(n) if (1..=MAX_HEADER_TOKENS).contains(&n) => Boundary::Count(n),
             _ => return None,
         };
         let layout = Layout {
