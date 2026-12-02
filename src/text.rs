@@ -358,6 +358,7 @@ fn column_boundary(lines: &[(&str, Vec<Token>)]) -> Option<Boundary> {
     // message words. Calibration belongs to #63.
     let low_cardinality = (lines.len() / 100).clamp(1, 20);
     let (mut header, mut typed) = (0, false);
+    let mut last_typed = None;
     for i in 0..MAX_HEADER_TOKENS {
         let values: Vec<&str> = lines
             .iter()
@@ -367,11 +368,24 @@ fn column_boundary(lines: &[(&str, Vec<Token>)]) -> Option<Boundary> {
             break;
         }
         let (ty, n) = mode(values.iter().map(|v| discriminant(&tokens::classify(v)))).unwrap();
-        let is_typed = ty != discriminant(&DataType::String) && share(n, values.len()) >= MIN_SHARE;
+        // A whole column of `Info`/`Error` is a level, though such a word alone is not (#178).
+        let levels = values
+            .iter()
+            .filter(|v| tokens::level(&v.to_ascii_uppercase()).is_some())
+            .count();
+        let is_typed = (ty != discriminant(&DataType::String)
+            && share(n, values.len()) >= MIN_SHARE)
+            || share(levels, values.len()) >= MIN_SHARE;
         let distinct = values.iter().collect::<HashSet<_>>().len();
-        if is_typed || distinct <= low_cardinality {
+        // An untyped column only right after a typed one (a logger, a caller): services log
+        // few distinct messages, whose first words are of low cardinality, too (#178).
+        let next_to_typed = last_typed.is_some_and(|t| i == t + 1);
+        if is_typed || (distinct <= low_cardinality && (next_to_typed || last_typed.is_none())) {
             header = i + 1;
             typed |= is_typed;
+        }
+        if is_typed {
+            last_typed = Some(i);
         }
     }
     (header > 0 && typed).then_some(Boundary::Count(header))
@@ -1059,6 +1073,30 @@ mod tests {
         let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
         assert_eq!(find_boundary(&lines), Some(Boundary::Count(6)));
         assert_eq!(messages(&lines)[2].as_deref(), Some("ciod: failed"));
+
+        // zap console (#178): few distinct messages; only the caller follows the typed columns.
+        let zap: Vec<String> = (0..200)
+            .map(|i| {
+                let message = ["request served", "cache miss", "worker started"][i % 3];
+                format!(
+                    "2026-12-02T08:00:{:02}.000+0100\tINFO\tsrv/http.go:{}\t{message}",
+                    i % 60,
+                    i % 2
+                )
+            })
+            .collect();
+        let zap: Vec<&str> = zap.iter().map(String::as_str).collect();
+        assert_eq!(find_boundary(&zap), Some(Boundary::Count(3)));
+        // Windows CBS: a column of `Info` is a level, the component after it is header.
+        let cbs: Vec<String> = (0..200)
+            .map(|i| {
+                let level = ["Info", "Info", "Error"][i % 3];
+                let message = ["Ending txn", "Loaded 3 packages from store", "Cache miss"][i % 3];
+                format!("2026-12-02 08:00:{:02}, {level}  CSI  {message}", i % 60)
+            })
+            .collect();
+        let cbs: Vec<&str> = cbs.iter().map(String::as_str).collect();
+        assert_eq!(find_boundary(&cbs), Some(Boundary::Count(3)));
     }
 
     #[test]
