@@ -5,12 +5,17 @@
 //! ```
 //!
 //! `-` means missing. The request is kept verbatim and, when it has the usual three parts, also
-//! split into method, path and protocol. Lines with additional fields are not this format.
+//! split into method, path and protocol. Fields appended to the Combined format (nginx
+//! `$request_time`, a virtual host, …) are kept by position as `field_10`, `field_11`, … (#186):
+//! their meaning is configuration, not syntax.
 
 use super::{FormatParser, Record};
 use crate::model::{Format, Value};
 
 pub struct AccessLog;
+
+/// Combined (9 parts) and at most this many appended fields.
+const MAX_PARTS: usize = 15;
 
 /// A quoted field with `\"` / `\\` escapes after its opening quote; the value and the rest.
 fn quoted(s: &str) -> Option<(String, &str)> {
@@ -58,12 +63,12 @@ impl FormatParser for AccessLog {
     fn parse(&self, line: &str) -> Option<Record> {
         let mut parts = Vec::new();
         let mut rest = line;
-        while !rest.is_empty() && parts.len() < 10 {
+        while !rest.is_empty() && parts.len() <= MAX_PARTS {
             let (value, after) = part(rest)?;
             parts.push(value);
             rest = after;
         }
-        if !rest.is_empty() || !(parts.len() == 7 || parts.len() == 9) {
+        if !rest.is_empty() || !(parts.len() == 7 || (9..=MAX_PARTS).contains(&parts.len())) {
             return None;
         }
         // Shape checks, so that other space-separated text does not pass.
@@ -91,9 +96,12 @@ impl FormatParser for AccessLog {
         }
         push("status", &parts[5]);
         push("bytes", &parts[6]);
-        if parts.len() == 9 {
+        if parts.len() >= 9 {
             push("referer", &parts[7]);
             push("user_agent", &parts[8]);
+        }
+        for (i, value) in parts.iter().enumerate().skip(9) {
+            push(&format!("field_{}", i + 1), value);
         }
         Some(record)
     }
@@ -150,6 +158,16 @@ mod tests {
         let odd = keys(r#"1.2.3.4 - - [10/Oct/2000:13:55:37 -0700] "\x16\x03" 400 0"#).unwrap();
         assert!(odd.iter().any(|(k, v)| k == "request" && v == r"\x16\x03"));
         assert!(!odd.iter().any(|(k, _)| k == "method"));
+        // Appended fields keep their position (#186).
+        let timed =
+            keys(r#"1.2.3.4 - - [t] "GET / HTTP/1.1" 200 12 "-" "ua" 0.042 "vhost a""#).unwrap();
+        assert_eq!(
+            timed[timed.len() - 2..],
+            [
+                ("field_10".into(), "0.042".into()),
+                ("field_11".into(), "vhost a".into())
+            ]
+        );
     }
 
     #[test]
@@ -157,7 +175,7 @@ mod tests {
         for line in [
             "2026-11-24 10:00:00 INFO app: started",
             r#"1.2.3.4 - - [t] "GET / HTTP/1.1" 200"#, // no bytes
-            r#"1.2.3.4 - - [t] "GET / HTTP/1.1" 200 12 "-" "ua" "extra""#, // extra field
+            r#"1.2.3.4 - - [t] "GET / HTTP/1.1" 200 12 "extra""#, // between Common and Combined
             r#"1.2.3.4 - - [t] "GET / HTTP/1.1" OK 12"#, // status
             r#"1.2.3.4 - - [t] "GET / HTTP/1.1 200 12"#, // unclosed quote
         ] {
