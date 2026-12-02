@@ -764,14 +764,15 @@ mod tests {
 
     #[test]
     fn mysql_slow_profile_recovers_after_an_oversized_record() {
-        let (structure, _) = run(include_bytes!("../tests/golden/mysql-slow.log"));
-        assert_eq!(structure.schemas[0].format, Format::MysqlSlow);
         let header = concat!(
             "# Time: 2026-03-04T11:28:10.008011Z\n",
             "# User@Host: reader[reader] @ localhost [127.0.0.1]  Id:     4\n",
             "# Query_time: 0.100000  Lock_time: 0.000003 Rows_sent: 1  Rows_examined: 26\n",
             "SET timestamp=1772623690;\n",
         );
+        let seed = std::io::Cursor::new(format!("{header}SELECT 0;\n"));
+        let (structure, _) = discover(Input::from_reader("t", seed).unwrap()).unwrap();
+        assert_eq!(structure.schemas[0].format, Format::MysqlSlow);
         let data = format!(
             "{header}{}SELECT 1;\n{header}SELECT 2;\n",
             "\n".repeat(MAX_RECORD_LINES)
@@ -839,12 +840,13 @@ mod tests {
 
     #[test]
     fn replay_uses_the_initial_grouping_after_the_first_pass_finishes() {
-        for data in [
-            &include_bytes!("../tests/golden/pretty-json.log")[..],
-            &include_bytes!("../tests/golden/xml-pretty.log")[..],
-            &include_bytes!("../tests/golden/mysql-slow.log")[..],
-            &include_bytes!("../tests/golden/multiline.log")[..],
-        ] {
+        let samples: &[&[u8]] = &[
+            b"[\n{\n  \"a\":1\n},\n{\"a\":2}\n",
+            b"<Event>\n  <id>1</id>\n</Event>\n<Event>\n  <id>2</id>\n</Event>\n",
+            b"# User@Host: test[test] @ localhost []\n# Query_time: 2  Lock_time: 0  Rows_sent: 1  Rows_examined: 5\nSELECT 1;\n",
+            b"a=1 b=x\n  continuation\na=2 b=y\n",
+        ];
+        for &data in samples {
             let input = || Input::from_reader("t", data).unwrap();
             let (structure, mut first) = discover(input()).unwrap();
             let expected: Vec<_> = first.by_ref().map(Result::unwrap).collect();
