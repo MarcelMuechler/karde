@@ -24,7 +24,8 @@ usage: loglens inspect <file> [--profile <profile.json>] [--explain]
        loglens tail <file> [--profile <profile.json>] [--timezone ±HH:MM]
        loglens export <schema.json> --format regex|grok|vrl
 
-<file> may be `-` for stdin.
+<file> may be `-` for stdin. Use `-- <file>` for a path starting with `--`.
+Prefix an option value starting with `--` with `./` when it is a relative path.
   inspect    summary of the detected format and fields;
              --explain adds format scores and per-field evidence
   parse      structured events as JSON Lines on stdout
@@ -54,21 +55,29 @@ fn args(args: &[OsString]) -> Option<Args<'_>> {
     let (mut file, mut schema, mut profile, mut format) = (None, None, None, None);
     let (mut explain, mut params) = (false, false);
     let mut timezone = None;
+    let is_option = |arg: &OsStr| arg.as_encoded_bytes().starts_with(b"--");
     let mut it = rest.iter().map(OsString::as_os_str);
     while let Some(arg) = it.next() {
         let slot = match arg.to_str() {
+            Some("--") => {
+                file.replace(Path::new(it.next()?))
+                    .is_none()
+                    .then_some(())?;
+                it.next().is_none().then_some(())?;
+                break;
+            }
             Some("--schema") if command == "parse" => &mut schema,
             Some("--profile") if command != "export" => &mut profile,
             Some("--format") if command == "export" => {
                 format
-                    .replace(it.next()?.to_str()?)
+                    .replace(it.next().filter(|arg| !is_option(arg))?.to_str()?)
                     .is_none()
                     .then_some(())?;
                 continue;
             }
             Some("--timezone") if matches!(command, "parse" | "tail") => {
                 timezone
-                    .replace(it.next()?.to_str()?)
+                    .replace(it.next().filter(|arg| !is_option(arg))?.to_str()?)
                     .is_none()
                     .then_some(())?;
                 continue;
@@ -81,13 +90,13 @@ fn args(args: &[OsString]) -> Option<Args<'_>> {
                 params = true;
                 continue;
             }
-            _ if arg.as_encoded_bytes().starts_with(b"--") => return None,
+            _ if is_option(arg) => return None,
             _ => {
                 file.replace(Path::new(arg)).is_none().then_some(())?;
                 continue;
             }
         };
-        slot.replace(Path::new(it.next()?))
+        slot.replace(Path::new(it.next().filter(|arg| !is_option(arg))?))
             .is_none()
             .then_some(())?;
     }
