@@ -11,7 +11,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::mem::{Discriminant, discriminant};
+use std::mem::discriminant;
 use std::ops::Range;
 
 use crate::model::{DataType, Template, TemplateToken};
@@ -28,8 +28,8 @@ pub const MAX_UNITS: usize = 512;
 pub const MAX_MESSAGE_BYTES: usize = 256 * 1024;
 /// Upper bound on retained literal and group-key bytes, in addition to the slot budget.
 pub const MAX_LITERAL_BYTES: usize = 16 * 1024 * 1024;
-/// Upper bound of slots over all templates (#89), ≈ 135 MB at the measured cost. Typical logs
-/// stay far below (10 000 templates of 15 words are 150 000 slots).
+/// Upper bound of slots over all templates (#89). Typical logs stay far below
+/// (10 000 templates of 15 words are 150 000 slots).
 pub const MAX_SLOTS: usize = 500_000;
 /// Leading tokens that select the group (Drain's tree depth minus the length level and root).
 const PREFIX: usize = 2;
@@ -47,37 +47,60 @@ const VARYING: usize = 10;
 /// Share of parameter values that must agree on a specific type (as for fields).
 const TYPE_MAJORITY: f32 = 0.9;
 
-/// Type counts of the values seen at one position.
+/// Type counts of the values seen at one position. A homogeneous slot keeps its
+/// counter inline. Only slots that see different types need a vector.
 #[derive(Debug, Clone, Default)]
-struct TypeCounts(Vec<(Discriminant<DataType>, DataType, u64)>);
+enum TypeCounts {
+    #[default]
+    Empty,
+    One(DataType, u64),
+    Many(Vec<(DataType, u64)>),
+}
 
 impl TypeCounts {
     fn add(&mut self, ty: DataType) {
-        let d = discriminant(&ty);
-        match self.0.iter_mut().find(|(k, ..)| *k == d) {
-            Some((.., n)) => *n += 1,
-            None => self.0.push((d, ty, 1)),
+        let kind = discriminant(&ty);
+        match self {
+            Self::Empty => *self = Self::One(ty, 1),
+            Self::One(first, count) if discriminant(first) == kind => *count += 1,
+            Self::One(first, count) => {
+                *self = Self::Many(vec![(first.clone(), *count), (ty, 1)]);
+            }
+            Self::Many(counts) => {
+                match counts
+                    .iter_mut()
+                    .find(|(seen, _)| discriminant(seen) == kind)
+                {
+                    Some((_, count)) => *count += 1,
+                    None => counts.push((ty, 1)),
+                }
+            }
         }
     }
 
     /// Majority type: `Int` and `Float` together are `Float`; without a clear majority `String`.
     fn get(&self) -> DataType {
-        let total: u64 = self.0.iter().map(|(.., n)| n).sum();
+        let counts = match self {
+            Self::Empty => return DataType::String,
+            Self::One(ty, _) => return ty.clone(),
+            Self::Many(counts) => counts,
+        };
+        let total: u64 = counts.iter().map(|(_, n)| n).sum();
         let count = |ty: &DataType| {
-            self.0
+            counts
                 .iter()
-                .find(|(k, ..)| *k == discriminant(ty))
-                .map_or(0, |(.., n)| *n)
+                .find(|(seen, _)| discriminant(seen) == discriminant(ty))
+                .map_or(0, |(_, n)| *n)
         };
         let (int, float) = (count(&DataType::Int), count(&DataType::Float));
         if float > 0 && (int + float) as f32 >= TYPE_MAJORITY * total as f32 {
             return DataType::Float;
         }
-        self.0
+        counts
             .iter()
-            .max_by_key(|(.., n)| *n)
-            .filter(|(.., n)| *n as f32 >= TYPE_MAJORITY * total as f32)
-            .map_or(DataType::String, |(_, ty, _)| ty.clone())
+            .max_by_key(|(_, n)| *n)
+            .filter(|(_, n)| *n as f32 >= TYPE_MAJORITY * total as f32)
+            .map_or(DataType::String, |(ty, _)| ty.clone())
     }
 }
 
