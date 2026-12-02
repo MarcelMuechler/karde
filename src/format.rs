@@ -357,10 +357,17 @@ const HOLDOUT_BLOCK: usize = 50;
 /// The schema is not discarded on a bad fit: it was derived from the whole sample, and every
 /// line that does not fit it becomes a raw event anyway.
 pub fn validate(sample: &[&str], schema: &mut Schema) {
+    // Columns named by a directive (#162) are read, not derived: only the records are checked.
+    let directive = match &schema.parser {
+        ParserSpec::Csv {
+            header: Some(h), ..
+        } if h.starts_with('#') => csv::Csv::from_spec(&schema.parser),
+        _ => None,
+    };
     let lines: Vec<&str> = sample
         .iter()
         .copied()
-        .filter(|l| !l.trim().is_empty())
+        .filter(|l| !l.trim().is_empty() && (directive.is_none() || !l.starts_with('#')))
         .collect();
     let block = (lines.len() / 20).clamp(1, HOLDOUT_BLOCK);
     let (mut derive, mut check) = (Vec::new(), Vec::new());
@@ -375,7 +382,11 @@ pub fn validate(sample: &[&str], schema: &mut Schema) {
     }
     let mut fitting = 0;
     let mut types: HashMap<String, (usize, usize)> = HashMap::new();
-    if let Some(parser) = rederive(schema.format, &derive) {
+    let parser = match directive {
+        Some(csv) => Some(Box::new(csv) as Box<dyn FormatParser>),
+        None => rederive(schema.format, &derive),
+    };
+    if let Some(parser) = parser {
         let records: Vec<Record> = derive.iter().filter_map(|l| parser.parse(l)).collect();
         let half = infer_schema(schema.format, Confidence::CERTAIN, &records);
         let names = |s: &Schema| s.fields.iter().map(|f| f.name.clone()).collect::<Vec<_>>();

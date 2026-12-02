@@ -118,7 +118,7 @@ pub fn export(schema: &Schema, dialect: Dialect) -> Result<Export, String> {
                 header,
             },
             _,
-        ) => csv(&mut b, *delimiter, names, header.is_some()),
+        ) => csv(&mut b, *delimiter, names, header.as_deref()),
         (_, Format::Syslog5424) => {
             b.note("nil values (-) are captured as \"-\" instead of being missing");
             b.note("a UTF-8 BOM before the message is part of the message");
@@ -225,7 +225,7 @@ fn vrl(schema: &Schema) -> Result<Export, String> {
     })
 }
 
-fn csv(b: &mut Builder, delimiter: char, names: &[String], header: bool) -> String {
+fn csv(b: &mut Builder, delimiter: char, names: &[String], header: Option<&str>) -> String {
     let d = escape(delimiter);
     let cells: Vec<String> = names
         .iter()
@@ -239,8 +239,10 @@ fn csv(b: &mut Builder, delimiter: char, names: &[String], header: bool) -> Stri
         .collect();
     b.note("quoted values keep their quotes and doubled quotes");
     b.note("empty cells are captured as empty instead of being missing");
-    if header {
-        b.note("the header row matches too; skip the first line");
+    match header {
+        Some(h) if h.starts_with('#') => b.note("`-` is captured instead of being missing"),
+        Some(_) => b.note("the header row matches too; skip the first line"),
+        None => {}
     }
     format!("^{}$", cells.join(&format!(r"[ ]*{d}[ ]*")))
 }
