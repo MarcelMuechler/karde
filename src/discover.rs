@@ -192,6 +192,10 @@ pub fn with_schemas(input: Input, schemas: Vec<Schema>) -> io::Result<(Structure
 /// writers pause mid stack trace.
 const IDLE: Duration = Duration::from_secs(1);
 
+// A slot holds up to DEFAULT_MAX_LINE_LEN raw bytes, plus any decoded text. Bound
+// read-ahead so a stalled event consumer cannot accumulate hundreds of large lines.
+const FOLLOW_QUEUE_LINES: usize = 16;
+
 /// Follows a growing regular file (#24): the structure is discovered from its current content
 /// (or taken from `profile`), then every line from the start is an event, and the iterator
 /// waits for new lines instead of ending. Templates keep being mined. Dropping the iterator
@@ -217,7 +221,7 @@ pub fn follow(path: &Path, profile: Option<Vec<Schema>>) -> io::Result<(Structur
     };
     // The size grows; progress would only be misleading.
     structure.source.capabilities.size = None;
-    let (tx, rx) = sync_channel(1024);
+    let (tx, rx) = sync_channel(FOLLOW_QUEUE_LINES);
     let (stop, cancelled) = channel();
     let reader = follow_reader(path, cancelled)?;
     // A thread, so that waiting for data does not block the idle check.
