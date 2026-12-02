@@ -799,6 +799,20 @@ mod tests {
     }
 
     #[test]
+    fn multiline_json_can_start_with_a_field_after_the_opening_brace() {
+        let data = b"{\"msg\":\"open } brace\",\n  \"a\":1\n}\n{\"msg\":\"next\",\n  \"a\":2\n}\n";
+        let input = || Input::from_reader("t", &data[..]).unwrap();
+        let (structure, events) = discover(input()).unwrap();
+        assert_eq!(structure.schemas[0].format, Format::JsonLines);
+        let (_, profile_events) = with_schemas(input(), structure.schemas).unwrap();
+        let collect = |events: Events| events.map(|item| item.unwrap().1).collect::<Vec<_>>();
+        let events = collect(events);
+        assert_eq!(events, collect(profile_events));
+        assert_eq!(lines_of(&events), [(1, true), (4, true)]);
+        assert_eq!(events[0].values[1], Some(Value::Int(1)));
+    }
+
+    #[test]
     fn json_array_lookahead_includes_a_full_size_first_record() {
         let padding = "\n".repeat(MAX_RECORD_LINES - 3);
         let data = format!("\n[\n{{\n  \"first\": 1\n{padding}}},\n{{\"last\": 2}}\n]\n");

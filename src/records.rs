@@ -33,7 +33,8 @@ pub struct Grouper {
 impl Syntax {
     pub(crate) fn candidate(first: &str, complete_xml: impl Fn(&str) -> bool) -> Option<Self> {
         match first {
-            "[" | "{" => Some(Self::Json),
+            "[" => Some(Self::Json),
+            _ if first.starts_with('{') && json_nesting(first) > 0 => Some(Self::Json),
             _ if mysql_slow::header(first).is_some() => Some(Self::MysqlSlow),
             _ if first.starts_with('<') && !complete_xml(first) => Some(Self::Xml),
             _ => None,
@@ -80,8 +81,8 @@ impl Grouper {
     }
 
     /// How input groups into records, from its first lines (the same in a discovery and a
-    /// profile run): a first non-blank line `[` or `{` alone is JSON (JSON Lines never starts
-    /// like that); XML markup that is not one complete element (`complete`, else it is one
+    /// profile run): a first non-blank line `[` or an unfinished object is a JSON candidate.
+    /// XML markup that is not one complete element (`complete`, else it is one
     /// element per line, #137) is XML, whose records are the top-level elements if the first
     /// one closes within `head`, else the children of a root element.
     pub fn detect(head: &[&str], complete: impl Fn(&str) -> bool) -> Option<Self> {
