@@ -1,0 +1,41 @@
+{"description": "docker compose logs: a service prefix wraps the app's own timestamp and level (#175)"}
+{"lines": [1, 1], "raw": false, "fields": ["web-1", "2026-12-02T08:00:00.860Z", "DEBUG"], "message": "Unable to reach job service, retrying in 21 s"}
+{"lines": [2, 2], "raw": false, "fields": ["worker-1", "2026-12-02T08:00:01.244Z", "DEBUG"], "message": "Heartbeat from node-10"}
+{"lines": [3, 3], "raw": false, "fields": ["db-1", "2026-12-02T08:00:02.240Z", "DEBUG"], "message": "Flushed 5239 bytes to token"}
+{"lines": [4, 4], "raw": false, "fields": ["web-1", "2026-12-02T08:00:03.141Z", "INFO"], "message": "Heartbeat from node-0"}
+{"lines": [5, 5], "raw": false, "fields": ["web-1", "2026-12-02T08:00:04.723Z", "INFO"], "message": "Unable to reach user service, retrying in 18 s"}
+{"lines": [6, 6], "raw": false, "fields": ["db-1", "2026-12-02T08:00:05.555Z", "WARN"], "message": "Processing queue id=1021"}
+{"lines": [7, 7], "raw": false, "fields": ["db-1", "2026-12-02T08:00:06.398Z", "ERROR"], "message": "Loaded 321 pool entries"}
+{"lines": [8, 8], "raw": false, "fields": ["worker-1", "2026-12-02T08:00:07.389Z", "WARN"], "message": "Cache miss for key cache:5764"}
+{"lines": [9, 9], "raw": false, "fields": ["db-1", "2026-12-02T08:00:08.873Z", "WARN"], "message": "Loaded 8948 shard entries"}
+{"lines": [10, 10], "raw": false, "fields": ["worker-1", "2026-12-02T08:00:09.919Z", "INFO"], "message": "Cache miss for key worker:3596"}
+{"lines": [11, 11], "raw": false, "fields": ["db-1", "2026-12-02T08:00:10.497Z", "INFO"], "message": "Heartbeat from node-0"}
+{"lines": [12, 12], "raw": false, "fields": ["worker-1", "2026-12-02T08:00:11.817Z", "WARN"], "message": "Loaded 2705 pool entries"}
+{"lines": [13, 13], "raw": false, "fields": ["db-1", "2026-12-02T08:00:12.941Z", "INFO"], "message": "Started index in 22 ms"}
+{"lines": [14, 14], "raw": false, "fields": ["db-1", "2026-12-02T08:00:13.606Z", "ERROR"], "message": "Started node in 57 ms"}
+{"lines": [15, 15], "raw": false, "fields": ["worker-1", "2026-12-02T08:00:14.438Z", "INFO"], "message": "Started worker in 68 ms"}
+{"lines": [16, 16], "raw": false, "fields": ["db-1", "2026-12-02T08:00:15.388Z", "DEBUG"], "message": "Cache miss for key payment:7450"}
+{"lines": [17, 17], "raw": false, "fields": ["db-1", "2026-12-02T08:00:16.779Z", "WARN"], "message": "Cache miss for key session:6907"}
+{"lines": [18, 18], "raw": false, "fields": ["web-1", "2026-12-02T08:00:17.481Z", "INFO"], "message": "Started pool in 11 ms"}
+{"lines": [19, 19], "raw": false, "fields": ["db-1", "2026-12-02T08:00:18.229Z", "INFO"], "message": "Loaded 660 job entries"}
+{"lines": [20, 20], "raw": false, "fields": ["web-1", "2026-12-02T08:00:19.972Z", "INFO"], "message": "Flushed 334 bytes to payment"}
+{"lines": [21, 21], "raw": false, "fields": ["web-1", "2026-12-02T08:00:20.244Z", "INFO"], "message": "Flushed 1875 bytes to worker"}
+{"lines": [22, 22], "raw": false, "fields": ["web-1", "2026-12-02T08:00:21.476Z", "DEBUG"], "message": "Processing job id=6044"}
+{"lines": [23, 23], "raw": false, "fields": ["worker-1", "2026-12-02T08:00:22.621Z", "INFO"], "message": "Cache miss for key job:2684"}
+{"lines": [24, 24], "raw": false, "fields": ["web-1", "2026-12-02T08:00:23.592Z", "INFO"], "message": "Heartbeat from node-2"}
+{"lines": [25, 25], "raw": false, "fields": ["db-1", "2026-12-02T08:00:24.406Z", "INFO"], "message": "Heartbeat from node-5"}
+{"lines": [26, 26], "raw": false, "fields": ["worker-1", "2026-12-02T08:00:25.248Z", "INFO"], "message": "Loaded 4942 pool entries"}
+{"lines": [27, 27], "raw": false, "fields": ["worker-1", "2026-12-02T08:00:26.614Z", "INFO"], "message": "Loaded 9273 job entries"}
+{"lines": [28, 28], "raw": false, "fields": ["web-1", "2026-12-02T08:00:27.355Z", "ERROR"], "message": "Started queue in 58 ms"}
+{"lines": [29, 29], "raw": false, "fields": ["worker-1", "2026-12-02T08:00:28.663Z", "DEBUG"], "message": "Loaded 6883 cache entries"}
+{"lines": [30, 30], "raw": false, "fields": ["db-1", "2026-12-02T08:00:29.108Z", "WARN"], "message": "Heartbeat from node-9"}
+{"lines": [31, 31], "raw": false, "fields": ["web-1", "2026-12-02T08:00:30.445Z", "INFO"], "message": "Heartbeat from node-5"}
+{"lines": [32, 32], "raw": false, "fields": ["db-1", "2026-12-02T08:00:31.630Z", "ERROR"], "message": "Unable to reach job service, retrying in 2 s"}
+{"lines": [33, 33], "raw": false, "fields": ["db-1", "2026-12-02T08:00:32.845Z", "ERROR"], "message": "Loaded 5281 session entries"}
+{"lines": [34, 34], "raw": false, "fields": ["web-1", "2026-12-02T08:00:33.850Z", "INFO"], "message": "Processing session id=7386"}
+{"lines": [35, 35], "raw": false, "fields": ["db-1", "2026-12-02T08:00:34.583Z", "ERROR"], "message": "Cache miss for key node:6210"}
+{"lines": [36, 36], "raw": false, "fields": ["web-1", "2026-12-02T08:00:35.506Z", "DEBUG"], "message": "Processing order id=7989"}
+{"lines": [37, 37], "raw": false, "fields": ["db-1", "2026-12-02T08:00:36.816Z", "DEBUG"], "message": "Flushed 4582 bytes to token"}
+{"lines": [38, 38], "raw": false, "fields": ["worker-1", "2026-12-02T08:00:37.901Z", "DEBUG"], "message": "Flushed 167 bytes to shard"}
+{"lines": [39, 39], "raw": false, "fields": ["web-1", "2026-12-02T08:00:38.087Z", "INFO"], "message": "Unable to reach pool service, retrying in 29 s"}
+{"lines": [40, 40], "raw": false, "fields": ["worker-1", "2026-12-02T08:00:39.776Z", "INFO"], "message": "Heartbeat from node-1"}

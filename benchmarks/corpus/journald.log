@@ -1,0 +1,45 @@
+Dez 01 22:00:00 host systemd[1]: Processing cache id=4507
+Dez 01 22:00:07 host rclone[1366]: Heartbeat from node-0
+Dez 01 22:00:14 host systemd[1]: Started index in 26 ms
+Dez 01 22:01:21 host systemd[1]: Processing user id=3583
+Dez 01 22:01:28 host systemd[1]: Heartbeat from node-6
+Dez 01 22:01:35 host NetworkManager[812]: Flushed 7360 bytes to payment
+Dez 01 22:02:42 host kwin_wayland[1492]: Loaded 107 job entries
+Dez 01 22:02:49 host rclone[1366]: Cache miss for key pool:6925
+Dez 01 22:02:56 host kwin_wayland[1492]: Loaded 3528 order entries
+Dez 01 22:03:03 host kwin_wayland[1492]: Unable to reach user service, retrying in 20 s
+Dez 01 22:03:10 host systemd[1]: Flushed 5636 bytes to token
+Dez 01 22:03:17 host kwin_wayland[1492]: Heartbeat from node-4
+Dez 01 22:04:24 host NetworkManager[812]: Unable to reach shard service, retrying in 6 s
+Dez 01 22:04:31 host systemd[1]: Loaded 4804 shard entries
+Dez 01 22:04:38 host kwin_wayland[1492]: Heartbeat from node-7
+Dez 01 22:05:45 host systemd[1]: Loaded 3734 cache entries
+Dez 01 22:05:52 host kwin_wayland[1492]: Loaded 3815 user entries
+Dez 01 22:05:59 host systemd[1]: Unable to reach queue service, retrying in 25 s
+Dez 01 22:06:06 host kwin_wayland[1492]: Cache miss for key order:6066
+Dez 01 22:06:13 host rclone[1366]: Heartbeat from node-7
+Dez 02 22:06:20 host systemd[1]: Flushed 2804 bytes to index
+Dez 02 22:07:27 host rclone[1366]: Unable to reach order service, retrying in 14 s
+Dez 02 22:07:34 host kwin_wayland[1492]: Processing node id=9126
+Dez 02 22:07:41 host kwin_wayland[1492]: Processing job id=917
+Dez 02 22:08:48 host systemd[1]: Unable to reach job service, retrying in 9 s
+Dez 02 22:08:55 host systemd-coredump[8653]: Process 8651 (app) of user 1000 dumped core.
+                                                      
+                                                      Stack trace of thread 8651:
+                                                      #0  0x00007f55968af2ab pthread_kill (libc.so.6 + 0xaf2ab)
+                                                      #1  0x00007f5596844c08 raise (libc.so.6 + 0x44c08)
+                                                      
+Dez 02 22:08:02 host systemd[1]: Heartbeat from node-5
+Dez 02 22:09:09 host kwin_wayland[1492]: Unable to reach payment service, retrying in 20 s
+Dez 02 22:09:16 host NetworkManager[812]: Processing order id=4340
+Dez 02 22:09:23 host rclone[1366]: Flushed 9198 bytes to pool
+Dez 02 22:10:30 host kwin_wayland[1492]: Unable to reach pool service, retrying in 8 s
+Dez 02 22:10:37 host NetworkManager[812]: Processing token id=3594
+Dez 02 22:10:44 host NetworkManager[812]: Loaded 772 user entries
+Dez 02 22:11:51 host systemd[1]: Loaded 2622 order entries
+Dez 02 22:11:58 host NetworkManager[812]: Unable to reach index service, retrying in 21 s
+Dez 02 22:11:05 host NetworkManager[812]: Flushed 7669 bytes to index
+Dez 02 22:12:12 host kwin_wayland[1492]: Heartbeat from node-9
+Dez 02 22:12:19 host systemd[1]: Loaded 8798 node entries
+Dez 02 22:12:26 host kwin_wayland[1492]: Started job in 45 ms
+Dez 02 22:13:33 host kwin_wayland[1492]: Unable to reach queue service, retrying in 12 s

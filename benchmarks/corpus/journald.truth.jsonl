@@ -1,0 +1,41 @@
+{"description": "journalctl short output, de_DE month names; a coredump message whose blank lines keep the indentation (#159, #171)"}
+{"lines": [1, 1], "raw": false, "fields": ["Dez 01 22:00:00", "host", "systemd", "1"], "message": "Processing cache id=4507"}
+{"lines": [2, 2], "raw": false, "fields": ["Dez 01 22:00:07", "host", "rclone", "1366"], "message": "Heartbeat from node-0"}
+{"lines": [3, 3], "raw": false, "fields": ["Dez 01 22:00:14", "host", "systemd", "1"], "message": "Started index in 26 ms"}
+{"lines": [4, 4], "raw": false, "fields": ["Dez 01 22:01:21", "host", "systemd", "1"], "message": "Processing user id=3583"}
+{"lines": [5, 5], "raw": false, "fields": ["Dez 01 22:01:28", "host", "systemd", "1"], "message": "Heartbeat from node-6"}
+{"lines": [6, 6], "raw": false, "fields": ["Dez 01 22:01:35", "host", "NetworkManager", "812"], "message": "Flushed 7360 bytes to payment"}
+{"lines": [7, 7], "raw": false, "fields": ["Dez 01 22:02:42", "host", "kwin_wayland", "1492"], "message": "Loaded 107 job entries"}
+{"lines": [8, 8], "raw": false, "fields": ["Dez 01 22:02:49", "host", "rclone", "1366"], "message": "Cache miss for key pool:6925"}
+{"lines": [9, 9], "raw": false, "fields": ["Dez 01 22:02:56", "host", "kwin_wayland", "1492"], "message": "Loaded 3528 order entries"}
+{"lines": [10, 10], "raw": false, "fields": ["Dez 01 22:03:03", "host", "kwin_wayland", "1492"], "message": "Unable to reach user service, retrying in 20 s"}
+{"lines": [11, 11], "raw": false, "fields": ["Dez 01 22:03:10", "host", "systemd", "1"], "message": "Flushed 5636 bytes to token"}
+{"lines": [12, 12], "raw": false, "fields": ["Dez 01 22:03:17", "host", "kwin_wayland", "1492"], "message": "Heartbeat from node-4"}
+{"lines": [13, 13], "raw": false, "fields": ["Dez 01 22:04:24", "host", "NetworkManager", "812"], "message": "Unable to reach shard service, retrying in 6 s"}
+{"lines": [14, 14], "raw": false, "fields": ["Dez 01 22:04:31", "host", "systemd", "1"], "message": "Loaded 4804 shard entries"}
+{"lines": [15, 15], "raw": false, "fields": ["Dez 01 22:04:38", "host", "kwin_wayland", "1492"], "message": "Heartbeat from node-7"}
+{"lines": [16, 16], "raw": false, "fields": ["Dez 01 22:05:45", "host", "systemd", "1"], "message": "Loaded 3734 cache entries"}
+{"lines": [17, 17], "raw": false, "fields": ["Dez 01 22:05:52", "host", "kwin_wayland", "1492"], "message": "Loaded 3815 user entries"}
+{"lines": [18, 18], "raw": false, "fields": ["Dez 01 22:05:59", "host", "systemd", "1"], "message": "Unable to reach queue service, retrying in 25 s"}
+{"lines": [19, 19], "raw": false, "fields": ["Dez 01 22:06:06", "host", "kwin_wayland", "1492"], "message": "Cache miss for key order:6066"}
+{"lines": [20, 20], "raw": false, "fields": ["Dez 01 22:06:13", "host", "rclone", "1366"], "message": "Heartbeat from node-7"}
+{"lines": [21, 21], "raw": false, "fields": ["Dez 02 22:06:20", "host", "systemd", "1"], "message": "Flushed 2804 bytes to index"}
+{"lines": [22, 22], "raw": false, "fields": ["Dez 02 22:07:27", "host", "rclone", "1366"], "message": "Unable to reach order service, retrying in 14 s"}
+{"lines": [23, 23], "raw": false, "fields": ["Dez 02 22:07:34", "host", "kwin_wayland", "1492"], "message": "Processing node id=9126"}
+{"lines": [24, 24], "raw": false, "fields": ["Dez 02 22:07:41", "host", "kwin_wayland", "1492"], "message": "Processing job id=917"}
+{"lines": [25, 25], "raw": false, "fields": ["Dez 02 22:08:48", "host", "systemd", "1"], "message": "Unable to reach job service, retrying in 9 s"}
+{"lines": [26, 31], "raw": false, "fields": ["Dez 02 22:08:55", "host", "systemd-coredump", "8653"], "message": "Process 8651 (app) of user 1000 dumped core."}
+{"lines": [32, 32], "raw": false, "fields": ["Dez 02 22:08:02", "host", "systemd", "1"], "message": "Heartbeat from node-5"}
+{"lines": [33, 33], "raw": false, "fields": ["Dez 02 22:09:09", "host", "kwin_wayland", "1492"], "message": "Unable to reach payment service, retrying in 20 s"}
+{"lines": [34, 34], "raw": false, "fields": ["Dez 02 22:09:16", "host", "NetworkManager", "812"], "message": "Processing order id=4340"}
+{"lines": [35, 35], "raw": false, "fields": ["Dez 02 22:09:23", "host", "rclone", "1366"], "message": "Flushed 9198 bytes to pool"}
+{"lines": [36, 36], "raw": false, "fields": ["Dez 02 22:10:30", "host", "kwin_wayland", "1492"], "message": "Unable to reach pool service, retrying in 8 s"}
+{"lines": [37, 37], "raw": false, "fields": ["Dez 02 22:10:37", "host", "NetworkManager", "812"], "message": "Processing token id=3594"}
+{"lines": [38, 38], "raw": false, "fields": ["Dez 02 22:10:44", "host", "NetworkManager", "812"], "message": "Loaded 772 user entries"}
+{"lines": [39, 39], "raw": false, "fields": ["Dez 02 22:11:51", "host", "systemd", "1"], "message": "Loaded 2622 order entries"}
+{"lines": [40, 40], "raw": false, "fields": ["Dez 02 22:11:58", "host", "NetworkManager", "812"], "message": "Unable to reach index service, retrying in 21 s"}
+{"lines": [41, 41], "raw": false, "fields": ["Dez 02 22:11:05", "host", "NetworkManager", "812"], "message": "Flushed 7669 bytes to index"}
+{"lines": [42, 42], "raw": false, "fields": ["Dez 02 22:12:12", "host", "kwin_wayland", "1492"], "message": "Heartbeat from node-9"}
+{"lines": [43, 43], "raw": false, "fields": ["Dez 02 22:12:19", "host", "systemd", "1"], "message": "Loaded 8798 node entries"}
+{"lines": [44, 44], "raw": false, "fields": ["Dez 02 22:12:26", "host", "kwin_wayland", "1492"], "message": "Started job in 45 ms"}
+{"lines": [45, 45], "raw": false, "fields": ["Dez 02 22:13:33", "host", "kwin_wayland", "1492"], "message": "Unable to reach queue service, retrying in 12 s"}

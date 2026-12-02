@@ -1,0 +1,301 @@
+{"description": "Go zap console encoder: tab separated, few distinct messages whose first words must stay in the message (#178)"}
+{"lines": [1, 1], "raw": false, "fields": ["2026-12-02T08:00:00.987+0100", "ERROR", "server/http.go:88"], "message": "worker started"}
+{"lines": [2, 2], "raw": false, "fields": ["2026-12-02T08:00:01.901+0100", "WARN", "store/pg.go:142"], "message": "cache miss"}
+{"lines": [3, 3], "raw": false, "fields": ["2026-12-02T08:00:02.294+0100", "DEBUG", "store/pg.go:142"], "message": "request served"}
+{"lines": [4, 4], "raw": false, "fields": ["2026-12-02T08:00:03.091+0100", "ERROR", "server/http.go:88"], "message": "request served"}
+{"lines": [5, 5], "raw": false, "fields": ["2026-12-02T08:00:04.179+0100", "WARN", "server/http.go:88"], "message": "request served"}
+{"lines": [6, 6], "raw": false, "fields": ["2026-12-02T08:00:05.406+0100", "WARN", "server/http.go:88"], "message": "retrying connection"}
+{"lines": [7, 7], "raw": false, "fields": ["2026-12-02T08:00:06.009+0100", "DEBUG", "server/http.go:88"], "message": "retrying connection\t{\"id\": 6}"}
+{"lines": [8, 8], "raw": false, "fields": ["2026-12-02T08:00:07.656+0100", "ERROR", "store/pg.go:142"], "message": "cache miss"}
+{"lines": [9, 9], "raw": false, "fields": ["2026-12-02T08:00:08.479+0100", "DEBUG", "server/http.go:88"], "message": "request served\t{\"id\": 8}"}
+{"lines": [10, 10], "raw": false, "fields": ["2026-12-02T08:00:09.748+0100", "WARN", "store/pg.go:142"], "message": "cache miss\t{\"id\": 9}"}
+{"lines": [11, 11], "raw": false, "fields": ["2026-12-02T08:00:10.345+0100", "DEBUG", "server/http.go:88"], "message": "cache miss"}
+{"lines": [12, 12], "raw": false, "fields": ["2026-12-02T08:00:11.654+0100", "WARN", "store/pg.go:142"], "message": "retrying connection\t{\"id\": 11}"}
+{"lines": [13, 13], "raw": false, "fields": ["2026-12-02T08:00:12.685+0100", "INFO", "server/http.go:88"], "message": "cache miss\t{\"id\": 12}"}
+{"lines": [14, 14], "raw": false, "fields": ["2026-12-02T08:00:13.958+0100", "INFO", "server/http.go:88"], "message": "retrying connection\t{\"id\": 13}"}
+{"lines": [15, 15], "raw": false, "fields": ["2026-12-02T08:00:14.457+0100", "DEBUG", "store/pg.go:142"], "message": "retrying connection\t{\"id\": 14}"}
+{"lines": [16, 16], "raw": false, "fields": ["2026-12-02T08:00:15.586+0100", "INFO", "store/pg.go:142"], "message": "retrying connection"}
+{"lines": [17, 17], "raw": false, "fields": ["2026-12-02T08:00:16.063+0100", "INFO", "store/pg.go:142"], "message": "retrying connection\t{\"id\": 16}"}
+{"lines": [18, 18], "raw": false, "fields": ["2026-12-02T08:00:17.702+0100", "ERROR", "store/pg.go:142"], "message": "request served"}
+{"lines": [19, 19], "raw": false, "fields": ["2026-12-02T08:00:18.963+0100", "DEBUG", "store/pg.go:142"], "message": "cache miss\t{\"id\": 18}"}
+{"lines": [20, 20], "raw": false, "fields": ["2026-12-02T08:00:19.136+0100", "WARN", "server/http.go:88"], "message": "worker started"}
+{"lines": [21, 21], "raw": false, "fields": ["2026-12-02T08:00:20.620+0100", "DEBUG", "store/pg.go:142"], "message": "worker started"}
+{"lines": [22, 22], "raw": false, "fields": ["2026-12-02T08:00:21.821+0100", "INFO", "server/http.go:88"], "message": "request served\t{\"id\": 21}"}
+{"lines": [23, 23], "raw": false, "fields": ["2026-12-02T08:00:22.540+0100", "DEBUG", "server/http.go:88"], "message": "request served\t{\"id\": 22}"}
+{"lines": [24, 24], "raw": false, "fields": ["2026-12-02T08:00:23.560+0100", "ERROR", "server/http.go:88"], "message": "cache miss\t{\"id\": 23}"}
+{"lines": [25, 25], "raw": false, "fields": ["2026-12-02T08:00:24.874+0100", "ERROR", "store/pg.go:142"], "message": "request served"}
+{"lines": [26, 26], "raw": false, "fields": ["2026-12-02T08:00:25.734+0100", "ERROR", "store/pg.go:142"], "message": "request served"}
+{"lines": [27, 27], "raw": false, "fields": ["2026-12-02T08:00:26.456+0100", "INFO", "store/pg.go:142"], "message": "cache miss\t{\"id\": 26}"}
+{"lines": [28, 28], "raw": false, "fields": ["2026-12-02T08:00:27.467+0100", "ERROR", "server/http.go:88"], "message": "worker started"}
+{"lines": [29, 29], "raw": false, "fields": ["2026-12-02T08:00:28.315+0100", "INFO", "store/pg.go:142"], "message": "retrying connection"}
+{"lines": [30, 30], "raw": false, "fields": ["2026-12-02T08:00:29.763+0100", "INFO", "server/http.go:88"], "message": "request served\t{\"id\": 29}"}
+{"lines": [31, 31], "raw": false, "fields": ["2026-12-02T08:00:30.717+0100", "INFO", "server/http.go:88"], "message": "request served"}
+{"lines": [32, 32], "raw": false, "fields": ["2026-12-02T08:00:31.483+0100", "INFO", "store/pg.go:142"], "message": "worker started\t{\"id\": 31}"}
+{"lines": [33, 33], "raw": false, "fields": ["2026-12-02T08:00:32.138+0100", "WARN", "store/pg.go:142"], "message": "worker started\t{\"id\": 32}"}
+{"lines": [34, 34], "raw": false, "fields": ["2026-12-02T08:00:33.939+0100", "WARN", "store/pg.go:142"], "message": "request served"}
+{"lines": [35, 35], "raw": false, "fields": ["2026-12-02T08:00:34.677+0100", "ERROR", "server/http.go:88"], "message": "retrying connection\t{\"id\": 34}"}
+{"lines": [36, 36], "raw": false, "fields": ["2026-12-02T08:00:35.550+0100", "WARN", "server/http.go:88"], "message": "cache miss"}
+{"lines": [37, 37], "raw": false, "fields": ["2026-12-02T08:00:36.774+0100", "INFO", "store/pg.go:142"], "message": "worker started"}
+{"lines": [38, 38], "raw": false, "fields": ["2026-12-02T08:00:37.557+0100", "WARN", "store/pg.go:142"], "message": "cache miss\t{\"id\": 37}"}
+{"lines": [39, 39], "raw": false, "fields": ["2026-12-02T08:00:38.354+0100", "INFO", "store/pg.go:142"], "message": "cache miss"}
+{"lines": [40, 40], "raw": false, "fields": ["2026-12-02T08:00:39.742+0100", "INFO", "server/http.go:88"], "message": "worker started"}
+{"lines": [41, 41], "raw": false, "fields": ["2026-12-02T08:00:40.958+0100", "INFO", "server/http.go:88"], "message": "cache miss\t{\"id\": 40}"}
+{"lines": [42, 42], "raw": false, "fields": ["2026-12-02T08:00:41.608+0100", "INFO", "store/pg.go:142"], "message": "request served\t{\"id\": 41}"}
+{"lines": [43, 43], "raw": false, "fields": ["2026-12-02T08:00:42.045+0100", "WARN", "store/pg.go:142"], "message": "cache miss\t{\"id\": 42}"}
+{"lines": [44, 44], "raw": false, "fields": ["2026-12-02T08:00:43.772+0100", "INFO", "server/http.go:88"], "message": "retrying connection\t{\"id\": 43}"}
+{"lines": [45, 45], "raw": false, "fields": ["2026-12-02T08:00:44.938+0100", "ERROR", "store/pg.go:142"], "message": "retrying connection\t{\"id\": 44}"}
+{"lines": [46, 46], "raw": false, "fields": ["2026-12-02T08:00:45.897+0100", "INFO", "server/http.go:88"], "message": "worker started\t{\"id\": 45}"}
+{"lines": [47, 47], "raw": false, "fields": ["2026-12-02T08:00:46.062+0100", "ERROR", "server/http.go:88"], "message": "worker started\t{\"id\": 46}"}
+{"lines": [48, 48], "raw": false, "fields": ["2026-12-02T08:00:47.048+0100", "DEBUG", "store/pg.go:142"], "message": "retrying connection"}
+{"lines": [49, 49], "raw": false, "fields": ["2026-12-02T08:00:48.418+0100", "INFO", "store/pg.go:142"], "message": "worker started\t{\"id\": 48}"}
+{"lines": [50, 50], "raw": false, "fields": ["2026-12-02T08:00:49.550+0100", "WARN", "server/http.go:88"], "message": "cache miss\t{\"id\": 49}"}
+{"lines": [51, 51], "raw": false, "fields": ["2026-12-02T08:00:50.724+0100", "INFO", "store/pg.go:142"], "message": "request served\t{\"id\": 50}"}
+{"lines": [52, 52], "raw": false, "fields": ["2026-12-02T08:00:51.991+0100", "WARN", "server/http.go:88"], "message": "worker started\t{\"id\": 51}"}
+{"lines": [53, 53], "raw": false, "fields": ["2026-12-02T08:00:52.208+0100", "DEBUG", "server/http.go:88"], "message": "worker started"}
+{"lines": [54, 54], "raw": false, "fields": ["2026-12-02T08:00:53.094+0100", "ERROR", "server/http.go:88"], "message": "request served\t{\"id\": 53}"}
+{"lines": [55, 55], "raw": false, "fields": ["2026-12-02T08:00:54.689+0100", "ERROR", "server/http.go:88"], "message": "request served\t{\"id\": 54}"}
+{"lines": [56, 56], "raw": false, "fields": ["2026-12-02T08:00:55.779+0100", "ERROR", "server/http.go:88"], "message": "worker started\t{\"id\": 55}"}
+{"lines": [57, 57], "raw": false, "fields": ["2026-12-02T08:00:56.928+0100", "DEBUG", "store/pg.go:142"], "message": "request served\t{\"id\": 56}"}
+{"lines": [58, 58], "raw": false, "fields": ["2026-12-02T08:00:57.194+0100", "INFO", "store/pg.go:142"], "message": "cache miss"}
+{"lines": [59, 59], "raw": false, "fields": ["2026-12-02T08:00:58.720+0100", "INFO", "store/pg.go:142"], "message": "cache miss\t{\"id\": 58}"}
+{"lines": [60, 60], "raw": false, "fields": ["2026-12-02T08:00:59.794+0100", "DEBUG", "store/pg.go:142"], "message": "worker started\t{\"id\": 59}"}
+{"lines": [61, 61], "raw": false, "fields": ["2026-12-02T08:01:00.367+0100", "DEBUG", "store/pg.go:142"], "message": "retrying connection\t{\"id\": 60}"}
+{"lines": [62, 62], "raw": false, "fields": ["2026-12-02T08:01:01.509+0100", "WARN", "server/http.go:88"], "message": "worker started"}
+{"lines": [63, 63], "raw": false, "fields": ["2026-12-02T08:01:02.327+0100", "INFO", "store/pg.go:142"], "message": "retrying connection\t{\"id\": 62}"}
+{"lines": [64, 64], "raw": false, "fields": ["2026-12-02T08:01:03.576+0100", "INFO", "server/http.go:88"], "message": "request served\t{\"id\": 63}"}
+{"lines": [65, 65], "raw": false, "fields": ["2026-12-02T08:01:04.957+0100", "ERROR", "store/pg.go:142"], "message": "retrying connection\t{\"id\": 64}"}
+{"lines": [66, 66], "raw": false, "fields": ["2026-12-02T08:01:05.337+0100", "INFO", "store/pg.go:142"], "message": "cache miss\t{\"id\": 65}"}
+{"lines": [67, 67], "raw": false, "fields": ["2026-12-02T08:01:06.670+0100", "DEBUG", "store/pg.go:142"], "message": "worker started"}
+{"lines": [68, 68], "raw": false, "fields": ["2026-12-02T08:01:07.657+0100", "WARN", "store/pg.go:142"], "message": "cache miss"}
+{"lines": [69, 69], "raw": false, "fields": ["2026-12-02T08:01:08.360+0100", "INFO", "server/http.go:88"], "message": "worker started\t{\"id\": 68}"}
+{"lines": [70, 70], "raw": false, "fields": ["2026-12-02T08:01:09.910+0100", "ERROR", "server/http.go:88"], "message": "request served"}
+{"lines": [71, 71], "raw": false, "fields": ["2026-12-02T08:01:10.076+0100", "INFO", "server/http.go:88"], "message": "worker started\t{\"id\": 70}"}
+{"lines": [72, 72], "raw": false, "fields": ["2026-12-02T08:01:11.645+0100", "INFO", "server/http.go:88"], "message": "cache miss\t{\"id\": 71}"}
+{"lines": [73, 73], "raw": false, "fields": ["2026-12-02T08:01:12.517+0100", "WARN", "store/pg.go:142"], "message": "request served"}
+{"lines": [74, 74], "raw": false, "fields": ["2026-12-02T08:01:13.682+0100", "ERROR", "store/pg.go:142"], "message": "worker started\t{\"id\": 73}"}
+{"lines": [75, 75], "raw": false, "fields": ["2026-12-02T08:01:14.544+0100", "ERROR", "store/pg.go:142"], "message": "request served\t{\"id\": 74}"}
+{"lines": [76, 76], "raw": false, "fields": ["2026-12-02T08:01:15.739+0100", "DEBUG", "store/pg.go:142"], "message": "request served\t{\"id\": 75}"}
+{"lines": [77, 77], "raw": false, "fields": ["2026-12-02T08:01:16.714+0100", "WARN", "server/http.go:88"], "message": "request served"}
+{"lines": [78, 78], "raw": false, "fields": ["2026-12-02T08:01:17.536+0100", "INFO", "server/http.go:88"], "message": "cache miss"}
+{"lines": [79, 79], "raw": false, "fields": ["2026-12-02T08:01:18.258+0100", "DEBUG", "store/pg.go:142"], "message": "worker started\t{\"id\": 78}"}
+{"lines": [80, 80], "raw": false, "fields": ["2026-12-02T08:01:19.982+0100", "WARN", "store/pg.go:142"], "message": "cache miss"}
+{"lines": [81, 81], "raw": false, "fields": ["2026-12-02T08:01:20.231+0100", "DEBUG", "server/http.go:88"], "message": "request served\t{\"id\": 80}"}
+{"lines": [82, 82], "raw": false, "fields": ["2026-12-02T08:01:21.388+0100", "WARN", "store/pg.go:142"], "message": "request served"}
+{"lines": [83, 83], "raw": false, "fields": ["2026-12-02T08:01:22.719+0100", "INFO", "server/http.go:88"], "message": "worker started"}
+{"lines": [84, 84], "raw": false, "fields": ["2026-12-02T08:01:23.660+0100", "DEBUG", "server/http.go:88"], "message": "request served\t{\"id\": 83}"}
+{"lines": [85, 85], "raw": false, "fields": ["2026-12-02T08:01:24.922+0100", "ERROR", "store/pg.go:142"], "message": "retrying connection\t{\"id\": 84}"}
+{"lines": [86, 86], "raw": false, "fields": ["2026-12-02T08:01:25.076+0100", "DEBUG", "server/http.go:88"], "message": "cache miss"}
+{"lines": [87, 87], "raw": false, "fields": ["2026-12-02T08:01:26.322+0100", "INFO", "server/http.go:88"], "message": "cache miss"}
+{"lines": [88, 88], "raw": false, "fields": ["2026-12-02T08:01:27.729+0100", "WARN", "server/http.go:88"], "message": "retrying connection\t{\"id\": 87}"}
+{"lines": [89, 89], "raw": false, "fields": ["2026-12-02T08:01:28.246+0100", "ERROR", "store/pg.go:142"], "message": "retrying connection\t{\"id\": 88}"}
+{"lines": [90, 90], "raw": false, "fields": ["2026-12-02T08:01:29.757+0100", "INFO", "server/http.go:88"], "message": "retrying connection\t{\"id\": 89}"}
+{"lines": [91, 91], "raw": false, "fields": ["2026-12-02T08:01:30.447+0100", "INFO", "server/http.go:88"], "message": "retrying connection"}
+{"lines": [92, 92], "raw": false, "fields": ["2026-12-02T08:01:31.628+0100", "ERROR", "store/pg.go:142"], "message": "retrying connection\t{\"id\": 91}"}
+{"lines": [93, 93], "raw": false, "fields": ["2026-12-02T08:01:32.279+0100", "WARN", "store/pg.go:142"], "message": "cache miss\t{\"id\": 92}"}
+{"lines": [94, 94], "raw": false, "fields": ["2026-12-02T08:01:33.963+0100", "WARN", "store/pg.go:142"], "message": "cache miss"}
+{"lines": [95, 95], "raw": false, "fields": ["2026-12-02T08:01:34.676+0100", "WARN", "server/http.go:88"], "message": "retrying connection"}
+{"lines": [96, 96], "raw": false, "fields": ["2026-12-02T08:01:35.730+0100", "INFO", "server/http.go:88"], "message": "retrying connection\t{\"id\": 95}"}
+{"lines": [97, 97], "raw": false, "fields": ["2026-12-02T08:01:36.728+0100", "INFO", "store/pg.go:142"], "message": "retrying connection\t{\"id\": 96}"}
+{"lines": [98, 98], "raw": false, "fields": ["2026-12-02T08:01:37.093+0100", "INFO", "store/pg.go:142"], "message": "worker started\t{\"id\": 97}"}
+{"lines": [99, 99], "raw": false, "fields": ["2026-12-02T08:01:38.276+0100", "INFO", "server/http.go:88"], "message": "request served\t{\"id\": 98}"}
+{"lines": [100, 100], "raw": false, "fields": ["2026-12-02T08:01:39.459+0100", "ERROR", "store/pg.go:142"], "message": "request served\t{\"id\": 99}"}
+{"lines": [101, 101], "raw": false, "fields": ["2026-12-02T08:01:40.362+0100", "ERROR", "server/http.go:88"], "message": "retrying connection"}
+{"lines": [102, 102], "raw": false, "fields": ["2026-12-02T08:01:41.012+0100", "DEBUG", "store/pg.go:142"], "message": "worker started"}
+{"lines": [103, 103], "raw": false, "fields": ["2026-12-02T08:01:42.742+0100", "ERROR", "server/http.go:88"], "message": "cache miss"}
+{"lines": [104, 104], "raw": false, "fields": ["2026-12-02T08:01:43.173+0100", "INFO", "store/pg.go:142"], "message": "retrying connection\t{\"id\": 103}"}
+{"lines": [105, 105], "raw": false, "fields": ["2026-12-02T08:01:44.149+0100", "INFO", "server/http.go:88"], "message": "worker started\t{\"id\": 104}"}
+{"lines": [106, 106], "raw": false, "fields": ["2026-12-02T08:01:45.306+0100", "WARN", "server/http.go:88"], "message": "retrying connection\t{\"id\": 105}"}
+{"lines": [107, 107], "raw": false, "fields": ["2026-12-02T08:01:46.252+0100", "WARN", "server/http.go:88"], "message": "worker started\t{\"id\": 106}"}
+{"lines": [108, 108], "raw": false, "fields": ["2026-12-02T08:01:47.311+0100", "INFO", "store/pg.go:142"], "message": "retrying connection"}
+{"lines": [109, 109], "raw": false, "fields": ["2026-12-02T08:01:48.389+0100", "DEBUG", "store/pg.go:142"], "message": "retrying connection\t{\"id\": 108}"}
+{"lines": [110, 110], "raw": false, "fields": ["2026-12-02T08:01:49.843+0100", "ERROR", "server/http.go:88"], "message": "retrying connection\t{\"id\": 109}"}
+{"lines": [111, 111], "raw": false, "fields": ["2026-12-02T08:01:50.970+0100", "INFO", "store/pg.go:142"], "message": "retrying connection\t{\"id\": 110}"}
+{"lines": [112, 112], "raw": false, "fields": ["2026-12-02T08:01:51.407+0100", "DEBUG", "store/pg.go:142"], "message": "worker started"}
+{"lines": [113, 113], "raw": false, "fields": ["2026-12-02T08:01:52.800+0100", "INFO", "store/pg.go:142"], "message": "worker started\t{\"id\": 112}"}
+{"lines": [114, 114], "raw": false, "fields": ["2026-12-02T08:01:53.804+0100", "WARN", "store/pg.go:142"], "message": "request served"}
+{"lines": [115, 115], "raw": false, "fields": ["2026-12-02T08:01:54.204+0100", "ERROR", "server/http.go:88"], "message": "request served"}
+{"lines": [116, 116], "raw": false, "fields": ["2026-12-02T08:01:55.472+0100", "INFO", "store/pg.go:142"], "message": "retrying connection"}
+{"lines": [117, 117], "raw": false, "fields": ["2026-12-02T08:01:56.070+0100", "WARN", "store/pg.go:142"], "message": "cache miss"}
+{"lines": [118, 118], "raw": false, "fields": ["2026-12-02T08:01:57.247+0100", "DEBUG", "server/http.go:88"], "message": "worker started"}
+{"lines": [119, 119], "raw": false, "fields": ["2026-12-02T08:01:58.075+0100", "WARN", "store/pg.go:142"], "message": "worker started\t{\"id\": 118}"}
+{"lines": [120, 120], "raw": false, "fields": ["2026-12-02T08:01:59.945+0100", "WARN", "server/http.go:88"], "message": "retrying connection"}
+{"lines": [121, 121], "raw": false, "fields": ["2026-12-02T08:02:00.831+0100", "ERROR", "server/http.go:88"], "message": "request served"}
+{"lines": [122, 122], "raw": false, "fields": ["2026-12-02T08:02:01.673+0100", "DEBUG", "server/http.go:88"], "message": "request served\t{\"id\": 121}"}
+{"lines": [123, 123], "raw": false, "fields": ["2026-12-02T08:02:02.660+0100", "WARN", "store/pg.go:142"], "message": "worker started\t{\"id\": 122}"}
+{"lines": [124, 124], "raw": false, "fields": ["2026-12-02T08:02:03.100+0100", "DEBUG", "server/http.go:88"], "message": "cache miss\t{\"id\": 123}"}
+{"lines": [125, 125], "raw": false, "fields": ["2026-12-02T08:02:04.400+0100", "WARN", "server/http.go:88"], "message": "retrying connection"}
+{"lines": [126, 126], "raw": false, "fields": ["2026-12-02T08:02:05.494+0100", "INFO", "store/pg.go:142"], "message": "worker started"}
+{"lines": [127, 127], "raw": false, "fields": ["2026-12-02T08:02:06.087+0100", "INFO", "server/http.go:88"], "message": "retrying connection\t{\"id\": 126}"}
+{"lines": [128, 128], "raw": false, "fields": ["2026-12-02T08:02:07.466+0100", "INFO", "store/pg.go:142"], "message": "retrying connection\t{\"id\": 127}"}
+{"lines": [129, 129], "raw": false, "fields": ["2026-12-02T08:02:08.448+0100", "WARN", "store/pg.go:142"], "message": "request served\t{\"id\": 128}"}
+{"lines": [130, 130], "raw": false, "fields": ["2026-12-02T08:02:09.829+0100", "INFO", "server/http.go:88"], "message": "retrying connection"}
+{"lines": [131, 131], "raw": false, "fields": ["2026-12-02T08:02:10.693+0100", "INFO", "server/http.go:88"], "message": "cache miss\t{\"id\": 130}"}
+{"lines": [132, 132], "raw": false, "fields": ["2026-12-02T08:02:11.338+0100", "ERROR", "store/pg.go:142"], "message": "worker started\t{\"id\": 131}"}
+{"lines": [133, 133], "raw": false, "fields": ["2026-12-02T08:02:12.414+0100", "INFO", "server/http.go:88"], "message": "worker started\t{\"id\": 132}"}
+{"lines": [134, 134], "raw": false, "fields": ["2026-12-02T08:02:13.755+0100", "ERROR", "server/http.go:88"], "message": "worker started\t{\"id\": 133}"}
+{"lines": [135, 135], "raw": false, "fields": ["2026-12-02T08:02:14.398+0100", "INFO", "server/http.go:88"], "message": "cache miss\t{\"id\": 134}"}
+{"lines": [136, 136], "raw": false, "fields": ["2026-12-02T08:02:15.720+0100", "INFO", "server/http.go:88"], "message": "cache miss\t{\"id\": 135}"}
+{"lines": [137, 137], "raw": false, "fields": ["2026-12-02T08:02:16.201+0100", "WARN", "server/http.go:88"], "message": "retrying connection"}
+{"lines": [138, 138], "raw": false, "fields": ["2026-12-02T08:02:17.501+0100", "ERROR", "store/pg.go:142"], "message": "worker started"}
+{"lines": [139, 139], "raw": false, "fields": ["2026-12-02T08:02:18.601+0100", "INFO", "store/pg.go:142"], "message": "retrying connection"}
+{"lines": [140, 140], "raw": false, "fields": ["2026-12-02T08:02:19.632+0100", "INFO", "store/pg.go:142"], "message": "request served"}
+{"lines": [141, 141], "raw": false, "fields": ["2026-12-02T08:02:20.320+0100", "INFO", "server/http.go:88"], "message": "retrying connection\t{\"id\": 140}"}
+{"lines": [142, 142], "raw": false, "fields": ["2026-12-02T08:02:21.382+0100", "INFO", "store/pg.go:142"], "message": "worker started\t{\"id\": 141}"}
+{"lines": [143, 143], "raw": false, "fields": ["2026-12-02T08:02:22.588+0100", "WARN", "store/pg.go:142"], "message": "cache miss\t{\"id\": 142}"}
+{"lines": [144, 144], "raw": false, "fields": ["2026-12-02T08:02:23.550+0100", "INFO", "server/http.go:88"], "message": "worker started\t{\"id\": 143}"}
+{"lines": [145, 145], "raw": false, "fields": ["2026-12-02T08:02:24.191+0100", "DEBUG", "store/pg.go:142"], "message": "request served"}
+{"lines": [146, 146], "raw": false, "fields": ["2026-12-02T08:02:25.974+0100", "INFO", "store/pg.go:142"], "message": "cache miss\t{\"id\": 145}"}
+{"lines": [147, 147], "raw": false, "fields": ["2026-12-02T08:02:26.393+0100", "ERROR", "store/pg.go:142"], "message": "worker started"}
+{"lines": [148, 148], "raw": false, "fields": ["2026-12-02T08:02:27.425+0100", "WARN", "store/pg.go:142"], "message": "cache miss\t{\"id\": 147}"}
+{"lines": [149, 149], "raw": false, "fields": ["2026-12-02T08:02:28.031+0100", "INFO", "store/pg.go:142"], "message": "request served\t{\"id\": 148}"}
+{"lines": [150, 150], "raw": false, "fields": ["2026-12-02T08:02:29.550+0100", "DEBUG", "server/http.go:88"], "message": "worker started\t{\"id\": 149}"}
+{"lines": [151, 151], "raw": false, "fields": ["2026-12-02T08:02:30.791+0100", "WARN", "server/http.go:88"], "message": "request served\t{\"id\": 150}"}
+{"lines": [152, 152], "raw": false, "fields": ["2026-12-02T08:02:31.556+0100", "DEBUG", "server/http.go:88"], "message": "worker started\t{\"id\": 151}"}
+{"lines": [153, 153], "raw": false, "fields": ["2026-12-02T08:02:32.435+0100", "INFO", "server/http.go:88"], "message": "retrying connection"}
+{"lines": [154, 154], "raw": false, "fields": ["2026-12-02T08:02:33.033+0100", "WARN", "store/pg.go:142"], "message": "retrying connection"}
+{"lines": [155, 155], "raw": false, "fields": ["2026-12-02T08:02:34.089+0100", "WARN", "server/http.go:88"], "message": "cache miss\t{\"id\": 154}"}
+{"lines": [156, 156], "raw": false, "fields": ["2026-12-02T08:02:35.755+0100", "ERROR", "store/pg.go:142"], "message": "worker started\t{\"id\": 155}"}
+{"lines": [157, 157], "raw": false, "fields": ["2026-12-02T08:02:36.142+0100", "INFO", "server/http.go:88"], "message": "request served\t{\"id\": 156}"}
+{"lines": [158, 158], "raw": false, "fields": ["2026-12-02T08:02:37.545+0100", "DEBUG", "server/http.go:88"], "message": "retrying connection"}
+{"lines": [159, 159], "raw": false, "fields": ["2026-12-02T08:02:38.299+0100", "DEBUG", "store/pg.go:142"], "message": "request served\t{\"id\": 158}"}
+{"lines": [160, 160], "raw": false, "fields": ["2026-12-02T08:02:39.768+0100", "WARN", "server/http.go:88"], "message": "retrying connection"}
+{"lines": [161, 161], "raw": false, "fields": ["2026-12-02T08:02:40.129+0100", "INFO", "server/http.go:88"], "message": "cache miss"}
+{"lines": [162, 162], "raw": false, "fields": ["2026-12-02T08:02:41.848+0100", "INFO", "store/pg.go:142"], "message": "worker started\t{\"id\": 161}"}
+{"lines": [163, 163], "raw": false, "fields": ["2026-12-02T08:02:42.647+0100", "DEBUG", "store/pg.go:142"], "message": "worker started\t{\"id\": 162}"}
+{"lines": [164, 164], "raw": false, "fields": ["2026-12-02T08:02:43.648+0100", "INFO", "store/pg.go:142"], "message": "retrying connection"}
+{"lines": [165, 165], "raw": false, "fields": ["2026-12-02T08:02:44.898+0100", "DEBUG", "store/pg.go:142"], "message": "worker started\t{\"id\": 164}"}
+{"lines": [166, 166], "raw": false, "fields": ["2026-12-02T08:02:45.002+0100", "INFO", "store/pg.go:142"], "message": "retrying connection"}
+{"lines": [167, 167], "raw": false, "fields": ["2026-12-02T08:02:46.814+0100", "ERROR", "store/pg.go:142"], "message": "cache miss"}
+{"lines": [168, 168], "raw": false, "fields": ["2026-12-02T08:02:47.844+0100", "INFO", "store/pg.go:142"], "message": "retrying connection\t{\"id\": 167}"}
+{"lines": [169, 169], "raw": false, "fields": ["2026-12-02T08:02:48.290+0100", "DEBUG", "server/http.go:88"], "message": "worker started"}
+{"lines": [170, 170], "raw": false, "fields": ["2026-12-02T08:02:49.915+0100", "INFO", "server/http.go:88"], "message": "request served"}
+{"lines": [171, 171], "raw": false, "fields": ["2026-12-02T08:02:50.856+0100", "WARN", "server/http.go:88"], "message": "request served"}
+{"lines": [172, 172], "raw": false, "fields": ["2026-12-02T08:02:51.161+0100", "WARN", "store/pg.go:142"], "message": "request served"}
+{"lines": [173, 173], "raw": false, "fields": ["2026-12-02T08:02:52.438+0100", "INFO", "server/http.go:88"], "message": "retrying connection\t{\"id\": 172}"}
+{"lines": [174, 174], "raw": false, "fields": ["2026-12-02T08:02:53.955+0100", "DEBUG", "server/http.go:88"], "message": "retrying connection\t{\"id\": 173}"}
+{"lines": [175, 175], "raw": false, "fields": ["2026-12-02T08:02:54.380+0100", "INFO", "server/http.go:88"], "message": "worker started"}
+{"lines": [176, 176], "raw": false, "fields": ["2026-12-02T08:02:55.743+0100", "INFO", "store/pg.go:142"], "message": "request served"}
+{"lines": [177, 177], "raw": false, "fields": ["2026-12-02T08:02:56.001+0100", "INFO", "store/pg.go:142"], "message": "request served\t{\"id\": 176}"}
+{"lines": [178, 178], "raw": false, "fields": ["2026-12-02T08:02:57.231+0100", "ERROR", "store/pg.go:142"], "message": "request served\t{\"id\": 177}"}
+{"lines": [179, 179], "raw": false, "fields": ["2026-12-02T08:02:58.351+0100", "INFO", "store/pg.go:142"], "message": "cache miss\t{\"id\": 178}"}
+{"lines": [180, 180], "raw": false, "fields": ["2026-12-02T08:02:59.234+0100", "WARN", "server/http.go:88"], "message": "request served\t{\"id\": 179}"}
+{"lines": [181, 181], "raw": false, "fields": ["2026-12-02T08:03:00.376+0100", "DEBUG", "server/http.go:88"], "message": "worker started"}
+{"lines": [182, 182], "raw": false, "fields": ["2026-12-02T08:03:01.771+0100", "INFO", "server/http.go:88"], "message": "request served\t{\"id\": 181}"}
+{"lines": [183, 183], "raw": false, "fields": ["2026-12-02T08:03:02.008+0100", "ERROR", "server/http.go:88"], "message": "worker started\t{\"id\": 182}"}
+{"lines": [184, 184], "raw": false, "fields": ["2026-12-02T08:03:03.218+0100", "INFO", "store/pg.go:142"], "message": "worker started"}
+{"lines": [185, 185], "raw": false, "fields": ["2026-12-02T08:03:04.088+0100", "INFO", "server/http.go:88"], "message": "request served\t{\"id\": 184}"}
+{"lines": [186, 186], "raw": false, "fields": ["2026-12-02T08:03:05.393+0100", "DEBUG", "store/pg.go:142"], "message": "retrying connection"}
+{"lines": [187, 187], "raw": false, "fields": ["2026-12-02T08:03:06.253+0100", "DEBUG", "server/http.go:88"], "message": "cache miss\t{\"id\": 186}"}
+{"lines": [188, 188], "raw": false, "fields": ["2026-12-02T08:03:07.614+0100", "ERROR", "store/pg.go:142"], "message": "request served"}
+{"lines": [189, 189], "raw": false, "fields": ["2026-12-02T08:03:08.674+0100", "DEBUG", "server/http.go:88"], "message": "cache miss"}
+{"lines": [190, 190], "raw": false, "fields": ["2026-12-02T08:03:09.302+0100", "INFO", "server/http.go:88"], "message": "worker started\t{\"id\": 189}"}
+{"lines": [191, 191], "raw": false, "fields": ["2026-12-02T08:03:10.246+0100", "WARN", "server/http.go:88"], "message": "request served"}
+{"lines": [192, 192], "raw": false, "fields": ["2026-12-02T08:03:11.956+0100", "DEBUG", "server/http.go:88"], "message": "worker started"}
+{"lines": [193, 193], "raw": false, "fields": ["2026-12-02T08:03:12.582+0100", "WARN", "store/pg.go:142"], "message": "cache miss"}
+{"lines": [194, 194], "raw": false, "fields": ["2026-12-02T08:03:13.977+0100", "INFO", "server/http.go:88"], "message": "request served\t{\"id\": 193}"}
+{"lines": [195, 195], "raw": false, "fields": ["2026-12-02T08:03:14.220+0100", "INFO", "server/http.go:88"], "message": "worker started\t{\"id\": 194}"}
+{"lines": [196, 196], "raw": false, "fields": ["2026-12-02T08:03:15.643+0100", "ERROR", "store/pg.go:142"], "message": "worker started"}
+{"lines": [197, 197], "raw": false, "fields": ["2026-12-02T08:03:16.084+0100", "ERROR", "server/http.go:88"], "message": "retrying connection\t{\"id\": 196}"}
+{"lines": [198, 198], "raw": false, "fields": ["2026-12-02T08:03:17.080+0100", "ERROR", "server/http.go:88"], "message": "cache miss\t{\"id\": 197}"}
+{"lines": [199, 199], "raw": false, "fields": ["2026-12-02T08:03:18.400+0100", "ERROR", "server/http.go:88"], "message": "retrying connection"}
+{"lines": [200, 200], "raw": false, "fields": ["2026-12-02T08:03:19.747+0100", "INFO", "server/http.go:88"], "message": "cache miss\t{\"id\": 199}"}
+{"lines": [201, 201], "raw": false, "fields": ["2026-12-02T08:03:20.444+0100", "INFO", "store/pg.go:142"], "message": "request served\t{\"id\": 200}"}
+{"lines": [202, 202], "raw": false, "fields": ["2026-12-02T08:03:21.759+0100", "INFO", "server/http.go:88"], "message": "request served"}
+{"lines": [203, 203], "raw": false, "fields": ["2026-12-02T08:03:22.718+0100", "INFO", "server/http.go:88"], "message": "worker started"}
+{"lines": [204, 204], "raw": false, "fields": ["2026-12-02T08:03:23.535+0100", "ERROR", "store/pg.go:142"], "message": "cache miss\t{\"id\": 203}"}
+{"lines": [205, 205], "raw": false, "fields": ["2026-12-02T08:03:24.767+0100", "DEBUG", "server/http.go:88"], "message": "request served\t{\"id\": 204}"}
+{"lines": [206, 206], "raw": false, "fields": ["2026-12-02T08:03:25.439+0100", "DEBUG", "server/http.go:88"], "message": "retrying connection"}
+{"lines": [207, 207], "raw": false, "fields": ["2026-12-02T08:03:26.590+0100", "INFO", "store/pg.go:142"], "message": "worker started\t{\"id\": 206}"}
+{"lines": [208, 208], "raw": false, "fields": ["2026-12-02T08:03:27.056+0100", "WARN", "server/http.go:88"], "message": "retrying connection\t{\"id\": 207}"}
+{"lines": [209, 209], "raw": false, "fields": ["2026-12-02T08:03:28.791+0100", "INFO", "server/http.go:88"], "message": "cache miss"}
+{"lines": [210, 210], "raw": false, "fields": ["2026-12-02T08:03:29.002+0100", "INFO", "server/http.go:88"], "message": "cache miss\t{\"id\": 209}"}
+{"lines": [211, 211], "raw": false, "fields": ["2026-12-02T08:03:30.372+0100", "WARN", "server/http.go:88"], "message": "cache miss"}
+{"lines": [212, 212], "raw": false, "fields": ["2026-12-02T08:03:31.878+0100", "INFO", "store/pg.go:142"], "message": "cache miss\t{\"id\": 211}"}
+{"lines": [213, 213], "raw": false, "fields": ["2026-12-02T08:03:32.426+0100", "DEBUG", "store/pg.go:142"], "message": "request served\t{\"id\": 212}"}
+{"lines": [214, 214], "raw": false, "fields": ["2026-12-02T08:03:33.122+0100", "ERROR", "server/http.go:88"], "message": "cache miss\t{\"id\": 213}"}
+{"lines": [215, 215], "raw": false, "fields": ["2026-12-02T08:03:34.528+0100", "INFO", "store/pg.go:142"], "message": "request served"}
+{"lines": [216, 216], "raw": false, "fields": ["2026-12-02T08:03:35.886+0100", "DEBUG", "store/pg.go:142"], "message": "retrying connection\t{\"id\": 215}"}
+{"lines": [217, 217], "raw": false, "fields": ["2026-12-02T08:03:36.467+0100", "INFO", "store/pg.go:142"], "message": "cache miss\t{\"id\": 216}"}
+{"lines": [218, 218], "raw": false, "fields": ["2026-12-02T08:03:37.803+0100", "DEBUG", "server/http.go:88"], "message": "worker started\t{\"id\": 217}"}
+{"lines": [219, 219], "raw": false, "fields": ["2026-12-02T08:03:38.995+0100", "WARN", "server/http.go:88"], "message": "cache miss\t{\"id\": 218}"}
+{"lines": [220, 220], "raw": false, "fields": ["2026-12-02T08:03:39.954+0100", "WARN", "server/http.go:88"], "message": "cache miss\t{\"id\": 219}"}
+{"lines": [221, 221], "raw": false, "fields": ["2026-12-02T08:03:40.651+0100", "INFO", "store/pg.go:142"], "message": "request served"}
+{"lines": [222, 222], "raw": false, "fields": ["2026-12-02T08:03:41.385+0100", "DEBUG", "server/http.go:88"], "message": "cache miss\t{\"id\": 221}"}
+{"lines": [223, 223], "raw": false, "fields": ["2026-12-02T08:03:42.243+0100", "WARN", "store/pg.go:142"], "message": "request served"}
+{"lines": [224, 224], "raw": false, "fields": ["2026-12-02T08:03:43.145+0100", "DEBUG", "server/http.go:88"], "message": "request served"}
+{"lines": [225, 225], "raw": false, "fields": ["2026-12-02T08:03:44.918+0100", "ERROR", "store/pg.go:142"], "message": "retrying connection\t{\"id\": 224}"}
+{"lines": [226, 226], "raw": false, "fields": ["2026-12-02T08:03:45.765+0100", "INFO", "server/http.go:88"], "message": "cache miss"}
+{"lines": [227, 227], "raw": false, "fields": ["2026-12-02T08:03:46.403+0100", "INFO", "server/http.go:88"], "message": "worker started"}
+{"lines": [228, 228], "raw": false, "fields": ["2026-12-02T08:03:47.133+0100", "INFO", "store/pg.go:142"], "message": "retrying connection"}
+{"lines": [229, 229], "raw": false, "fields": ["2026-12-02T08:03:48.948+0100", "WARN", "store/pg.go:142"], "message": "retrying connection\t{\"id\": 228}"}
+{"lines": [230, 230], "raw": false, "fields": ["2026-12-02T08:03:49.239+0100", "INFO", "server/http.go:88"], "message": "cache miss"}
+{"lines": [231, 231], "raw": false, "fields": ["2026-12-02T08:03:50.598+0100", "INFO", "server/http.go:88"], "message": "request served\t{\"id\": 230}"}
+{"lines": [232, 232], "raw": false, "fields": ["2026-12-02T08:03:51.477+0100", "DEBUG", "store/pg.go:142"], "message": "request served\t{\"id\": 231}"}
+{"lines": [233, 233], "raw": false, "fields": ["2026-12-02T08:03:52.987+0100", "INFO", "store/pg.go:142"], "message": "retrying connection\t{\"id\": 232}"}
+{"lines": [234, 234], "raw": false, "fields": ["2026-12-02T08:03:53.872+0100", "INFO", "server/http.go:88"], "message": "cache miss"}
+{"lines": [235, 235], "raw": false, "fields": ["2026-12-02T08:03:54.311+0100", "ERROR", "server/http.go:88"], "message": "cache miss"}
+{"lines": [236, 236], "raw": false, "fields": ["2026-12-02T08:03:55.335+0100", "INFO", "server/http.go:88"], "message": "cache miss"}
+{"lines": [237, 237], "raw": false, "fields": ["2026-12-02T08:03:56.405+0100", "ERROR", "server/http.go:88"], "message": "retrying connection\t{\"id\": 236}"}
+{"lines": [238, 238], "raw": false, "fields": ["2026-12-02T08:03:57.178+0100", "INFO", "store/pg.go:142"], "message": "worker started\t{\"id\": 237}"}
+{"lines": [239, 239], "raw": false, "fields": ["2026-12-02T08:03:58.563+0100", "INFO", "server/http.go:88"], "message": "worker started\t{\"id\": 238}"}
+{"lines": [240, 240], "raw": false, "fields": ["2026-12-02T08:03:59.812+0100", "INFO", "server/http.go:88"], "message": "request served\t{\"id\": 239}"}
+{"lines": [241, 241], "raw": false, "fields": ["2026-12-02T08:04:00.799+0100", "INFO", "server/http.go:88"], "message": "cache miss"}
+{"lines": [242, 242], "raw": false, "fields": ["2026-12-02T08:04:01.381+0100", "INFO", "store/pg.go:142"], "message": "request served\t{\"id\": 241}"}
+{"lines": [243, 243], "raw": false, "fields": ["2026-12-02T08:04:02.066+0100", "INFO", "store/pg.go:142"], "message": "cache miss\t{\"id\": 242}"}
+{"lines": [244, 244], "raw": false, "fields": ["2026-12-02T08:04:03.867+0100", "DEBUG", "server/http.go:88"], "message": "request served"}
+{"lines": [245, 245], "raw": false, "fields": ["2026-12-02T08:04:04.051+0100", "INFO", "store/pg.go:142"], "message": "worker started\t{\"id\": 244}"}
+{"lines": [246, 246], "raw": false, "fields": ["2026-12-02T08:04:05.391+0100", "WARN", "server/http.go:88"], "message": "retrying connection\t{\"id\": 245}"}
+{"lines": [247, 247], "raw": false, "fields": ["2026-12-02T08:04:06.191+0100", "DEBUG", "store/pg.go:142"], "message": "worker started"}
+{"lines": [248, 248], "raw": false, "fields": ["2026-12-02T08:04:07.035+0100", "ERROR", "server/http.go:88"], "message": "retrying connection\t{\"id\": 247}"}
+{"lines": [249, 249], "raw": false, "fields": ["2026-12-02T08:04:08.903+0100", "ERROR", "store/pg.go:142"], "message": "request served\t{\"id\": 248}"}
+{"lines": [250, 250], "raw": false, "fields": ["2026-12-02T08:04:09.392+0100", "INFO", "store/pg.go:142"], "message": "cache miss"}
+{"lines": [251, 251], "raw": false, "fields": ["2026-12-02T08:04:10.816+0100", "ERROR", "server/http.go:88"], "message": "request served"}
+{"lines": [252, 252], "raw": false, "fields": ["2026-12-02T08:04:11.800+0100", "DEBUG", "store/pg.go:142"], "message": "worker started\t{\"id\": 251}"}
+{"lines": [253, 253], "raw": false, "fields": ["2026-12-02T08:04:12.579+0100", "ERROR", "store/pg.go:142"], "message": "worker started\t{\"id\": 252}"}
+{"lines": [254, 254], "raw": false, "fields": ["2026-12-02T08:04:13.026+0100", "DEBUG", "server/http.go:88"], "message": "request served"}
+{"lines": [255, 255], "raw": false, "fields": ["2026-12-02T08:04:14.797+0100", "DEBUG", "server/http.go:88"], "message": "worker started\t{\"id\": 254}"}
+{"lines": [256, 256], "raw": false, "fields": ["2026-12-02T08:04:15.785+0100", "ERROR", "server/http.go:88"], "message": "cache miss\t{\"id\": 255}"}
+{"lines": [257, 257], "raw": false, "fields": ["2026-12-02T08:04:16.672+0100", "INFO", "store/pg.go:142"], "message": "request served"}
+{"lines": [258, 258], "raw": false, "fields": ["2026-12-02T08:04:17.970+0100", "INFO", "store/pg.go:142"], "message": "retrying connection"}
+{"lines": [259, 259], "raw": false, "fields": ["2026-12-02T08:04:18.865+0100", "INFO", "server/http.go:88"], "message": "cache miss\t{\"id\": 258}"}
+{"lines": [260, 260], "raw": false, "fields": ["2026-12-02T08:04:19.825+0100", "DEBUG", "server/http.go:88"], "message": "retrying connection"}
+{"lines": [261, 261], "raw": false, "fields": ["2026-12-02T08:04:20.577+0100", "INFO", "server/http.go:88"], "message": "worker started\t{\"id\": 260}"}
+{"lines": [262, 262], "raw": false, "fields": ["2026-12-02T08:04:21.179+0100", "WARN", "server/http.go:88"], "message": "request served\t{\"id\": 261}"}
+{"lines": [263, 263], "raw": false, "fields": ["2026-12-02T08:04:22.616+0100", "INFO", "server/http.go:88"], "message": "worker started\t{\"id\": 262}"}
+{"lines": [264, 264], "raw": false, "fields": ["2026-12-02T08:04:23.939+0100", "ERROR", "server/http.go:88"], "message": "cache miss\t{\"id\": 263}"}
+{"lines": [265, 265], "raw": false, "fields": ["2026-12-02T08:04:24.181+0100", "DEBUG", "server/http.go:88"], "message": "request served\t{\"id\": 264}"}
+{"lines": [266, 266], "raw": false, "fields": ["2026-12-02T08:04:25.721+0100", "INFO", "server/http.go:88"], "message": "retrying connection"}
+{"lines": [267, 267], "raw": false, "fields": ["2026-12-02T08:04:26.382+0100", "WARN", "server/http.go:88"], "message": "retrying connection\t{\"id\": 266}"}
+{"lines": [268, 268], "raw": false, "fields": ["2026-12-02T08:04:27.139+0100", "INFO", "store/pg.go:142"], "message": "worker started"}
+{"lines": [269, 269], "raw": false, "fields": ["2026-12-02T08:04:28.178+0100", "ERROR", "store/pg.go:142"], "message": "cache miss"}
+{"lines": [270, 270], "raw": false, "fields": ["2026-12-02T08:04:29.834+0100", "INFO", "store/pg.go:142"], "message": "retrying connection"}
+{"lines": [271, 271], "raw": false, "fields": ["2026-12-02T08:04:30.301+0100", "INFO", "server/http.go:88"], "message": "request served"}
+{"lines": [272, 272], "raw": false, "fields": ["2026-12-02T08:04:31.971+0100", "ERROR", "store/pg.go:142"], "message": "request served\t{\"id\": 271}"}
+{"lines": [273, 273], "raw": false, "fields": ["2026-12-02T08:04:32.325+0100", "ERROR", "server/http.go:88"], "message": "request served"}
+{"lines": [274, 274], "raw": false, "fields": ["2026-12-02T08:04:33.144+0100", "DEBUG", "server/http.go:88"], "message": "cache miss\t{\"id\": 273}"}
+{"lines": [275, 275], "raw": false, "fields": ["2026-12-02T08:04:34.327+0100", "INFO", "server/http.go:88"], "message": "retrying connection\t{\"id\": 274}"}
+{"lines": [276, 276], "raw": false, "fields": ["2026-12-02T08:04:35.271+0100", "INFO", "server/http.go:88"], "message": "request served\t{\"id\": 275}"}
+{"lines": [277, 277], "raw": false, "fields": ["2026-12-02T08:04:36.805+0100", "INFO", "server/http.go:88"], "message": "request served\t{\"id\": 276}"}
+{"lines": [278, 278], "raw": false, "fields": ["2026-12-02T08:04:37.750+0100", "WARN", "server/http.go:88"], "message": "worker started\t{\"id\": 277}"}
+{"lines": [279, 279], "raw": false, "fields": ["2026-12-02T08:04:38.387+0100", "DEBUG", "store/pg.go:142"], "message": "request served"}
+{"lines": [280, 280], "raw": false, "fields": ["2026-12-02T08:04:39.807+0100", "ERROR", "server/http.go:88"], "message": "cache miss\t{\"id\": 279}"}
+{"lines": [281, 281], "raw": false, "fields": ["2026-12-02T08:04:40.818+0100", "INFO", "store/pg.go:142"], "message": "request served\t{\"id\": 280}"}
+{"lines": [282, 282], "raw": false, "fields": ["2026-12-02T08:04:41.974+0100", "INFO", "server/http.go:88"], "message": "retrying connection\t{\"id\": 281}"}
+{"lines": [283, 283], "raw": false, "fields": ["2026-12-02T08:04:42.384+0100", "INFO", "server/http.go:88"], "message": "request served\t{\"id\": 282}"}
+{"lines": [284, 284], "raw": false, "fields": ["2026-12-02T08:04:43.628+0100", "WARN", "server/http.go:88"], "message": "worker started"}
+{"lines": [285, 285], "raw": false, "fields": ["2026-12-02T08:04:44.168+0100", "ERROR", "store/pg.go:142"], "message": "cache miss\t{\"id\": 284}"}
+{"lines": [286, 286], "raw": false, "fields": ["2026-12-02T08:04:45.339+0100", "INFO", "server/http.go:88"], "message": "worker started"}
+{"lines": [287, 287], "raw": false, "fields": ["2026-12-02T08:04:46.739+0100", "ERROR", "store/pg.go:142"], "message": "retrying connection\t{\"id\": 286}"}
+{"lines": [288, 288], "raw": false, "fields": ["2026-12-02T08:04:47.098+0100", "INFO", "store/pg.go:142"], "message": "worker started\t{\"id\": 287}"}
+{"lines": [289, 289], "raw": false, "fields": ["2026-12-02T08:04:48.369+0100", "INFO", "store/pg.go:142"], "message": "request served\t{\"id\": 288}"}
+{"lines": [290, 290], "raw": false, "fields": ["2026-12-02T08:04:49.677+0100", "ERROR", "store/pg.go:142"], "message": "cache miss\t{\"id\": 289}"}
+{"lines": [291, 291], "raw": false, "fields": ["2026-12-02T08:04:50.211+0100", "INFO", "store/pg.go:142"], "message": "request served\t{\"id\": 290}"}
+{"lines": [292, 292], "raw": false, "fields": ["2026-12-02T08:04:51.118+0100", "DEBUG", "store/pg.go:142"], "message": "worker started\t{\"id\": 291}"}
+{"lines": [293, 293], "raw": false, "fields": ["2026-12-02T08:04:52.676+0100", "DEBUG", "server/http.go:88"], "message": "worker started\t{\"id\": 292}"}
+{"lines": [294, 294], "raw": false, "fields": ["2026-12-02T08:04:53.906+0100", "WARN", "store/pg.go:142"], "message": "cache miss\t{\"id\": 293}"}
+{"lines": [295, 295], "raw": false, "fields": ["2026-12-02T08:04:54.269+0100", "WARN", "store/pg.go:142"], "message": "retrying connection\t{\"id\": 294}"}
+{"lines": [296, 296], "raw": false, "fields": ["2026-12-02T08:04:55.275+0100", "ERROR", "server/http.go:88"], "message": "cache miss"}
+{"lines": [297, 297], "raw": false, "fields": ["2026-12-02T08:04:56.683+0100", "INFO", "server/http.go:88"], "message": "retrying connection"}
+{"lines": [298, 298], "raw": false, "fields": ["2026-12-02T08:04:57.423+0100", "ERROR", "server/http.go:88"], "message": "request served"}
+{"lines": [299, 299], "raw": false, "fields": ["2026-12-02T08:04:58.838+0100", "ERROR", "store/pg.go:142"], "message": "worker started\t{\"id\": 298}"}
+{"lines": [300, 300], "raw": false, "fields": ["2026-12-02T08:04:59.241+0100", "WARN", "store/pg.go:142"], "message": "request served\t{\"id\": 299}"}

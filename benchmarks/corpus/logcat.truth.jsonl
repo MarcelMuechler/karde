@@ -1,0 +1,41 @@
+{"description": "Android logcat -v threadtime: a 4-digit pid follows a year-less timestamp (#174)"}
+{"lines": [1, 1], "raw": false, "fields": ["12-02 08:00:00.874", "1568", "9226"], "message": "Heartbeat from node-4"}
+{"lines": [2, 2], "raw": false, "fields": ["12-02 08:00:01.123", "8357", "3832"], "message": "Processing payment id=3158"}
+{"lines": [3, 3], "raw": false, "fields": ["12-02 08:00:02.433", "2283", "8133"], "message": "Loaded 2423 node entries"}
+{"lines": [4, 4], "raw": false, "fields": ["12-02 08:00:03.327", "2097", "2425"], "message": "Flushed 6511 bytes to shard"}
+{"lines": [5, 5], "raw": false, "fields": ["12-02 08:00:04.877", "5525", "9514"], "message": "Flushed 9627 bytes to cache"}
+{"lines": [6, 6], "raw": false, "fields": ["12-02 08:00:05.115", "7790", "3451"], "message": "Flushed 9633 bytes to index"}
+{"lines": [7, 7], "raw": false, "fields": ["12-02 08:00:06.947", "2730", "2654"], "message": "Unable to reach shard service, retrying in 24 s"}
+{"lines": [8, 8], "raw": false, "fields": ["12-02 08:00:07.392", "8955", "8750"], "message": "Unable to reach order service, retrying in 13 s"}
+{"lines": [9, 9], "raw": false, "fields": ["12-02 08:00:08.633", "7581", "1635"], "message": "Started token in 13 ms"}
+{"lines": [10, 10], "raw": false, "fields": ["12-02 08:00:09.942", "5400", "7102"], "message": "Cache miss for key token:4966"}
+{"lines": [11, 11], "raw": false, "fields": ["12-02 08:00:10.863", "9054", "2609"], "message": "Heartbeat from node-4"}
+{"lines": [12, 12], "raw": false, "fields": ["12-02 08:00:11.792", "6257", "5414"], "message": "Heartbeat from node-0"}
+{"lines": [13, 13], "raw": false, "fields": ["12-02 08:00:12.192", "8237", "4463"], "message": "Loaded 7938 pool entries"}
+{"lines": [14, 14], "raw": false, "fields": ["12-02 08:00:13.840", "1920", "9442"], "message": "Heartbeat from node-10"}
+{"lines": [15, 15], "raw": false, "fields": ["12-02 08:00:14.138", "9589", "1474"], "message": "Loaded 3289 payment entries"}
+{"lines": [16, 16], "raw": false, "fields": ["12-02 08:00:15.255", "1541", "8478"], "message": "Cache miss for key token:3263"}
+{"lines": [17, 17], "raw": false, "fields": ["12-02 08:00:16.843", "8605", "9275"], "message": "Heartbeat from node-2"}
+{"lines": [18, 18], "raw": false, "fields": ["12-02 08:00:17.247", "7102", "9008"], "message": "Loaded 2910 worker entries"}
+{"lines": [19, 19], "raw": false, "fields": ["12-02 08:00:18.600", "6730", "6640"], "message": "Cache miss for key session:1481"}
+{"lines": [20, 20], "raw": false, "fields": ["12-02 08:00:19.395", "1813", "3669"], "message": "Loaded 3512 job entries"}
+{"lines": [21, 21], "raw": false, "fields": ["12-02 08:00:20.662", "4688", "4387"], "message": "Flushed 6710 bytes to node"}
+{"lines": [22, 22], "raw": false, "fields": ["12-02 08:00:21.885", "1145", "8767"], "message": "Flushed 2838 bytes to node"}
+{"lines": [23, 23], "raw": false, "fields": ["12-02 08:00:22.229", "5135", "6004"], "message": "Unable to reach pool service, retrying in 12 s"}
+{"lines": [24, 24], "raw": false, "fields": ["12-02 08:00:23.872", "6713", "8520"], "message": "Cache miss for key payment:7647"}
+{"lines": [25, 25], "raw": false, "fields": ["12-02 08:00:24.598", "2676", "1120"], "message": "Flushed 6132 bytes to node"}
+{"lines": [26, 26], "raw": false, "fields": ["12-02 08:00:25.305", "2771", "8892"], "message": "Heartbeat from node-6"}
+{"lines": [27, 27], "raw": false, "fields": ["12-02 08:00:26.882", "5536", "5278"], "message": "Processing pool id=4896"}
+{"lines": [28, 28], "raw": false, "fields": ["12-02 08:00:27.529", "4937", "1930"], "message": "Heartbeat from node-5"}
+{"lines": [29, 29], "raw": false, "fields": ["12-02 08:00:28.738", "1417", "9148"], "message": "Unable to reach session service, retrying in 18 s"}
+{"lines": [30, 30], "raw": false, "fields": ["12-02 08:00:29.754", "1578", "4111"], "message": "Heartbeat from node-8"}
+{"lines": [31, 31], "raw": false, "fields": ["12-02 08:00:30.928", "6873", "9311"], "message": "Processing order id=9147"}
+{"lines": [32, 32], "raw": false, "fields": ["12-02 08:00:31.099", "8713", "3096"], "message": "Loaded 9160 session entries"}
+{"lines": [33, 33], "raw": false, "fields": ["12-02 08:00:32.969", "6499", "2463"], "message": "Heartbeat from node-0"}
+{"lines": [34, 34], "raw": false, "fields": ["12-02 08:00:33.430", "6428", "7089"], "message": "Unable to reach index service, retrying in 18 s"}
+{"lines": [35, 35], "raw": false, "fields": ["12-02 08:00:34.481", "1879", "2166"], "message": "Started payment in 52 ms"}
+{"lines": [36, 36], "raw": false, "fields": ["12-02 08:00:35.542", "5888", "7768"], "message": "Processing order id=2251"}
+{"lines": [37, 37], "raw": false, "fields": ["12-02 08:00:36.419", "8496", "3346"], "message": "Loaded 2955 pool entries"}
+{"lines": [38, 38], "raw": false, "fields": ["12-02 08:00:37.499", "6449", "3897"], "message": "Started node in 78 ms"}
+{"lines": [39, 39], "raw": false, "fields": ["12-02 08:00:38.280", "4430", "3762"], "message": "Unable to reach job service, retrying in 16 s"}
+{"lines": [40, 40], "raw": false, "fields": ["12-02 08:00:39.132", "8105", "8035"], "message": "Unable to reach queue service, retrying in 22 s"}

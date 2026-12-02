@@ -1,0 +1,300 @@
+2026-12-02 08:00:00, Error                  CSI    Started job in 89 ms
+2026-12-02 08:00:01, Info                  CBS    Cache miss for key queue:3987
+2026-12-02 08:00:02, Info                  CSI    Cache miss for key shard:8699
+2026-12-02 08:00:03, Error                  CSI    Cache miss for key token:7435
+2026-12-02 08:00:04, Info                  CSI    Heartbeat from node-9
+2026-12-02 08:00:05, Info                  CSI    Loaded 8780 user entries
+2026-12-02 08:00:06, Info                  CBS    Cache miss for key payment:7934
+2026-12-02 08:00:07, Info                  CBS    Processing payment id=4854
+2026-12-02 08:00:08, Info                  CBS    Heartbeat from node-4
+2026-12-02 08:00:09, Info                  CSI    Flushed 894 bytes to cache
+2026-12-02 08:00:10, Info                  CBS    Started node in 89 ms
+2026-12-02 08:00:11, Info                  CSI    Unable to reach worker service, retrying in 14 s
+2026-12-02 08:00:12, Info                  CBS    Loaded 4137 cache entries
+2026-12-02 08:00:13, Error                  CBS    Unable to reach user service, retrying in 26 s
+2026-12-02 08:00:14, Info                  CBS    Loaded 2445 order entries
+2026-12-02 08:00:15, Info                  CBS    Flushed 1941 bytes to payment
+2026-12-02 08:00:16, Error                  CBS    Unable to reach job service, retrying in 12 s
+2026-12-02 08:00:17, Error                  CSI    Unable to reach session service, retrying in 13 s
+2026-12-02 08:00:18, Info                  CBS    Loaded 1626 index entries
+2026-12-02 08:00:19, Info                  CBS    Processing session id=1331
+2026-12-02 08:00:20, Info                  CBS    Processing shard id=1230
+2026-12-02 08:00:21, Info                  CSI    Unable to reach worker service, retrying in 10 s
+2026-12-02 08:00:22, Info                  CBS    Heartbeat from node-5
+2026-12-02 08:00:23, Info                  CSI    Cache miss for key user:3825
+2026-12-02 08:00:24, Info                  CSI    Processing user id=8923
+2026-12-02 08:00:25, Info                  CSI    Started order in 6 ms
+2026-12-02 08:00:26, Info                  CSI    Cache miss for key index:9326
+2026-12-02 08:00:27, Error                  CBS    Heartbeat from node-3
+2026-12-02 08:00:28, Error                  CSI    Unable to reach shard service, retrying in 28 s
+2026-12-02 08:00:29, Error                  CBS    Unable to reach index service, retrying in 24 s
+2026-12-02 08:00:30, Info                  CSI    Processing cache id=1497
+2026-12-02 08:00:31, Info                  CSI    Loaded 660 index entries
+2026-12-02 08:00:32, Info                  CSI    Cache miss for key shard:7246
+2026-12-02 08:00:33, Info                  CSI    Started node in 6 ms
+2026-12-02 08:00:34, Error                  CSI    Cache miss for key queue:5461
+2026-12-02 08:00:35, Info                  CBS    Heartbeat from node-1
+2026-12-02 08:00:36, Error                  CSI    Loaded 6562 node entries
+2026-12-02 08:00:37, Info                  CSI    Cache miss for key user:5154
+2026-12-02 08:00:38, Info                  CBS    Loaded 6623 job entries
+2026-12-02 08:00:39, Info                  CSI    Processing queue id=889
+2026-12-02 08:00:40, Info                  CSI    Loaded 7243 node entries
+2026-12-02 08:00:41, Info                  CBS    Processing session id=8999
+2026-12-02 08:00:42, Info                  CSI    Started pool in 85 ms
+2026-12-02 08:00:43, Info                  CBS    Cache miss for key pool:2595
+2026-12-02 08:00:44, Info                  CSI    Loaded 3682 user entries
+2026-12-02 08:00:45, Info                  CSI    Unable to reach user service, retrying in 3 s
+2026-12-02 08:00:46, Info                  CSI    Unable to reach queue service, retrying in 16 s
+2026-12-02 08:00:47, Info                  CSI    Unable to reach shard service, retrying in 0 s
+2026-12-02 08:00:48, Info                  CBS    Loaded 4527 user entries
+2026-12-02 08:00:49, Error                  CSI    Cache miss for key job:8319
+2026-12-02 08:00:50, Info                  CSI    Loaded 4892 pool entries
+2026-12-02 08:00:51, Error                  CBS    Unable to reach worker service, retrying in 5 s
+2026-12-02 08:00:52, Info                  CSI    Unable to reach shard service, retrying in 24 s
+2026-12-02 08:00:53, Error                  CSI    Flushed 3913 bytes to payment
+2026-12-02 08:00:54, Error                  CBS    Started job in 38 ms
+2026-12-02 08:00:55, Info                  CSI    Unable to reach pool service, retrying in 7 s
+2026-12-02 08:00:56, Info                  CSI    Flushed 2069 bytes to cache
+2026-12-02 08:00:57, Info                  CBS    Flushed 1634 bytes to worker
+2026-12-02 08:00:58, Error                  CBS    Unable to reach pool service, retrying in 22 s
+2026-12-02 08:00:59, Info                  CBS    Cache miss for key worker:4343
+2026-12-02 08:01:00, Error                  CBS    Unable to reach token service, retrying in 13 s
+2026-12-02 08:01:01, Info                  CSI    Flushed 589 bytes to shard
+2026-12-02 08:01:02, Info                  CBS    Processing node id=4709
+2026-12-02 08:01:03, Info                  CSI    Unable to reach user service, retrying in 27 s
+2026-12-02 08:01:04, Info                  CSI    Cache miss for key cache:754
+2026-12-02 08:01:05, Info                  CSI    Unable to reach token service, retrying in 22 s
+2026-12-02 08:01:06, Info                  CBS    Flushed 6752 bytes to shard
+2026-12-02 08:01:07, Info                  CBS    Flushed 1294 bytes to order
+2026-12-02 08:01:08, Error                  CBS    Processing worker id=9555
+2026-12-02 08:01:09, Info                  CSI    Unable to reach node service, retrying in 22 s
+2026-12-02 08:01:10, Info                  CBS    Cache miss for key job:7623
+2026-12-02 08:01:11, Info                  CBS    Flushed 5662 bytes to worker
+2026-12-02 08:01:12, Info                  CSI    Unable to reach pool service, retrying in 18 s
+2026-12-02 08:01:13, Info                  CBS    Started queue in 60 ms
+2026-12-02 08:01:14, Info                  CSI    Flushed 5882 bytes to index
+2026-12-02 08:01:15, Info                  CSI    Cache miss for key cache:6485
+2026-12-02 08:01:16, Info                  CBS    Loaded 8139 index entries
+2026-12-02 08:01:17, Info                  CBS    Processing index id=5773
+2026-12-02 08:01:18, Info                  CSI    Heartbeat from node-9
+2026-12-02 08:01:19, Info                  CBS    Started session in 45 ms
+2026-12-02 08:01:20, Info                  CBS    Cache miss for key user:4836
+2026-12-02 08:01:21, Error                  CBS    Loaded 2166 payment entries
+2026-12-02 08:01:22, Info                  CSI    Loaded 4211 order entries
+2026-12-02 08:01:23, Error                  CSI    Loaded 5550 pool entries
+2026-12-02 08:01:24, Info                  CSI    Loaded 2307 user entries
+2026-12-02 08:01:25, Info                  CSI    Cache miss for key job:9132
+2026-12-02 08:01:26, Info                  CSI    Flushed 4333 bytes to cache
+2026-12-02 08:01:27, Info                  CSI    Flushed 4296 bytes to token
+2026-12-02 08:01:28, Error                  CSI    Unable to reach user service, retrying in 21 s
+2026-12-02 08:01:29, Info                  CSI    Heartbeat from node-3
+2026-12-02 08:01:30, Info                  CSI    Heartbeat from node-8
+2026-12-02 08:01:31, Error                  CBS    Started order in 64 ms
+2026-12-02 08:01:32, Info                  CSI    Processing user id=1593
+2026-12-02 08:01:33, Info                  CSI    Heartbeat from node-7
+2026-12-02 08:01:34, Error                  CBS    Loaded 1623 queue entries
+2026-12-02 08:01:35, Error                  CSI    Heartbeat from node-9
+2026-12-02 08:01:36, Info                  CBS    Processing worker id=7286
+2026-12-02 08:01:37, Info                  CBS    Flushed 6019 bytes to node
+2026-12-02 08:01:38, Info                  CBS    Processing queue id=4521
+2026-12-02 08:01:39, Info                  CSI    Heartbeat from node-8
+2026-12-02 08:01:40, Info                  CBS    Processing job id=5465
+2026-12-02 08:01:41, Info                  CBS    Processing user id=9081
+2026-12-02 08:01:42, Info                  CBS    Loaded 2418 token entries
+2026-12-02 08:01:43, Info                  CSI    Flushed 2130 bytes to order
+2026-12-02 08:01:44, Info                  CBS    Processing user id=423
+2026-12-02 08:01:45, Info                  CSI    Flushed 3899 bytes to job
+2026-12-02 08:01:46, Info                  CBS    Started order in 80 ms
+2026-12-02 08:01:47, Info                  CSI    Heartbeat from node-3
+2026-12-02 08:01:48, Info                  CSI    Flushed 5932 bytes to worker
+2026-12-02 08:01:49, Info                  CSI    Flushed 3630 bytes to shard
+2026-12-02 08:01:50, Info                  CSI    Started worker in 26 ms
+2026-12-02 08:01:51, Error                  CSI    Unable to reach queue service, retrying in 29 s
+2026-12-02 08:01:52, Error                  CBS    Flushed 5278 bytes to user
+2026-12-02 08:01:53, Info                  CBS    Flushed 4506 bytes to order
+2026-12-02 08:01:54, Info                  CSI    Cache miss for key index:8693
+2026-12-02 08:01:55, Error                  CSI    Loaded 1875 user entries
+2026-12-02 08:01:56, Info                  CSI    Unable to reach worker service, retrying in 24 s
+2026-12-02 08:01:57, Info                  CSI    Heartbeat from node-0
+2026-12-02 08:01:58, Info                  CSI    Heartbeat from node-9
+2026-12-02 08:01:59, Info                  CSI    Started order in 11 ms
+2026-12-02 08:02:00, Info                  CBS    Started user in 92 ms
+2026-12-02 08:02:01, Info                  CBS    Flushed 983 bytes to shard
+2026-12-02 08:02:02, Info                  CBS    Loaded 5794 queue entries
+2026-12-02 08:02:03, Error                  CBS    Cache miss for key session:9838
+2026-12-02 08:02:04, Info                  CBS    Processing index id=8314
+2026-12-02 08:02:05, Info                  CSI    Cache miss for key payment:1774
+2026-12-02 08:02:06, Info                  CBS    Flushed 4565 bytes to job
+2026-12-02 08:02:07, Info                  CSI    Started shard in 4 ms
+2026-12-02 08:02:08, Info                  CBS    Heartbeat from node-2
+2026-12-02 08:02:09, Info                  CSI    Processing token id=101
+2026-12-02 08:02:10, Info                  CSI    Heartbeat from node-9
+2026-12-02 08:02:11, Info                  CBS    Processing pool id=8692
+2026-12-02 08:02:12, Error                  CSI    Processing worker id=5586
+2026-12-02 08:02:13, Info                  CSI    Loaded 5315 pool entries
+2026-12-02 08:02:14, Info                  CBS    Loaded 2580 order entries
+2026-12-02 08:02:15, Info                  CBS    Heartbeat from node-0
+2026-12-02 08:02:16, Error                  CSI    Unable to reach index service, retrying in 13 s
+2026-12-02 08:02:17, Info                  CBS    Started job in 53 ms
+2026-12-02 08:02:18, Info                  CSI    Heartbeat from node-9
+2026-12-02 08:02:19, Error                  CSI    Unable to reach cache service, retrying in 13 s
+2026-12-02 08:02:20, Info                  CBS    Processing payment id=4939
+2026-12-02 08:02:21, Info                  CSI    Started session in 41 ms
+2026-12-02 08:02:22, Info                  CSI    Processing pool id=7056
+2026-12-02 08:02:23, Info                  CSI    Flushed 3771 bytes to shard
+2026-12-02 08:02:24, Info                  CBS    Unable to reach queue service, retrying in 4 s
+2026-12-02 08:02:25, Info                  CSI    Flushed 5130 bytes to user
+2026-12-02 08:02:26, Error                  CSI    Cache miss for key pool:6844
+2026-12-02 08:02:27, Info                  CSI    Processing cache id=5322
+2026-12-02 08:02:28, Error                  CSI    Loaded 7156 user entries
+2026-12-02 08:02:29, Info                  CBS    Unable to reach queue service, retrying in 19 s
+2026-12-02 08:02:30, Info                  CSI    Processing session id=5563
+2026-12-02 08:02:31, Info                  CBS    Heartbeat from node-0
+2026-12-02 08:02:32, Info                  CBS    Cache miss for key job:5725
+2026-12-02 08:02:33, Info                  CBS    Cache miss for key user:2400
+2026-12-02 08:02:34, Info                  CBS    Loaded 2505 index entries
+2026-12-02 08:02:35, Info                  CBS    Unable to reach job service, retrying in 26 s
+2026-12-02 08:02:36, Error                  CSI    Processing node id=5180
+2026-12-02 08:02:37, Error                  CBS    Heartbeat from node-10
+2026-12-02 08:02:38, Info                  CSI    Cache miss for key index:921
+2026-12-02 08:02:39, Info                  CSI    Started worker in 33 ms
+2026-12-02 08:02:40, Info                  CSI    Heartbeat from node-10
+2026-12-02 08:02:41, Info                  CSI    Flushed 9509 bytes to worker
+2026-12-02 08:02:42, Info                  CSI    Heartbeat from node-7
+2026-12-02 08:02:43, Info                  CSI    Flushed 7793 bytes to index
+2026-12-02 08:02:44, Info                  CBS    Loaded 1696 worker entries
+2026-12-02 08:02:45, Info                  CBS    Started shard in 15 ms
+2026-12-02 08:02:46, Info                  CSI    Flushed 8587 bytes to worker
+2026-12-02 08:02:47, Info                  CSI    Unable to reach token service, retrying in 15 s
+2026-12-02 08:02:48, Error                  CSI    Started node in 96 ms
+2026-12-02 08:02:49, Info                  CBS    Flushed 1549 bytes to token
+2026-12-02 08:02:50, Error                  CSI    Loaded 9875 session entries
+2026-12-02 08:02:51, Info                  CSI    Heartbeat from node-8
+2026-12-02 08:02:52, Info                  CSI    Processing session id=6422
+2026-12-02 08:02:53, Info                  CSI    Heartbeat from node-4
+2026-12-02 08:02:54, Info                  CBS    Started node in 89 ms
+2026-12-02 08:02:55, Error                  CSI    Cache miss for key cache:5941
+2026-12-02 08:02:56, Info                  CBS    Processing token id=7968
+2026-12-02 08:02:57, Info                  CBS    Cache miss for key order:1265
+2026-12-02 08:02:58, Info                  CBS    Loaded 5518 node entries
+2026-12-02 08:02:59, Info                  CSI    Processing order id=2659
+2026-12-02 08:03:00, Info                  CSI    Cache miss for key cache:6732
+2026-12-02 08:03:01, Info                  CSI    Loaded 4669 index entries
+2026-12-02 08:03:02, Error                  CBS    Cache miss for key shard:3919
+2026-12-02 08:03:03, Error                  CBS    Unable to reach token service, retrying in 16 s
+2026-12-02 08:03:04, Error                  CSI    Flushed 6257 bytes to job
+2026-12-02 08:03:05, Error                  CBS    Processing payment id=9907
+2026-12-02 08:03:06, Info                  CBS    Loaded 7874 node entries
+2026-12-02 08:03:07, Info                  CBS    Loaded 8453 pool entries
+2026-12-02 08:03:08, Info                  CSI    Cache miss for key user:2627
+2026-12-02 08:03:09, Error                  CBS    Processing queue id=1503
+2026-12-02 08:03:10, Error                  CSI    Started cache in 8 ms
+2026-12-02 08:03:11, Error                  CSI    Started payment in 22 ms
+2026-12-02 08:03:12, Info                  CBS    Started cache in 81 ms
+2026-12-02 08:03:13, Info                  CBS    Cache miss for key order:628
+2026-12-02 08:03:14, Error                  CBS    Unable to reach job service, retrying in 6 s
+2026-12-02 08:03:15, Info                  CBS    Processing cache id=4194
+2026-12-02 08:03:16, Info                  CSI    Processing user id=4721
+2026-12-02 08:03:17, Info                  CBS    Unable to reach cache service, retrying in 7 s
+2026-12-02 08:03:18, Error                  CBS    Flushed 8190 bytes to user
+2026-12-02 08:03:19, Info                  CBS    Cache miss for key pool:2353
+2026-12-02 08:03:20, Error                  CBS    Processing index id=5781
+2026-12-02 08:03:21, Error                  CBS    Flushed 1403 bytes to node
+2026-12-02 08:03:22, Info                  CBS    Flushed 8915 bytes to shard
+2026-12-02 08:03:23, Info                  CSI    Heartbeat from node-6
+2026-12-02 08:03:24, Error                  CSI    Cache miss for key session:267
+2026-12-02 08:03:25, Info                  CSI    Loaded 1699 payment entries
+2026-12-02 08:03:26, Info                  CBS    Flushed 5773 bytes to cache
+2026-12-02 08:03:27, Info                  CBS    Heartbeat from node-5
+2026-12-02 08:03:28, Error                  CBS    Started job in 76 ms
+2026-12-02 08:03:29, Error                  CBS    Started session in 5 ms
+2026-12-02 08:03:30, Info                  CBS    Flushed 5081 bytes to token
+2026-12-02 08:03:31, Error                  CSI    Loaded 600 session entries
+2026-12-02 08:03:32, Info                  CSI    Loaded 784 token entries
+2026-12-02 08:03:33, Info                  CSI    Unable to reach user service, retrying in 0 s
+2026-12-02 08:03:34, Error                  CSI    Processing queue id=5555
+2026-12-02 08:03:35, Error                  CSI    Cache miss for key token:8508
+2026-12-02 08:03:36, Info                  CSI    Flushed 7056 bytes to user
+2026-12-02 08:03:37, Info                  CSI    Started token in 32 ms
+2026-12-02 08:03:38, Info                  CSI    Flushed 7306 bytes to session
+2026-12-02 08:03:39, Error                  CBS    Cache miss for key pool:7273
+2026-12-02 08:03:40, Error                  CBS    Flushed 5777 bytes to pool
+2026-12-02 08:03:41, Error                  CSI    Started node in 67 ms
+2026-12-02 08:03:42, Error                  CSI    Started shard in 3 ms
+2026-12-02 08:03:43, Info                  CSI    Started cache in 32 ms
+2026-12-02 08:03:44, Info                  CSI    Flushed 6273 bytes to token
+2026-12-02 08:03:45, Info                  CBS    Cache miss for key node:7372
+2026-12-02 08:03:46, Info                  CSI    Flushed 1260 bytes to job
+2026-12-02 08:03:47, Info                  CSI    Heartbeat from node-3
+2026-12-02 08:03:48, Info                  CBS    Heartbeat from node-5
+2026-12-02 08:03:49, Info                  CSI    Flushed 6341 bytes to shard
+2026-12-02 08:03:50, Info                  CSI    Heartbeat from node-5
+2026-12-02 08:03:51, Error                  CBS    Heartbeat from node-11
+2026-12-02 08:03:52, Error                  CBS    Loaded 2224 user entries
+2026-12-02 08:03:53, Info                  CSI    Started order in 18 ms
+2026-12-02 08:03:54, Info                  CSI    Flushed 1064 bytes to pool
+2026-12-02 08:03:55, Info                  CSI    Loaded 2853 order entries
+2026-12-02 08:03:56, Info                  CBS    Loaded 3293 user entries
+2026-12-02 08:03:57, Info                  CBS    Started job in 44 ms
+2026-12-02 08:03:58, Info                  CSI    Processing worker id=9039
+2026-12-02 08:03:59, Info                  CBS    Heartbeat from node-8
+2026-12-02 08:04:00, Error                  CSI    Loaded 6709 job entries
+2026-12-02 08:04:01, Info                  CBS    Unable to reach token service, retrying in 16 s
+2026-12-02 08:04:02, Error                  CSI    Heartbeat from node-9
+2026-12-02 08:04:03, Info                  CBS    Loaded 8239 queue entries
+2026-12-02 08:04:04, Info                  CBS    Cache miss for key shard:2508
+2026-12-02 08:04:05, Info                  CBS    Cache miss for key token:3695
+2026-12-02 08:04:06, Info                  CBS    Heartbeat from node-1
+2026-12-02 08:04:07, Info                  CBS    Flushed 4962 bytes to node
+2026-12-02 08:04:08, Info                  CBS    Processing index id=9514
+2026-12-02 08:04:09, Info                  CSI    Loaded 675 index entries
+2026-12-02 08:04:10, Info                  CBS    Cache miss for key cache:9450
+2026-12-02 08:04:11, Info                  CSI    Unable to reach index service, retrying in 17 s
+2026-12-02 08:04:12, Info                  CSI    Loaded 4013 worker entries
+2026-12-02 08:04:13, Error                  CSI    Heartbeat from node-8
+2026-12-02 08:04:14, Info                  CBS    Unable to reach worker service, retrying in 0 s
+2026-12-02 08:04:15, Error                  CBS    Processing token id=9940
+2026-12-02 08:04:16, Info                  CSI    Unable to reach pool service, retrying in 19 s
+2026-12-02 08:04:17, Info                  CSI    Started shard in 85 ms
+2026-12-02 08:04:18, Info                  CBS    Cache miss for key worker:2008
+2026-12-02 08:04:19, Error                  CBS    Started order in 35 ms
+2026-12-02 08:04:20, Info                  CSI    Processing index id=6851
+2026-12-02 08:04:21, Info                  CSI    Processing index id=5124
+2026-12-02 08:04:22, Info                  CSI    Unable to reach shard service, retrying in 29 s
+2026-12-02 08:04:23, Info                  CSI    Unable to reach cache service, retrying in 6 s
+2026-12-02 08:04:24, Error                  CBS    Cache miss for key payment:9558
+2026-12-02 08:04:25, Info                  CBS    Flushed 8109 bytes to session
+2026-12-02 08:04:26, Error                  CSI    Loaded 134 shard entries
+2026-12-02 08:04:27, Info                  CSI    Heartbeat from node-2
+2026-12-02 08:04:28, Info                  CSI    Unable to reach token service, retrying in 22 s
+2026-12-02 08:04:29, Info                  CBS    Cache miss for key token:9065
+2026-12-02 08:04:30, Info                  CSI    Loaded 7379 shard entries
+2026-12-02 08:04:31, Info                  CBS    Unable to reach order service, retrying in 25 s
+2026-12-02 08:04:32, Info                  CSI    Loaded 5991 shard entries
+2026-12-02 08:04:33, Info                  CBS    Unable to reach index service, retrying in 2 s
+2026-12-02 08:04:34, Info                  CBS    Heartbeat from node-2
+2026-12-02 08:04:35, Info                  CSI    Processing shard id=7488
+2026-12-02 08:04:36, Info                  CSI    Processing index id=5219
+2026-12-02 08:04:37, Error                  CSI    Flushed 5512 bytes to index
+2026-12-02 08:04:38, Error                  CSI    Cache miss for key worker:273
+2026-12-02 08:04:39, Info                  CBS    Cache miss for key queue:9564
+2026-12-02 08:04:40, Info                  CSI    Flushed 9478 bytes to session
+2026-12-02 08:04:41, Info                  CBS    Processing index id=7872
+2026-12-02 08:04:42, Error                  CBS    Started node in 89 ms
+2026-12-02 08:04:43, Info                  CBS    Cache miss for key cache:7226
+2026-12-02 08:04:44, Error                  CBS    Unable to reach queue service, retrying in 11 s
+2026-12-02 08:04:45, Error                  CBS    Flushed 2263 bytes to pool
+2026-12-02 08:04:46, Info                  CSI    Flushed 7838 bytes to node
+2026-12-02 08:04:47, Error                  CSI    Flushed 7532 bytes to order
+2026-12-02 08:04:48, Info                  CSI    Flushed 4332 bytes to node
+2026-12-02 08:04:49, Error                  CBS    Flushed 4572 bytes to payment
+2026-12-02 08:04:50, Info                  CBS    Heartbeat from node-8
+2026-12-02 08:04:51, Info                  CSI    Cache miss for key token:7862
+2026-12-02 08:04:52, Info                  CSI    Heartbeat from node-0
+2026-12-02 08:04:53, Error                  CSI    Cache miss for key token:2400
+2026-12-02 08:04:54, Info                  CSI    Cache miss for key pool:1295
+2026-12-02 08:04:55, Error                  CSI    Processing pool id=7850
+2026-12-02 08:04:56, Info                  CSI    Processing shard id=4451
+2026-12-02 08:04:57, Info                  CBS    Heartbeat from node-4
+2026-12-02 08:04:58, Info                  CBS    Unable to reach cache service, retrying in 22 s
+2026-12-02 08:04:59, Info                  CSI    Started user in 22 ms

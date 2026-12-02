@@ -1,0 +1,41 @@
+{"description": "Unreal Engine log: [YYYY.MM.DD-HH.MM.SS:mmm][frame] with dumped objects whose closing brackets are not indented (#169, #170)"}
+{"lines": [1, 1], "raw": false, "fields": ["2026.11.24-19.00.00:905", "0", "LogOnline", "Log"], "message": "Processing index id=2533"}
+{"lines": [2, 2], "raw": false, "fields": ["2026.11.24-19.00.03:885", "1", "LogHttp", "Log"], "message": "Unable to reach job service, retrying in 21 s"}
+{"lines": [3, 3], "raw": false, "fields": ["2026.11.24-19.00.06:025", "2", "LogHttp", "Log"], "message": "Loaded 5443 pool entries"}
+{"lines": [4, 11], "raw": false, "fields": ["2026.11.24-19.00.09:953", "3", "LogOnline", "Log"], "message": "Dumping config {"}
+{"lines": [12, 12], "raw": false, "fields": ["2026.11.24-19.00.12:821", "4", "LogHttp", "Log"], "message": "Loaded 2609 session entries"}
+{"lines": [13, 13], "raw": false, "fields": ["2026.11.24-19.00.15:718", "0", "LogInit", "Log"], "message": "Loaded 635 queue entries"}
+{"lines": [14, 14], "raw": false, "fields": ["2026.11.24-19.00.18:481", "1", "LogHttp", "Log"], "message": "Cache miss for key payment:7542"}
+{"lines": [15, 15], "raw": false, "fields": ["2026.11.24-19.00.21:312", "2", "LogHttp", "Log"], "message": "Heartbeat from node-4"}
+{"lines": [16, 16], "raw": false, "fields": ["2026.11.24-19.00.24:197", "3", "LogOnline", "Log"], "message": "Loaded 4565 token entries"}
+{"lines": [17, 17], "raw": false, "fields": ["2026.11.24-19.00.27:071", "4", "LogConfig", "Log"], "message": "Unable to reach token service, retrying in 7 s"}
+{"lines": [18, 18], "raw": false, "fields": ["2026.11.24-19.01.30:695", "0", "LogConfig", "Log"], "message": "Cache miss for key cache:1890"}
+{"lines": [19, 26], "raw": false, "fields": ["2026.11.24-19.01.33:182", "1", "LogConfig", "Log"], "message": "Dumping config {"}
+{"lines": [27, 27], "raw": false, "fields": ["2026.11.24-19.01.36:039", "2", "LogInit", "Log"], "message": "Cache miss for key index:7120"}
+{"lines": [28, 28], "raw": false, "fields": ["2026.11.24-19.01.39:746", "3", "LogConfig", "Log"], "message": "Flushed 9933 bytes to queue"}
+{"lines": [29, 29], "raw": false, "fields": ["2026.11.24-19.01.42:118", "4", "LogOnline", "Log"], "message": "Cache miss for key index:3115"}
+{"lines": [30, 30], "raw": false, "fields": ["2026.11.24-19.01.45:045", "0", "LogOnline", "Log"], "message": "Loaded 8519 cache entries"}
+{"lines": [31, 31], "raw": false, "fields": ["2026.11.24-19.01.48:551", "1", "LogHttp", "Log"], "message": "Started token in 83 ms"}
+{"lines": [32, 32], "raw": false, "fields": ["2026.11.24-19.01.51:971", "2", "LogConfig", "Log"], "message": "Heartbeat from node-8"}
+{"lines": [33, 33], "raw": false, "fields": ["2026.11.24-19.01.54:868", "3", "LogInit", "Log"], "message": "Flushed 4921 bytes to pool"}
+{"lines": [34, 41], "raw": false, "fields": ["2026.11.24-19.01.57:316", "4", "LogOnline", "Log"], "message": "Dumping config {"}
+{"lines": [42, 42], "raw": false, "fields": ["2026.11.24-19.02.00:334", "0", "LogOnline", "Log"], "message": "Flushed 4845 bytes to pool"}
+{"lines": [43, 43], "raw": false, "fields": ["2026.11.24-19.02.03:130", "1", "LogHttp", "Log"], "message": "Heartbeat from node-8"}
+{"lines": [44, 44], "raw": false, "fields": ["2026.11.24-19.02.06:766", "2", "LogHttp", "Log"], "message": "Cache miss for key index:9325"}
+{"lines": [45, 45], "raw": false, "fields": ["2026.11.24-19.02.09:415", "3", "LogInit", "Log"], "message": "Processing session id=4701"}
+{"lines": [46, 46], "raw": false, "fields": ["2026.11.24-19.02.12:440", "4", "LogConfig", "Log"], "message": "Unable to reach worker service, retrying in 9 s"}
+{"lines": [47, 47], "raw": false, "fields": ["2026.11.24-19.02.15:691", "0", "LogHttp", "Log"], "message": "Loaded 7753 shard entries"}
+{"lines": [48, 48], "raw": false, "fields": ["2026.11.24-19.02.18:922", "1", "LogHttp", "Log"], "message": "Cache miss for key node:1390"}
+{"lines": [49, 56], "raw": false, "fields": ["2026.11.24-19.02.21:527", "2", "LogConfig", "Log"], "message": "Dumping config {"}
+{"lines": [57, 57], "raw": false, "fields": ["2026.11.24-19.02.24:095", "3", "LogHttp", "Log"], "message": "Processing node id=5086"}
+{"lines": [58, 58], "raw": false, "fields": ["2026.11.24-19.02.27:825", "4", "LogHttp", "Log"], "message": "Started order in 13 ms"}
+{"lines": [59, 59], "raw": false, "fields": ["2026.11.24-19.03.30:250", "0", "LogOnline", "Log"], "message": "Unable to reach index service, retrying in 24 s"}
+{"lines": [60, 60], "raw": false, "fields": ["2026.11.24-19.03.33:424", "1", "LogHttp", "Log"], "message": "Unable to reach pool service, retrying in 22 s"}
+{"lines": [61, 61], "raw": false, "fields": ["2026.11.24-19.03.36:409", "2", "LogHttp", "Log"], "message": "Loaded 91 order entries"}
+{"lines": [62, 62], "raw": false, "fields": ["2026.11.24-19.03.39:881", "3", "LogInit", "Log"], "message": "Processing job id=6966"}
+{"lines": [63, 63], "raw": false, "fields": ["2026.11.24-19.03.42:180", "4", "LogOnline", "Log"], "message": "Processing cache id=9133"}
+{"lines": [64, 71], "raw": false, "fields": ["2026.11.24-19.03.45:939", "0", "LogInit", "Log"], "message": "Dumping config {"}
+{"lines": [72, 72], "raw": false, "fields": ["2026.11.24-19.03.48:467", "1", "LogHttp", "Log"], "message": "Heartbeat from node-5"}
+{"lines": [73, 73], "raw": false, "fields": ["2026.11.24-19.03.51:543", "2", "LogConfig", "Log"], "message": "Flushed 7252 bytes to job"}
+{"lines": [74, 74], "raw": false, "fields": ["2026.11.24-19.03.54:834", "3", "LogOnline", "Log"], "message": "Processing shard id=7306"}
+{"lines": [75, 75], "raw": false, "fields": ["2026.11.24-19.03.57:761", "4", "LogOnline", "Log"], "message": "Loaded 4247 worker entries"}

@@ -1,0 +1,75 @@
+[2026.11.24-19.00.00:905][  0] LogOnline: Log: Processing index id=2533
+[2026.11.24-19.00.03:885][  1] LogHttp: Log: Unable to reach job service, retrying in 21 s
+[2026.11.24-19.00.06:025][  2] LogHttp: Log: Loaded 5443 pool entries
+[2026.11.24-19.00.09:953][  3] LogOnline: Log: Dumping config {
+  "env": "prod",
+  "ports": [
+    35783, 35784
+  ]
+} event {
+  "id": 7
+}
+[2026.11.24-19.00.12:821][  4] LogHttp: Log: Loaded 2609 session entries
+[2026.11.24-19.00.15:718][  0] LogInit: Log: Loaded 635 queue entries
+[2026.11.24-19.00.18:481][  1] LogHttp: Log: Cache miss for key payment:7542
+[2026.11.24-19.00.21:312][  2] LogHttp: Log: Heartbeat from node-4
+[2026.11.24-19.00.24:197][  3] LogOnline: Log: Loaded 4565 token entries
+[2026.11.24-19.00.27:071][  4] LogConfig: Log: Unable to reach token service, retrying in 7 s
+[2026.11.24-19.01.30:695][  0] LogConfig: Log: Cache miss for key cache:1890
+[2026.11.24-19.01.33:182][  1] LogConfig: Log: Dumping config {
+  "env": "prod",
+  "ports": [
+    35783, 35784
+  ]
+} event {
+  "id": 7
+}
+[2026.11.24-19.01.36:039][  2] LogInit: Log: Cache miss for key index:7120
+[2026.11.24-19.01.39:746][  3] LogConfig: Log: Flushed 9933 bytes to queue
+[2026.11.24-19.01.42:118][  4] LogOnline: Log: Cache miss for key index:3115
+[2026.11.24-19.01.45:045][  0] LogOnline: Log: Loaded 8519 cache entries
+[2026.11.24-19.01.48:551][  1] LogHttp: Log: Started token in 83 ms
+[2026.11.24-19.01.51:971][  2] LogConfig: Log: Heartbeat from node-8
+[2026.11.24-19.01.54:868][  3] LogInit: Log: Flushed 4921 bytes to pool
+[2026.11.24-19.01.57:316][  4] LogOnline: Log: Dumping config {
+  "env": "prod",
+  "ports": [
+    35783, 35784
+  ]
+} event {
+  "id": 7
+}
+[2026.11.24-19.02.00:334][  0] LogOnline: Log: Flushed 4845 bytes to pool
+[2026.11.24-19.02.03:130][  1] LogHttp: Log: Heartbeat from node-8
+[2026.11.24-19.02.06:766][  2] LogHttp: Log: Cache miss for key index:9325
+[2026.11.24-19.02.09:415][  3] LogInit: Log: Processing session id=4701
+[2026.11.24-19.02.12:440][  4] LogConfig: Log: Unable to reach worker service, retrying in 9 s
+[2026.11.24-19.02.15:691][  0] LogHttp: Log: Loaded 7753 shard entries
+[2026.11.24-19.02.18:922][  1] LogHttp: Log: Cache miss for key node:1390
+[2026.11.24-19.02.21:527][  2] LogConfig: Log: Dumping config {
+  "env": "prod",
+  "ports": [
+    35783, 35784
+  ]
+} event {
+  "id": 7
+}
+[2026.11.24-19.02.24:095][  3] LogHttp: Log: Processing node id=5086
+[2026.11.24-19.02.27:825][  4] LogHttp: Log: Started order in 13 ms
+[2026.11.24-19.03.30:250][  0] LogOnline: Log: Unable to reach index service, retrying in 24 s
+[2026.11.24-19.03.33:424][  1] LogHttp: Log: Unable to reach pool service, retrying in 22 s
+[2026.11.24-19.03.36:409][  2] LogHttp: Log: Loaded 91 order entries
+[2026.11.24-19.03.39:881][  3] LogInit: Log: Processing job id=6966
+[2026.11.24-19.03.42:180][  4] LogOnline: Log: Processing cache id=9133
+[2026.11.24-19.03.45:939][  0] LogInit: Log: Dumping config {
+  "env": "prod",
+  "ports": [
+    35783, 35784
+  ]
+} event {
+  "id": 7
+}
+[2026.11.24-19.03.48:467][  1] LogHttp: Log: Heartbeat from node-5
+[2026.11.24-19.03.51:543][  2] LogConfig: Log: Flushed 7252 bytes to job
+[2026.11.24-19.03.54:834][  3] LogOnline: Log: Processing shard id=7306
+[2026.11.24-19.03.57:761][  4] LogOnline: Log: Loaded 4247 worker entries
