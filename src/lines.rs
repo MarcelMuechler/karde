@@ -107,15 +107,19 @@ fn decode(bytes: &[u8], encoding: Encoding, truncated: bool) -> Option<String> {
     if !encoding.is_utf16() {
         return Some(bytes.iter().map(|&b| char::from(b)).collect());
     }
-    let (pairs, rest) = bytes.as_chunks::<2>();
+    let (mut pairs, rest) = bytes.as_chunks::<2>();
     if !rest.is_empty() {
         return None;
     }
-    let mut units: Vec<u16> = pairs.iter().map(|&p| encoding.unit(p)).collect();
     // A surrogate pair cut off by truncation.
-    if truncated && units.last().is_some_and(|u| (0xD800..0xDC00).contains(u)) {
-        units.pop();
+    if truncated
+        && pairs
+            .last()
+            .is_some_and(|&pair| (0xD800..=0xDBFF).contains(&encoding.unit(pair)))
+    {
+        pairs = &pairs[..pairs.len() - 1];
     }
+    let units = pairs.iter().map(|&pair| encoding.unit(pair));
     char::decode_utf16(units).collect::<Result<_, _>>().ok()
 }
 
