@@ -94,14 +94,28 @@ fn args(args: &[String]) -> Option<Args<'_>> {
 
 fn main() -> ExitCode {
     let raw: Vec<String> = std::env::args().skip(1).collect();
-    let Some(args) = args(&raw) else {
-        eprintln!("{USAGE}");
-        return ExitCode::from(2);
+    let help_flag = |flag: &str| matches!(flag, "-h" | "--help");
+    let help = match raw.as_slice() {
+        [flag] => help_flag(flag),
+        [command, flag] if matches!(command.as_str(), "inspect" | "parse" | "tail" | "export") => {
+            help_flag(flag)
+        }
+        _ => false,
     };
-    let result = match args.command {
-        "inspect" => inspect(&args),
-        "export" => export(&args),
-        _ => parse(&args),
+    let result = if help {
+        writeln!(io::stdout().lock(), "{USAGE}")
+    } else if matches!(raw.as_slice(), [flag] if flag == "--version") {
+        writeln!(io::stdout().lock(), "loglens {}", env!("CARGO_PKG_VERSION"))
+    } else {
+        let Some(args) = args(&raw) else {
+            eprintln!("{USAGE}");
+            return ExitCode::from(2);
+        };
+        match args.command {
+            "inspect" => inspect(&args),
+            "export" => export(&args),
+            _ => parse(&args),
+        }
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -144,19 +158,33 @@ fn export(args: &Args) -> io::Result<()> {
     for note in &e.limitations {
         eprintln!("note: {note}");
     }
-    println!("{}", e.pattern);
-    Ok(())
+    let mut out = io::stdout().lock();
+    writeln!(out, "{}", e.pattern)?;
+    out.flush()
 }
 
 /// Discovers the structure, or takes it from the profile. A schema-writing parse also
 /// retains the identity of the input file it opened.
-fn open(args: &Args, input_file: Option<File>) -> io::Result<(Structure, Events, Option<Handle>)> {
+fn open(
+    args: &Args,
+    input_file: Option<File>,
+    profile: Option<Vec<Schema>>,
+) -> io::Result<(Structure, Events, Option<Handle>)> {
     let path = Path::new(args.file);
     if args.command == "tail" {
-        let profile = args.profile.map(read_profile).transpose()?;
         let (structure, events) = loglens::discover::follow(path, profile)?;
         return Ok((structure, events, None));
     }
+    let (input, source) = open_input(args, input_file)?;
+    let (structure, events) = match profile {
+        Some(schemas) => with_schemas(input, schemas)?,
+        None => discover(input)?,
+    };
+    Ok((structure, events, source))
+}
+
+fn open_input(args: &Args, input_file: Option<File>) -> io::Result<(Input, Option<Handle>)> {
+    let path = Path::new(args.file);
     let protect_input = args.schema.is_some() && path != Path::new("-");
     let input_file = match input_file {
         None if protect_input => Some(File::open(path)?),
@@ -172,11 +200,7 @@ fn open(args: &Args, input_file: Option<File>) -> io::Result<(Structure, Events,
     } else {
         (Input::open(path)?, None)
     };
-    let (structure, events) = match args.profile {
-        Some(path) => with_schemas(input, read_profile(path)?)?,
-        None => discover(input)?,
-    };
-    Ok((structure, events, source))
+    Ok((input, source))
 }
 
 /// Check the destination handle before truncating a schema output file.
@@ -254,17 +278,19 @@ fn parse(args: &Args) -> io::Result<()> {
         .params
         .then(|| ReplayFile::open(Path::new(args.file)))
         .transpose()?;
-    let first = if let Some(replay) = &mut replay {
-        let (_, mut events, _) = open(args, Some(replay.pass()?))?;
-        for item in &mut events {
+    let profile = args.profile.map(read_profile).transpose()?;
+    let (first, mut structure, mut events, source) = if let Some(replay) = &mut replay {
+        let (_, mut first, _) = open(args, Some(replay.pass()?), profile)?;
+        for item in &mut first {
             item?;
         }
-        Some(events)
+        let (input, source) = open_input(args, Some(replay.pass()?))?;
+        let (structure, events) = first.replay(input)?;
+        (Some(first), structure, events, source)
     } else {
-        None
+        let (structure, events, source) = open(args, None, profile)?;
+        (None, structure, events, source)
     };
-    let second = replay.as_mut().map(ReplayFile::pass).transpose()?;
-    let (mut structure, mut events, source) = open(args, second)?;
     if let Some(replay) = &replay {
         replay.check()?;
     }
@@ -371,7 +397,8 @@ impl Progress {
 }
 
 fn inspect(args: &Args) -> io::Result<()> {
-    let (mut structure, mut events, _) = open(args, None)?;
+    let profile = args.profile.map(read_profile).transpose()?;
+    let (mut structure, mut events, _) = open(args, None, profile)?;
     let mut progress = Progress::new(&structure);
     // Only counted: serializing events nobody reads cost ~20 % of the time (#90).
     let mut counts = Counts::default();

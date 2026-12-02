@@ -4,6 +4,8 @@
 //! Only what parsing needs is read: format, fields, message field and the declarative parser
 //! description (#56). Templates, validation and the source are run results and ignored.
 
+use std::collections::HashSet;
+
 use serde_json::Value as J;
 
 use crate::model::{
@@ -118,14 +120,14 @@ fn confidence(j: &J, key: &str) -> Result<Confidence> {
 fn fields(j: Option<&J>) -> Result<Vec<FieldDef>> {
     let list = j.and_then(J::as_array).ok_or("missing \"fields\"")?;
     let fields = list.iter().map(field).collect::<Result<Vec<_>>>()?;
-    match fields
+    let mut names = HashSet::with_capacity(fields.len());
+    if let Some(duplicate) = fields
         .iter()
-        .enumerate()
-        .find(|(i, f)| fields[..*i].iter().any(|o| o.name == f.name))
+        .find(|field| !names.insert(field.name.as_str()))
     {
-        Some((_, f)) => Err(format!("duplicate field {:?}", f.name)),
-        None => Ok(fields),
+        return Err(format!("duplicate field {:?}", duplicate.name));
     }
+    Ok(fields)
 }
 
 fn field(j: &J) -> Result<FieldDef> {

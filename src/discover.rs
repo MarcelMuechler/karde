@@ -114,6 +114,7 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
         ready: VecDeque::new(),
         explanation,
         grouper,
+        initial_grouper: grouper,
         record: Vec::new(),
     };
     Ok((structure, events))
@@ -138,6 +139,19 @@ pub fn with_schema(input: Input, schema: Schema) -> io::Result<(Structure, Event
 
 /// [`with_schema`] for a profile of several schemas (#62); a line gets the first that fits.
 pub fn with_schemas(input: Input, schemas: Vec<Schema>) -> io::Result<(Structure, Events)> {
+    profile_events(input, schemas, Grouping::Detect)
+}
+
+enum Grouping {
+    Detect,
+    Fixed(Option<Grouper>),
+}
+
+fn profile_events(
+    input: Input,
+    schemas: Vec<Schema>,
+    grouping: Grouping,
+) -> io::Result<(Structure, Events)> {
     let mut parsers = Vec::new();
     for schema in &schemas {
         if schema
@@ -166,14 +180,17 @@ pub fn with_schemas(input: Input, schemas: Vec<Schema>) -> io::Result<(Structure
     let mut lines = Lines::new(input.into_reader(), DEFAULT_MAX_LINE_LEN).with_encoding(encoding);
     // Only the primary format can enable multiline JSON/XML grouping.
     let mut head = Vec::new();
-    let grouper = match parsers.first().map(|(parser, _)| parser.format()) {
-        Some(Format::MysqlSlow) => Some(Grouper::mysql_slow()),
-        Some(format @ (Format::JsonLines | Format::Xml)) => {
-            let (prefix, detected) = peek_group(lines.by_ref(), |line| line.as_ref().ok());
-            head = prefix;
-            detected.filter(|g| format == format_of(g.syntax))
-        }
-        _ => None,
+    let grouper = match grouping {
+        Grouping::Fixed(grouper) => grouper,
+        Grouping::Detect => match parsers.first().map(|(parser, _)| parser.format()) {
+            Some(Format::MysqlSlow) => Some(Grouper::mysql_slow()),
+            Some(format @ (Format::JsonLines | Format::Xml)) => {
+                let (prefix, detected) = peek_group(lines.by_ref(), |line| line.as_ref().ok());
+                head = prefix;
+                detected.filter(|g| format == format_of(g.syntax))
+            }
+            _ => None,
+        },
     };
     let events = Events {
         parsers,
@@ -185,6 +202,7 @@ pub fn with_schemas(input: Input, schemas: Vec<Schema>) -> io::Result<(Structure
         ready: VecDeque::new(),
         explanation: Explanation::default(),
         grouper,
+        initial_grouper: grouper,
         record: Vec::new(),
     };
     Ok((structure, events))
@@ -284,6 +302,7 @@ pub struct Events {
     explanation: Explanation,
     /// Joins pretty-printed JSON records (#182); `record` holds the lines of the open one.
     grouper: Option<Grouper>,
+    initial_grouper: Option<Grouper>,
     record: Vec<RawLine>,
 }
 
@@ -437,6 +456,17 @@ fn evidence(line: &str) -> Evidence {
 }
 
 impl Events {
+    /// Parse a replay of the source with the same schemas and initial record boundaries.
+    /// The replay starts with an empty template miner and skips discovery.
+    pub fn replay(&self, input: Input) -> io::Result<(Structure, Events)> {
+        let schemas = self
+            .parsers
+            .iter()
+            .map(|(_, schema)| schema.clone())
+            .collect();
+        profile_events(input, schemas, Grouping::Fixed(self.initial_grouper))
+    }
+
     /// Templates of the messages seen so far; complete once the iterator is exhausted. Event
     /// template ids index into it.
     pub fn templates(&self) -> Vec<Template> {
@@ -734,14 +764,15 @@ mod tests {
 
     #[test]
     fn mysql_slow_profile_recovers_after_an_oversized_record() {
-        let (structure, _) = run(include_bytes!("../tests/golden/mysql-slow.log"));
-        assert_eq!(structure.schemas[0].format, Format::MysqlSlow);
         let header = concat!(
             "# Time: 2026-03-04T11:28:10.008011Z\n",
             "# User@Host: reader[reader] @ localhost [127.0.0.1]  Id:     4\n",
             "# Query_time: 0.100000  Lock_time: 0.000003 Rows_sent: 1  Rows_examined: 26\n",
             "SET timestamp=1772623690;\n",
         );
+        let seed = std::io::Cursor::new(format!("{header}SELECT 0;\n"));
+        let (structure, _) = discover(Input::from_reader("t", seed).unwrap()).unwrap();
+        assert_eq!(structure.schemas[0].format, Format::MysqlSlow);
         let data = format!(
             "{header}{}SELECT 1;\n{header}SELECT 2;\n",
             "\n".repeat(MAX_RECORD_LINES)
@@ -805,6 +836,40 @@ mod tests {
         assert_eq!(lines_of(&events), [(1, true), (5, true)]);
         assert_eq!(events[0].span.len, first.trim_end().len() as u64);
         assert_eq!(events[1].span.offset, first.len() as u64);
+    }
+
+    #[test]
+    fn replay_uses_the_initial_grouping_after_the_first_pass_finishes() {
+        let samples: &[&[u8]] = &[
+            b"[\n{\n  \"a\":1\n},\n{\"a\":2}\n",
+            b"<Event>\n  <id>1</id>\n</Event>\n<Event>\n  <id>2</id>\n</Event>\n",
+            b"# User@Host: test[test] @ localhost []\n# Query_time: 2  Lock_time: 0  Rows_sent: 1  Rows_examined: 5\nSELECT 1;\n",
+            b"a=1 b=x\n  continuation\na=2 b=y\n",
+        ];
+        for &data in samples {
+            let input = || Input::from_reader("t", data).unwrap();
+            let (structure, mut first) = discover(input()).unwrap();
+            let expected: Vec<_> = first.by_ref().map(Result::unwrap).collect();
+            let (replayed, second) = first.replay(input()).unwrap();
+            assert_eq!(replayed.schemas, structure.schemas);
+            assert_eq!(second.map(Result::unwrap).collect::<Vec<_>>(), expected);
+        }
+    }
+
+    #[test]
+    fn small_windows_xml_exports_keep_one_event_per_child() {
+        let data = b"<?xml version=\"1.0\"?>\n<Collected xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\">\n  <Event>\n    <System><EventID>1</EventID></System>\n  </Event>\n  <Event>\n    <System><EventID>2</EventID></System>\n  </Event>\n</Collected>\n";
+        let input = || Input::from_reader("t", &data[..]).unwrap();
+        let (structure, events) = discover(input()).unwrap();
+        assert_eq!(structure.schemas[0].format, Format::Xml);
+        let (_, profile_events) = with_schemas(input(), structure.schemas).unwrap();
+        let collect = |events: Events| events.map(|item| item.unwrap().1).collect::<Vec<_>>();
+        let events = collect(events);
+        assert_eq!(events, collect(profile_events));
+        assert_eq!(
+            lines_of(&events),
+            [(1, false), (2, false), (3, true), (6, true), (9, false)]
+        );
     }
 
     #[test]

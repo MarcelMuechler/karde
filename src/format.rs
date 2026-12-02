@@ -13,7 +13,7 @@ pub mod mysql_slow;
 pub mod syslog;
 pub mod xml;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::mem::{Discriminant, discriminant};
 
 use crate::model::{
@@ -708,26 +708,39 @@ pub fn correct(schema: &Schema, record: Record) -> Record {
     if schema.fields.iter().all(|f| f.source.is_none()) {
         return record;
     }
-    // The last entry of a key wins.
-    let get = |key: &str| record.iter().rev().find(|(k, _)| k == key);
+    // A wide record gets the same last-key-wins lookup without a scan per correction.
+    let index: Option<HashMap<&str, &Value>> = (record.len() >= WIDE).then(|| {
+        record
+            .iter()
+            .map(|(key, value)| (key.as_str(), value))
+            .collect()
+    });
+    let get = |key: &str| match &index {
+        Some(index) => index.get(key).copied(),
+        None => record
+            .iter()
+            .rev()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| value),
+    };
     let text = |key: &str| {
-        get(key).and_then(|(_, v)| match v {
-            Value::Str(s) => Some(s.clone()),
+        get(key).and_then(|value| match value {
+            Value::Str(text) => Some(text.as_str()),
             _ => None,
         })
     };
-    let mut used: Vec<&str> = Vec::new();
+    let mut used = HashSet::new();
     let mut out = Record::new();
     for f in &schema.fields {
         let value = match &f.source {
             None => continue,
             Some(FieldSource::Key(key)) => {
-                used.push(key);
-                get(key).map(|(_, v)| v.clone())
+                used.insert(key.as_str());
+                get(key).cloned()
             }
             Some(FieldSource::Join { keys, separator }) => {
                 used.extend(keys.iter().map(String::as_str));
-                let parts: Vec<String> = keys.iter().filter_map(|k| text(k)).collect();
+                let parts: Vec<&str> = keys.iter().filter_map(|key| text(key)).collect();
                 (!parts.is_empty()).then(|| Value::Str(parts.join(separator)))
             }
             Some(FieldSource::Part {
@@ -735,7 +748,7 @@ pub fn correct(schema: &Schema, record: Record) -> Record {
                 separator,
                 index,
             }) => {
-                used.push(key);
+                used.insert(key.as_str());
                 text(key)
                     .and_then(|t| t.split(separator.as_str()).nth(*index).map(String::from))
                     .map(Value::Str)
@@ -745,11 +758,12 @@ pub fn correct(schema: &Schema, record: Record) -> Record {
             out.push((f.name.clone(), v));
         }
     }
-    let rest = record
-        .iter()
-        .filter(|(k, _)| !used.contains(&k.as_str()))
-        .cloned();
-    rest.chain(out).collect()
+    drop(index);
+    record
+        .into_iter()
+        .filter(|(key, _)| !used.contains(key.as_str()))
+        .chain(out)
+        .collect()
 }
 
 /// Formats whose lines name their fields, so a key unknown to the schema is certainly a field
@@ -814,6 +828,24 @@ pub fn to_event(schema: &Schema, id: SchemaId, record: Option<Record>, span: Spa
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wide_corrections_keep_the_last_source_and_retain_entry_order() {
+        let mut schema = infer_schema(
+            Format::JsonLines,
+            Confidence::CERTAIN,
+            &[vec![("renamed".into(), Value::Int(0))]],
+        );
+        schema.fields[0].source = Some(FieldSource::Key("source".into()));
+        let mut entries: Record = (0..WIDE)
+            .map(|i| (format!("kept_{i}"), Value::Int(i as i64)))
+            .collect();
+        let mut with_duplicates = entries.clone();
+        with_duplicates.insert(0, ("source".into(), Value::Int(1)));
+        with_duplicates.push(("source".into(), Value::Int(2)));
+        entries.push(("renamed".into(), Value::Int(2)));
+        assert_eq!(correct(&schema, with_duplicates), entries);
+    }
 
     #[test]
     fn message_by_name_is_conservative() {

@@ -7,6 +7,7 @@
 //! XML comments, CDATA and attribute values are not counted.
 
 use crate::format::mysql_slow::{self, Header};
+use crate::format::xml::{WINDOWS_EVENT_NAMESPACE, windows_event_wrapper};
 
 /// The syntax that determines record boundaries.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -99,10 +100,21 @@ impl Grouper {
             Syntax::MysqlSlow => Some(Self::mysql_slow()),
             Syntax::Xml => {
                 let mut top = Self::new(Syntax::Xml, 0);
-                let closes = head
+                let close = head
                     .iter()
-                    .any(|t| matches!(top.step(t), Step::Close | Step::Whole));
-                Some(Self::new(Syntax::Xml, if closes { 0 } else { 1 }))
+                    .position(|t| matches!(top.step(t), Step::Close | Step::Whole));
+                let base = match close {
+                    None => 1,
+                    Some(end) => {
+                        let root = &head[..=end];
+                        i64::from(
+                            root.iter()
+                                .any(|line| line.contains(WINDOWS_EVENT_NAMESPACE))
+                                && windows_event_wrapper(&root.join("\n")),
+                        )
+                    }
+                };
+                Some(Self::new(Syntax::Xml, base))
             }
         }
     }
