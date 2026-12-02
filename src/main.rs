@@ -174,6 +174,16 @@ fn open(
         let (structure, events) = loglens::discover::follow(path, profile)?;
         return Ok((structure, events, None));
     }
+    let (input, source) = open_input(args, input_file)?;
+    let (structure, events) = match profile {
+        Some(schemas) => with_schemas(input, schemas)?,
+        None => discover(input)?,
+    };
+    Ok((structure, events, source))
+}
+
+fn open_input(args: &Args, input_file: Option<File>) -> io::Result<(Input, Option<Handle>)> {
+    let path = Path::new(args.file);
     let protect_input = args.schema.is_some() && path != Path::new("-");
     let input_file = match input_file {
         None if protect_input => Some(File::open(path)?),
@@ -189,11 +199,7 @@ fn open(
     } else {
         (Input::open(path)?, None)
     };
-    let (structure, events) = match profile {
-        Some(schemas) => with_schemas(input, schemas)?,
-        None => discover(input)?,
-    };
-    Ok((structure, events, source))
+    Ok((input, source))
 }
 
 /// Check the destination handle before truncating a schema output file.
@@ -272,17 +278,18 @@ fn parse(args: &Args) -> io::Result<()> {
         .then(|| ReplayFile::open(Path::new(args.file)))
         .transpose()?;
     let profile = args.profile.map(read_profile).transpose()?;
-    let first = if let Some(replay) = &mut replay {
-        let (_, mut events, _) = open(args, Some(replay.pass()?), profile.clone())?;
-        for item in &mut events {
+    let (first, mut structure, mut events, source) = if let Some(replay) = &mut replay {
+        let (_, mut first, _) = open(args, Some(replay.pass()?), profile)?;
+        for item in &mut first {
             item?;
         }
-        Some(events)
+        let (input, source) = open_input(args, Some(replay.pass()?))?;
+        let (structure, events) = first.replay(input)?;
+        (Some(first), structure, events, source)
     } else {
-        None
+        let (structure, events, source) = open(args, None, profile)?;
+        (None, structure, events, source)
     };
-    let second = replay.as_mut().map(ReplayFile::pass).transpose()?;
-    let (mut structure, mut events, source) = open(args, second, profile)?;
     if let Some(replay) = &replay {
         replay.check()?;
     }
