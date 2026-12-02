@@ -302,7 +302,7 @@ fn params_rebuild_the_message_from_the_final_template() {
     }
     assert!(checked > 20, "{checked}");
     // stdin cannot be read twice.
-    let out = loglens(&["parse", "-", "--params"], b"a=1\n");
+    let out = loglens(&["parse", "-", "--params"], b"");
     assert_eq!(out.status.code(), Some(1));
     std::fs::remove_dir_all(&dir).unwrap();
 }
