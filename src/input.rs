@@ -113,12 +113,8 @@ struct Follow {
     stop: Receiver<()>,
 }
 
-pub(crate) fn follow_reader(
-    path: &Path,
-    stop: Receiver<()>,
-) -> io::Result<impl BufRead + Send + 'static> {
-    let file = File::open(path)?;
-    Ok(BufReader::with_capacity(64 * 1024, Follow { file, stop }))
+pub(crate) fn follow_reader(file: File, stop: Receiver<()>) -> impl BufRead + Send {
+    BufReader::with_capacity(64 * 1024, Follow { file, stop })
 }
 
 const POLL: std::time::Duration = std::time::Duration::from_millis(200);
@@ -354,7 +350,7 @@ mod tests {
             std::env::temp_dir().join(format!("loglens-follow-cancel-{}.log", std::process::id()));
         std::fs::write(&path, b"incomplete line").unwrap();
         let (stop, cancelled) = channel();
-        let mut reader = follow_reader(&path, cancelled).unwrap();
+        let mut reader = follow_reader(File::open(&path).unwrap(), cancelled);
         let (pending, waiting) = channel();
         let (finished, result) = channel();
         let worker = std::thread::spawn(move || {

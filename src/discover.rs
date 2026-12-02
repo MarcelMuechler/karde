@@ -7,7 +7,8 @@
 //! covered by the event's span.
 
 use std::collections::VecDeque;
-use std::io;
+use std::fs::File;
+use std::io::{self, Seek};
 use std::path::Path;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel, sync_channel};
 use std::time::Duration;
@@ -212,7 +213,8 @@ pub fn follow(path: &Path, profile: Option<Vec<Schema>>) -> io::Result<(Structur
     if path == Path::new("-") || !path.metadata()?.is_file() {
         return Err(unsupported());
     }
-    let input = Input::open(path)?;
+    let mut file = File::open(path)?;
+    let input = Input::from_file(path, file.try_clone()?)?;
     if input.source.compression != Compression::None || !input.source.capabilities.rereadable {
         return Err(unsupported());
     }
@@ -225,7 +227,8 @@ pub fn follow(path: &Path, profile: Option<Vec<Schema>>) -> io::Result<(Structur
     structure.source.capabilities.size = None;
     let (tx, rx) = sync_channel(FOLLOW_QUEUE_LINES);
     let (stop, cancelled) = channel();
-    let reader = follow_reader(path, cancelled)?;
+    file.rewind()?;
+    let reader = follow_reader(file, cancelled);
     // A thread, so that waiting for data does not block the idle check.
     std::thread::spawn(move || {
         for line in Lines::new(reader, DEFAULT_MAX_LINE_LEN).with_encoding(encoding) {
