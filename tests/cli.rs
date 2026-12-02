@@ -3,7 +3,8 @@
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Child, Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 fn loglens(args: &[&str], stdin: &[u8]) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_loglens"))
@@ -14,6 +15,20 @@ fn loglens(args: &[&str], stdin: &[u8]) -> Output {
         .spawn()
         .unwrap();
     child.stdin.take().unwrap().write_all(stdin).unwrap();
+    child.wait_with_output().unwrap()
+}
+
+fn wait_without_input(mut child: Child) -> Output {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while child.try_wait().unwrap().is_none() {
+        if Instant::now() >= deadline {
+            // The process may have exited between the status check and the kill attempt.
+            let _ = child.kill();
+            child.wait().unwrap();
+            panic!("loglens waited for a source it should reject before opening");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
     child.wait_with_output().unwrap()
 }
 
@@ -63,26 +78,88 @@ fn usage_errors_exit_2_and_io_errors_exit_1() {
 
 #[test]
 fn tail_rejects_stdin_while_the_pipe_is_still_open() {
-    use std::time::{Duration, Instant};
-
-    let mut child = Command::new(env!("CARGO_BIN_EXE_loglens"))
+    let child = Command::new(env!("CARGO_BIN_EXE_loglens"))
         .args(["tail", "-"])
         .stdin(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while child.try_wait().unwrap().is_none() {
-        if Instant::now() >= deadline {
-            child.kill().unwrap();
-            child.wait().unwrap();
-            panic!("tail waited for data on stdin");
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    let output = child.wait_with_output().unwrap();
+    let output = wait_without_input(child);
     assert_eq!(output.status.code(), Some(1));
     assert!(text(&output.stderr).contains("only uncompressed regular files"));
+}
+
+#[cfg(unix)]
+#[test]
+fn params_rejects_a_fifo_without_waiting_for_a_writer() {
+    let path = std::env::temp_dir().join(format!("loglens-params-{}.fifo", std::process::id()));
+    assert!(
+        Command::new("mkfifo")
+            .arg(&path)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let child = Command::new(env!("CARGO_BIN_EXE_loglens"))
+        .arg("parse")
+        .arg(&path)
+        .arg("--params")
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let output = wait_without_input(child);
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(text(&output.stderr).contains("--params needs a regular file"));
+}
+
+#[test]
+fn schema_output_cannot_overwrite_the_input_log() {
+    let dir = std::env::temp_dir().join(format!("loglens-schema-alias-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let input = dir.join("input.log");
+    let linked = dir.join("hard-linked.json");
+    let data = b"a=1 b=x\na=2 b=y\n";
+    std::fs::write(&input, data).unwrap();
+    std::fs::hard_link(&input, &linked).unwrap();
+
+    let mut aliases = vec![dir.join(".").join("input.log"), linked];
+    #[cfg(unix)]
+    {
+        let symlink = dir.join("symbolic.json");
+        std::os::unix::fs::symlink(&input, &symlink).unwrap();
+        aliases.push(symlink);
+    }
+    for alias in aliases.drain(..) {
+        let output = loglens(
+            &[
+                "parse",
+                input.to_str().unwrap(),
+                "--schema",
+                alias.to_str().unwrap(),
+            ],
+            b"",
+        );
+        assert_eq!(output.status.code(), Some(1));
+        assert!(text(&output.stderr).contains("--schema points to the input log"));
+        assert_eq!(std::fs::read(&input).unwrap(), data);
+    }
+
+    let schema = dir.join("schema.json");
+    std::fs::write(&schema, "irrelevant old schema".repeat(1000)).unwrap();
+    let output = loglens(
+        &[
+            "parse",
+            input.to_str().unwrap(),
+            "--schema",
+            schema.to_str().unwrap(),
+        ],
+        b"",
+    );
+    assert!(output.status.success());
+    let json: serde_json::Value = serde_json::from_slice(&std::fs::read(schema).unwrap()).unwrap();
+    assert_eq!(json["version"], 1);
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

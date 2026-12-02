@@ -32,7 +32,12 @@ impl Input {
             };
             return Self::new("<stdin>".into(), caps, Box::new(io::stdin().lock()));
         }
-        let file = File::open(path)?;
+        Self::from_file(path, File::open(path)?)
+    }
+
+    /// Uses an already opened file. For a regular uncompressed file, `path` is used
+    /// to reopen the same source when sampling its middle and end.
+    pub fn from_file(path: &Path, file: File) -> io::Result<Self> {
         let meta = file.metadata()?;
         // Pipes, FIFOs and device files are not regular files.
         let caps = Capabilities {

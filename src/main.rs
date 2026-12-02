@@ -1,4 +1,4 @@
-use std::fs::File;
+use std::fs::{File, OpenOptions};
 use std::io::{self, BufReader, BufWriter, IsTerminal, Write};
 use std::path::Path;
 use std::process::ExitCode;
@@ -11,6 +11,7 @@ use loglens::lines::RawLine;
 use loglens::model::{Compression, Event, Format, Schema, Structure};
 use loglens::output::{self, Counts};
 use loglens::profile;
+use same_file::Handle;
 
 /// Templates listed by `inspect`.
 const TOP_TEMPLATES: usize = 10;
@@ -147,37 +148,74 @@ fn export(args: &Args) -> io::Result<()> {
     Ok(())
 }
 
-/// Discovers the structure, or takes it from the profile.
-fn open(args: &Args) -> io::Result<(Structure, Events)> {
+/// Discovers the structure, or takes it from the profile. A schema-writing parse also
+/// retains the identity of the input file it opened.
+fn open(args: &Args) -> io::Result<(Structure, Events, Option<Handle>)> {
+    let path = Path::new(args.file);
     if args.command == "tail" {
         let profile = args.profile.map(read_profile).transpose()?;
-        return loglens::discover::follow(Path::new(args.file), profile);
+        let (structure, events) = loglens::discover::follow(path, profile)?;
+        return Ok((structure, events, None));
     }
-    let input = Input::open(Path::new(args.file))?;
-    let Some(path) = args.profile else {
-        return discover(input);
+    let (input, source) = if args.schema.is_some() && path != Path::new("-") {
+        let file = File::open(path)?;
+        let source = if file.metadata()?.is_file() {
+            Some(Handle::from_file(file.try_clone()?)?)
+        } else {
+            None
+        };
+        (Input::from_file(path, file)?, source)
+    } else {
+        (Input::open(path)?, None)
     };
-    with_schemas(input, read_profile(path)?)
+    let (structure, events) = match args.profile {
+        Some(path) => with_schemas(input, read_profile(path)?)?,
+        None => discover(input)?,
+    };
+    Ok((structure, events, source))
+}
+
+/// Open without truncation, then check the actual destination handle against both input
+/// passes. This protects aliases even if the destination path changed while parsing.
+fn schema_file(path: &str, inputs: impl Iterator<Item = Handle>) -> io::Result<File> {
+    let file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)?;
+    if file.metadata()?.is_file() {
+        let output = Handle::from_file(file.try_clone()?)?;
+        if inputs.into_iter().any(|input| input == output) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "--schema points to the input log",
+            ));
+        }
+        file.set_len(0)?;
+    }
+    Ok(file)
 }
 
 fn parse(args: &Args) -> io::Result<()> {
     // Parameter values need the final templates (#87): a first run mines them, the second one
     // writes the events. Template ids are the same, as both runs see the same input.
+    if args.params && (args.file == "-" || !Path::new(args.file).metadata()?.is_file()) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "--params needs a regular file: the input is read twice",
+        ));
+    }
     let first = match args.params {
-        true if args.file == "-" => {
-            let msg = "--params needs a file: the input is read twice";
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, msg));
-        }
         true => {
-            let (_, mut events) = open(args)?;
+            let (_, mut events, source) = open(args)?;
             for item in &mut events {
                 item?;
             }
-            Some(events)
+            Some((events, source))
         }
         false => None,
     };
-    let (mut structure, mut events) = open(args)?;
+    let (mut structure, mut events, source) = open(args)?;
     if let Some(z) = args.timezone {
         let zone = loglens::time::parse_zone(z).ok_or_else(|| {
             io::Error::new(
@@ -197,7 +235,7 @@ fn parse(args: &Args) -> io::Result<()> {
         &mut out,
         &structure,
         (&mut events).inspect(|e| progress.update(e)),
-        first.as_ref().map(Events::miner),
+        first.as_ref().map(|(events, _)| events.miner()),
     )?;
     progress.done();
     out.flush()?;
@@ -207,7 +245,10 @@ fn parse(args: &Args) -> io::Result<()> {
     // Templates are complete only after the last event, so the schema is written last.
     if let Some(path) = args.schema {
         structure.templates = events.templates();
-        let mut w = BufWriter::new(File::create(path)?);
+        let inputs = source
+            .into_iter()
+            .chain(first.and_then(|(_, source)| source));
+        let mut w = BufWriter::new(schema_file(path, inputs)?);
         serde_json::to_writer_pretty(&mut w, &output::schema(&structure))?;
         writeln!(w)?;
         w.flush()?;
@@ -272,7 +313,7 @@ impl Progress {
 }
 
 fn inspect(args: &Args) -> io::Result<()> {
-    let (mut structure, mut events) = open(args)?;
+    let (mut structure, mut events, _) = open(args)?;
     let mut progress = Progress::new(&structure);
     // Only counted: serializing events nobody reads cost ~20 % of the time (#90).
     let mut counts = Counts::default();
