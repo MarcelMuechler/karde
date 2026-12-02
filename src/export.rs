@@ -6,7 +6,7 @@
 //! (JSON Lines, logfmt) are refused. Types are not checked by the pattern: field types are
 //! claims of the schema, the pattern only splits.
 
-use crate::model::{Format, ParserSpec, Schema, TextBoundary, TextColumn, TokenKind};
+use crate::model::{DataType, Format, ParserSpec, Schema, TextBoundary, TextColumn, TokenKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dialect {
@@ -260,6 +260,8 @@ struct Atom {
     pipe: bool,
     /// A bracket column without separators before it.
     bracket: bool,
+    /// Python's `LEVEL:logger:` (#163): what follows may come without a blank.
+    glued: bool,
 }
 
 fn text(
@@ -283,11 +285,18 @@ fn text(
                 optional: true,
                 pipe: false,
                 bracket: false,
+                glued: false,
             });
             *slot += 1;
         }
     };
-    for c in columns {
+    let python = |c: &TextColumn| c.token == TokenKind::Colon && c.separators.is_empty();
+    let python = columns
+        .first()
+        .is_some_and(|c| python(c) && c.value == DataType::Level)
+        && columns.get(1).is_none_or(python);
+    for (i, c) in columns.iter().enumerate() {
+        let glued = python && i < 2;
         extra(b, &mut atoms, c.extras_before, &mut slot);
         let mut parts: Vec<Atom> = c
             .separators
@@ -297,6 +306,7 @@ fn text(
                 optional: false,
                 pipe: k == TokenKind::Pipe,
                 bracket: false,
+                glued: false,
             })
             .collect();
         let name = field(slot);
@@ -311,6 +321,8 @@ fn text(
                 TokenKind::Colon => format!(r"{}{suffix}:", b.group(&name, r"[^ \t|]*?")),
                 _ => format!(r"{}{suffix}", b.group(&name, r"[^ \t|]+?")),
             }
+        } else if glued {
+            format!("{}:", b.group(&name, r"[0-9A-Za-z_.]*"))
         } else {
             match c.token {
                 TokenKind::Word => {
@@ -338,6 +350,7 @@ fn text(
             optional: false,
             pipe: false,
             bracket: false,
+            glued: false,
         }]) {
             if let Some(prev) = prev_pipe {
                 joined += if prev || p.pipe { r"[ \t]*" } else { r"[ \t]+" };
@@ -350,6 +363,7 @@ fn text(
             optional: c.optional,
             pipe: c.separators.first() == Some(&TokenKind::Pipe),
             bracket: c.separators.is_empty() && c.token == TokenKind::Bracket,
+            glued,
         });
     }
     extra(b, &mut atoms, extras_after, &mut slot);
@@ -359,6 +373,7 @@ fn text(
             optional: false,
             pipe: k == TokenKind::Pipe,
             bracket: false,
+            glued: false,
         });
     }
     let mut out = String::from(r"^[ \t]*");
@@ -366,7 +381,7 @@ fn text(
     for (i, a) in atoms.iter().enumerate() {
         // `[a][b]` (#156): no blank needed between brackets.
         let after_bracket = i > 0 && atoms[i - 1].bracket && !atoms[i - 1].optional;
-        let g = if a.pipe || (a.bracket && after_bracket) {
+        let g = if a.pipe || (a.bracket && after_bracket) || (i > 0 && atoms[i - 1].glued) {
             r"[ \t]*"
         } else {
             r"[ \t]+"
@@ -383,7 +398,7 @@ fn text(
     }
     // A header token ends at a blank (or a `|`), so the message cannot start right after it.
     let glue = match atoms.last() {
-        Some(a) if a.pipe => r"[ \t]*",
+        Some(a) if a.pipe || a.glued => r"[ \t]*",
         _ => r"(?:[ \t]+|$)",
     };
     out += &format!("{glue}{}$", b.group("message", ".*"));

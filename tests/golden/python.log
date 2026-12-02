@@ -1,0 +1,11 @@
+INFO:root:worker started
+INFO:urllib3.connectionpool:Starting new HTTPS connection (1): api.example.com:443
+DEBUG:urllib3.connectionpool:https://api.example.com:443 "GET /v1/items HTTP/1.1" 200 512
+WARNING:app.jobs:job 17 took 3.20s
+ERROR:app.jobs:job 18 failed
+Traceback (most recent call last):
+  File "/app/jobs.py", line 42, in run
+    result = 1 / count
+ZeroDivisionError: division by zero
+INFO:app.jobs:job 19 done in 0.41s
+INFO:root:worker stopped

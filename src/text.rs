@@ -117,10 +117,25 @@ pub fn tokenize(line: &str) -> Vec<Token> {
             b'[' if bracket_end(b, i).is_some() => (Kind::Bracket, bracket_end(b, i).unwrap()),
             b'"' if quote_end(b, i).is_some() => (Kind::Quoted, quote_end(b, i).unwrap()),
             _ => {
-                let end = b[i..]
+                let mut end = b[i..]
                     .iter()
                     .position(|&c| blank(c) || c == b'|')
                     .map_or(b.len(), |n| i + n);
+                // Python's default `LEVEL:logger:message` (#163): a leading level and the
+                // logger glued to it end at their colon.
+                let glued = raw.last().is_some_and(|t: &Token| t.end == start);
+                if let Some(n) = line[start..end].find(':')
+                    && start + n + 1 < end
+                {
+                    let head = &line[start..start + n];
+                    let logger = !head.is_empty()
+                        && head
+                            .bytes()
+                            .all(|c| c.is_ascii_alphanumeric() || b"._".contains(&c));
+                    if (raw.is_empty() && tokens::level(head).is_some()) || (glued && logger) {
+                        end = start + n + 1;
+                    }
+                }
                 let word = &line[start..end];
                 let kind = match word {
                     "-" => Kind::Sep(b'-'),
@@ -783,6 +798,21 @@ mod tests {
                 (Word, "ok")
             ]
         );
+        assert_eq!(
+            toks("INFO:urllib3.connectionpool:Starting new HTTPS connection (1): x:443"),
+            [
+                (Colon, "INFO"),
+                (Colon, "urllib3.connectionpool"),
+                (Word, "Starting"),
+                (Word, "new"),
+                (Word, "HTTPS"),
+                (Word, "connection"),
+                (Colon, "(1)"),
+                (Word, "x:443"),
+            ]
+        );
+        // Only a leading level starts the chain; a glued word without it stays one token.
+        assert_eq!(toks("user:root:x y")[0], (Word, "user:root:x"));
         // Padding is not part of the value (#164).
         assert_eq!(toks("[    3.780077] x")[0], (Bracket, "3.780077"));
         assert_eq!(

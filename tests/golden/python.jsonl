@@ -1,0 +1,7 @@
+{"line":1,"offset":0,"len":24,"schema":0,"fields":{"field_1":"INFO","field_2":"root","message":"worker started"},"normalized":{"field_1":"info"},"template":0}
+{"line":2,"offset":25,"len":82,"schema":0,"fields":{"field_1":"INFO","field_2":"urllib3.connectionpool","message":"Starting new HTTPS connection (1): api.example.com:443"},"normalized":{"field_1":"info"},"template":1}
+{"line":3,"offset":108,"len":89,"schema":0,"fields":{"field_1":"DEBUG","field_2":"urllib3.connectionpool","message":"https://api.example.com:443 \"GET /v1/items HTTP/1.1\" 200 512"},"normalized":{"field_1":"debug"},"template":2}
+{"line":4,"offset":198,"len":34,"schema":0,"fields":{"field_1":"WARNING","field_2":"app.jobs","message":"job 17 took 3.20s"},"normalized":{"field_1":"warning"},"template":3}
+{"line":5,"offset":233,"len":161,"schema":0,"fields":{"field_1":"ERROR","field_2":"app.jobs","message":"job 18 failed"},"normalized":{"field_1":"error"},"template":4,"continuation":["Traceback (most recent call last):","  File \"/app/jobs.py\", line 42, in run","    result = 1 / count","ZeroDivisionError: division by zero"]}
+{"line":10,"offset":395,"len":34,"schema":0,"fields":{"field_1":"INFO","field_2":"app.jobs","message":"job 19 done in 0.41s"},"normalized":{"field_1":"info"},"template":5}
+{"line":11,"offset":430,"len":24,"schema":0,"fields":{"field_1":"INFO","field_2":"root","message":"worker stopped"},"normalized":{"field_1":"info"},"template":6}
