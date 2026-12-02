@@ -208,11 +208,9 @@ impl Csv {
         else {
             return None;
         };
-        let distinct = names
-            .iter()
-            .enumerate()
-            .all(|(i, n)| !names[..i].contains(n));
-        (names.len() >= 2 && distinct).then(|| Self {
+        let mut distinct = HashSet::with_capacity(names.len());
+        let unique = names.iter().all(|name| distinct.insert(name));
+        (names.len() >= 2 && unique).then(|| Self {
             delimiter: *delimiter,
             names: names.clone(),
             header: header.clone(),
