@@ -229,7 +229,8 @@ const MAX_CONTINUATION_BYTES: usize = 1024 * 1024;
 enum Evidence {
     None,
     /// Only plausible next to strong lines: an exception name (`java.lang.NullPointerException`,
-    /// `ZeroDivisionError: division by zero`), or a line of indentation only (journald, #159).
+    /// `ZeroDivisionError: division by zero`), a line of indentation only (journald, #159), or
+    /// one starting with a closing bracket (`}` of a dumped object, #169).
     Weak,
     /// Indented, or a known stack trace line (`Caused by:`, `Traceback`, `... 12 more`).
     Strong,
@@ -250,6 +251,9 @@ fn evidence(line: &str) -> Evidence {
         || (trimmed.starts_with("... ") && trimmed.ends_with(" more"))
     {
         return Evidence::Strong;
+    }
+    if trimmed.starts_with(['}', ']', ')']) {
+        return Evidence::Weak;
     }
     let name = trimmed.split(':').next().unwrap_or_default();
     let exception = ["Exception", "Error"].iter().any(|suffix| {
@@ -442,6 +446,11 @@ mod tests {
         assert_eq!(events.len(), 10);
         assert!(events.iter().all(|e| e.schema.is_some()));
         assert_eq!(events[1].span.line, 5);
+        // A dumped object (#169): its closing brackets are not indented.
+        let extra = "  \"a\": {\n    \"b\": 1\n  }\n} event {\n  \"c\": 2\n}\n";
+        let (_, events) = run(text_log(extra).leak());
+        assert_eq!(events.len(), 10);
+        assert_eq!(events[1].span.line, 8);
     }
 
     #[test]
@@ -471,6 +480,7 @@ mod tests {
             "at least one worker is idle\n",
             "\n\tat a.B.c(B.java:1)\n",
             "   \n",
+            "}\n",
         ] {
             let (_, events) = run(text_log(extra).leak());
             let n = extra.lines().count() as u64;
@@ -501,6 +511,8 @@ mod tests {
         assert_eq!(evidence("at least one"), Evidence::None);
         assert_eq!(evidence("   "), Evidence::Weak);
         assert_eq!(evidence(""), Evidence::None);
+        assert_eq!(evidence("} event {"), Evidence::Weak);
+        assert_eq!(evidence("]"), Evidence::Weak);
         assert_eq!(evidence("my Error: x"), Evidence::None);
     }
 
