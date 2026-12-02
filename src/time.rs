@@ -10,7 +10,7 @@
 //! numeric dates (`17/06/09` is YY/MM/DD or DD/MM/YY), fractions whose unit is unclear
 //! (`22:15:29:6`), anything not fully understood. The original value always stays as it is.
 
-use crate::tokens::{MONTHS, WEEKDAYS};
+use crate::tokens::{MONTHS, WEEKDAYS, month};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Normalized {
@@ -144,18 +144,18 @@ fn parse(ts: &str) -> Option<Parts> {
     let mut rest: &[&str] = &words;
     let first = *rest.first()?;
     let time_text: Option<&str>;
-    if let Some(m) = MONTHS.iter().position(|m| *m == first) {
+    if let Some(m) = month(first) {
         let day = number(rest.get(1)?, 1..=2, 31)?;
-        parts.date = Some((m as u32 + 1, day));
+        parts.date = Some((m, day));
         time_text = Some(rest.get(2)?);
         rest = &rest[3..];
         if let Some(y) = rest.first().filter(|y| number(y, 4..=4, 9999).is_some()) {
             parts.year = Some(y.to_string());
             rest = &rest[1..];
         }
-    } else if let Some(m) = MONTHS.iter().position(|m| rest.get(1) == Some(m)) {
+    } else if let Some(m) = rest.get(1).and_then(|t| month(t)) {
         // `24 Nov 2026 10:00:07` (#157).
-        parts.date = Some((m as u32 + 1, number(first, 1..=2, 31)?));
+        parts.date = Some((m, number(first, 1..=2, 31)?));
         let year = rest.get(2)?;
         number(year, 4..=4, 9999)?;
         parts.year = Some(year.to_string());
@@ -302,6 +302,7 @@ mod tests {
         // Month-day or day-month: ambiguous.
         assert_eq!(n("11-24 00:00:07.177"), None);
         assert_eq!(n("Jun 14 15:16:01"), ok("--06-14T15:16:01", false));
+        assert_eq!(n("Dez 01 22:06:17"), ok("--12-01T22:06:17", false));
         assert_eq!(n("Feb  5 07:02:08"), ok("--02-05T07:02:08", false));
         assert_eq!(
             n("Sun Dec 04 04:47:44 2005"),

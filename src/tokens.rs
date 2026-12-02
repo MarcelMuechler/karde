@@ -236,6 +236,20 @@ fn num(s: &str, len: usize, max: u32) -> bool {
 pub(crate) const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
+/// glibc `de_DE` abbreviations, as `journalctl` prints them with a German locale (#171); none
+/// names a different month in English.
+const MONATE: [&str; 12] = [
+    "Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez",
+];
+
+/// Month number of an English or German abbreviation, for syslog-style dates.
+pub(crate) fn month(t: &str) -> Option<u32> {
+    [MONTHS, MONATE]
+        .iter()
+        .find_map(|names| names.iter().position(|m| *m == t))
+        .map(|i| i as u32 + 1)
+}
+
 pub(crate) const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 fn date(t: &str) -> Option<&str> {
@@ -349,7 +363,7 @@ pub fn compound_timestamp(tokens: &[&str]) -> usize {
     }
     // A trailing year only completes a date without one (#127).
     let year_missing;
-    if MONTHS.contains(&at(i))
+    if month(at(i)).is_some()
         && (1..=2).contains(&at(i + 1).len())
         && num(at(i + 1), at(i + 1).len(), 31)
     {
@@ -357,7 +371,7 @@ pub fn compound_timestamp(tokens: &[&str]) -> usize {
         year_missing = true;
     } else if (1..=2).contains(&at(i).len())
         && num(at(i), at(i).len(), 31)
-        && MONTHS.contains(&at(i + 1))
+        && month(at(i + 1)).is_some()
         && num(at(i + 2), 4, 9999)
     {
         // `24 Nov 2026 10:00:07` (#157).
@@ -530,6 +544,8 @@ mod tests {
     fn compound_timestamps() {
         let n = |s: &str| compound_timestamp(&s.split_whitespace().collect::<Vec<_>>());
         assert_eq!(n("Jun 14 15:16:01 combo sshd[1]:"), 3);
+        assert_eq!(n("Dez 01 22:06:17 host kernel:"), 3);
+        assert_eq!(n("Mär 01 22:06:17 host kernel:"), 3);
         assert_eq!(n("Jul 1 09:00:55 host"), 3);
         assert_eq!(n("Sun Dec 04 04:47:44 2005 rest"), 5);
         assert_eq!(n("2015-10-18 18:01:47,978 INFO"), 2);
