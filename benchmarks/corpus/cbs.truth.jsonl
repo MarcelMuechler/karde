@@ -1,0 +1,301 @@
+{"description": "Windows CBS.log: a comma glued to the timestamp, Info/Error as level column, then a component (#176, #178)"}
+{"lines": [1, 1], "raw": false, "fields": ["2026-12-02 08:00:00", "Error", "CSI"], "message": "Started job in 89 ms"}
+{"lines": [2, 2], "raw": false, "fields": ["2026-12-02 08:00:01", "Info", "CBS"], "message": "Cache miss for key queue:3987"}
+{"lines": [3, 3], "raw": false, "fields": ["2026-12-02 08:00:02", "Info", "CSI"], "message": "Cache miss for key shard:8699"}
+{"lines": [4, 4], "raw": false, "fields": ["2026-12-02 08:00:03", "Error", "CSI"], "message": "Cache miss for key token:7435"}
+{"lines": [5, 5], "raw": false, "fields": ["2026-12-02 08:00:04", "Info", "CSI"], "message": "Heartbeat from node-9"}
+{"lines": [6, 6], "raw": false, "fields": ["2026-12-02 08:00:05", "Info", "CSI"], "message": "Loaded 8780 user entries"}
+{"lines": [7, 7], "raw": false, "fields": ["2026-12-02 08:00:06", "Info", "CBS"], "message": "Cache miss for key payment:7934"}
+{"lines": [8, 8], "raw": false, "fields": ["2026-12-02 08:00:07", "Info", "CBS"], "message": "Processing payment id=4854"}
+{"lines": [9, 9], "raw": false, "fields": ["2026-12-02 08:00:08", "Info", "CBS"], "message": "Heartbeat from node-4"}
+{"lines": [10, 10], "raw": false, "fields": ["2026-12-02 08:00:09", "Info", "CSI"], "message": "Flushed 894 bytes to cache"}
+{"lines": [11, 11], "raw": false, "fields": ["2026-12-02 08:00:10", "Info", "CBS"], "message": "Started node in 89 ms"}
+{"lines": [12, 12], "raw": false, "fields": ["2026-12-02 08:00:11", "Info", "CSI"], "message": "Unable to reach worker service, retrying in 14 s"}
+{"lines": [13, 13], "raw": false, "fields": ["2026-12-02 08:00:12", "Info", "CBS"], "message": "Loaded 4137 cache entries"}
+{"lines": [14, 14], "raw": false, "fields": ["2026-12-02 08:00:13", "Error", "CBS"], "message": "Unable to reach user service, retrying in 26 s"}
+{"lines": [15, 15], "raw": false, "fields": ["2026-12-02 08:00:14", "Info", "CBS"], "message": "Loaded 2445 order entries"}
+{"lines": [16, 16], "raw": false, "fields": ["2026-12-02 08:00:15", "Info", "CBS"], "message": "Flushed 1941 bytes to payment"}
+{"lines": [17, 17], "raw": false, "fields": ["2026-12-02 08:00:16", "Error", "CBS"], "message": "Unable to reach job service, retrying in 12 s"}
+{"lines": [18, 18], "raw": false, "fields": ["2026-12-02 08:00:17", "Error", "CSI"], "message": "Unable to reach session service, retrying in 13 s"}
+{"lines": [19, 19], "raw": false, "fields": ["2026-12-02 08:00:18", "Info", "CBS"], "message": "Loaded 1626 index entries"}
+{"lines": [20, 20], "raw": false, "fields": ["2026-12-02 08:00:19", "Info", "CBS"], "message": "Processing session id=1331"}
+{"lines": [21, 21], "raw": false, "fields": ["2026-12-02 08:00:20", "Info", "CBS"], "message": "Processing shard id=1230"}
+{"lines": [22, 22], "raw": false, "fields": ["2026-12-02 08:00:21", "Info", "CSI"], "message": "Unable to reach worker service, retrying in 10 s"}
+{"lines": [23, 23], "raw": false, "fields": ["2026-12-02 08:00:22", "Info", "CBS"], "message": "Heartbeat from node-5"}
+{"lines": [24, 24], "raw": false, "fields": ["2026-12-02 08:00:23", "Info", "CSI"], "message": "Cache miss for key user:3825"}
+{"lines": [25, 25], "raw": false, "fields": ["2026-12-02 08:00:24", "Info", "CSI"], "message": "Processing user id=8923"}
+{"lines": [26, 26], "raw": false, "fields": ["2026-12-02 08:00:25", "Info", "CSI"], "message": "Started order in 6 ms"}
+{"lines": [27, 27], "raw": false, "fields": ["2026-12-02 08:00:26", "Info", "CSI"], "message": "Cache miss for key index:9326"}
+{"lines": [28, 28], "raw": false, "fields": ["2026-12-02 08:00:27", "Error", "CBS"], "message": "Heartbeat from node-3"}
+{"lines": [29, 29], "raw": false, "fields": ["2026-12-02 08:00:28", "Error", "CSI"], "message": "Unable to reach shard service, retrying in 28 s"}
+{"lines": [30, 30], "raw": false, "fields": ["2026-12-02 08:00:29", "Error", "CBS"], "message": "Unable to reach index service, retrying in 24 s"}
+{"lines": [31, 31], "raw": false, "fields": ["2026-12-02 08:00:30", "Info", "CSI"], "message": "Processing cache id=1497"}
+{"lines": [32, 32], "raw": false, "fields": ["2026-12-02 08:00:31", "Info", "CSI"], "message": "Loaded 660 index entries"}
+{"lines": [33, 33], "raw": false, "fields": ["2026-12-02 08:00:32", "Info", "CSI"], "message": "Cache miss for key shard:7246"}
+{"lines": [34, 34], "raw": false, "fields": ["2026-12-02 08:00:33", "Info", "CSI"], "message": "Started node in 6 ms"}
+{"lines": [35, 35], "raw": false, "fields": ["2026-12-02 08:00:34", "Error", "CSI"], "message": "Cache miss for key queue:5461"}
+{"lines": [36, 36], "raw": false, "fields": ["2026-12-02 08:00:35", "Info", "CBS"], "message": "Heartbeat from node-1"}
+{"lines": [37, 37], "raw": false, "fields": ["2026-12-02 08:00:36", "Error", "CSI"], "message": "Loaded 6562 node entries"}
+{"lines": [38, 38], "raw": false, "fields": ["2026-12-02 08:00:37", "Info", "CSI"], "message": "Cache miss for key user:5154"}
+{"lines": [39, 39], "raw": false, "fields": ["2026-12-02 08:00:38", "Info", "CBS"], "message": "Loaded 6623 job entries"}
+{"lines": [40, 40], "raw": false, "fields": ["2026-12-02 08:00:39", "Info", "CSI"], "message": "Processing queue id=889"}
+{"lines": [41, 41], "raw": false, "fields": ["2026-12-02 08:00:40", "Info", "CSI"], "message": "Loaded 7243 node entries"}
+{"lines": [42, 42], "raw": false, "fields": ["2026-12-02 08:00:41", "Info", "CBS"], "message": "Processing session id=8999"}
+{"lines": [43, 43], "raw": false, "fields": ["2026-12-02 08:00:42", "Info", "CSI"], "message": "Started pool in 85 ms"}
+{"lines": [44, 44], "raw": false, "fields": ["2026-12-02 08:00:43", "Info", "CBS"], "message": "Cache miss for key pool:2595"}
+{"lines": [45, 45], "raw": false, "fields": ["2026-12-02 08:00:44", "Info", "CSI"], "message": "Loaded 3682 user entries"}
+{"lines": [46, 46], "raw": false, "fields": ["2026-12-02 08:00:45", "Info", "CSI"], "message": "Unable to reach user service, retrying in 3 s"}
+{"lines": [47, 47], "raw": false, "fields": ["2026-12-02 08:00:46", "Info", "CSI"], "message": "Unable to reach queue service, retrying in 16 s"}
+{"lines": [48, 48], "raw": false, "fields": ["2026-12-02 08:00:47", "Info", "CSI"], "message": "Unable to reach shard service, retrying in 0 s"}
+{"lines": [49, 49], "raw": false, "fields": ["2026-12-02 08:00:48", "Info", "CBS"], "message": "Loaded 4527 user entries"}
+{"lines": [50, 50], "raw": false, "fields": ["2026-12-02 08:00:49", "Error", "CSI"], "message": "Cache miss for key job:8319"}
+{"lines": [51, 51], "raw": false, "fields": ["2026-12-02 08:00:50", "Info", "CSI"], "message": "Loaded 4892 pool entries"}
+{"lines": [52, 52], "raw": false, "fields": ["2026-12-02 08:00:51", "Error", "CBS"], "message": "Unable to reach worker service, retrying in 5 s"}
+{"lines": [53, 53], "raw": false, "fields": ["2026-12-02 08:00:52", "Info", "CSI"], "message": "Unable to reach shard service, retrying in 24 s"}
+{"lines": [54, 54], "raw": false, "fields": ["2026-12-02 08:00:53", "Error", "CSI"], "message": "Flushed 3913 bytes to payment"}
+{"lines": [55, 55], "raw": false, "fields": ["2026-12-02 08:00:54", "Error", "CBS"], "message": "Started job in 38 ms"}
+{"lines": [56, 56], "raw": false, "fields": ["2026-12-02 08:00:55", "Info", "CSI"], "message": "Unable to reach pool service, retrying in 7 s"}
+{"lines": [57, 57], "raw": false, "fields": ["2026-12-02 08:00:56", "Info", "CSI"], "message": "Flushed 2069 bytes to cache"}
+{"lines": [58, 58], "raw": false, "fields": ["2026-12-02 08:00:57", "Info", "CBS"], "message": "Flushed 1634 bytes to worker"}
+{"lines": [59, 59], "raw": false, "fields": ["2026-12-02 08:00:58", "Error", "CBS"], "message": "Unable to reach pool service, retrying in 22 s"}
+{"lines": [60, 60], "raw": false, "fields": ["2026-12-02 08:00:59", "Info", "CBS"], "message": "Cache miss for key worker:4343"}
+{"lines": [61, 61], "raw": false, "fields": ["2026-12-02 08:01:00", "Error", "CBS"], "message": "Unable to reach token service, retrying in 13 s"}
+{"lines": [62, 62], "raw": false, "fields": ["2026-12-02 08:01:01", "Info", "CSI"], "message": "Flushed 589 bytes to shard"}
+{"lines": [63, 63], "raw": false, "fields": ["2026-12-02 08:01:02", "Info", "CBS"], "message": "Processing node id=4709"}
+{"lines": [64, 64], "raw": false, "fields": ["2026-12-02 08:01:03", "Info", "CSI"], "message": "Unable to reach user service, retrying in 27 s"}
+{"lines": [65, 65], "raw": false, "fields": ["2026-12-02 08:01:04", "Info", "CSI"], "message": "Cache miss for key cache:754"}
+{"lines": [66, 66], "raw": false, "fields": ["2026-12-02 08:01:05", "Info", "CSI"], "message": "Unable to reach token service, retrying in 22 s"}
+{"lines": [67, 67], "raw": false, "fields": ["2026-12-02 08:01:06", "Info", "CBS"], "message": "Flushed 6752 bytes to shard"}
+{"lines": [68, 68], "raw": false, "fields": ["2026-12-02 08:01:07", "Info", "CBS"], "message": "Flushed 1294 bytes to order"}
+{"lines": [69, 69], "raw": false, "fields": ["2026-12-02 08:01:08", "Error", "CBS"], "message": "Processing worker id=9555"}
+{"lines": [70, 70], "raw": false, "fields": ["2026-12-02 08:01:09", "Info", "CSI"], "message": "Unable to reach node service, retrying in 22 s"}
+{"lines": [71, 71], "raw": false, "fields": ["2026-12-02 08:01:10", "Info", "CBS"], "message": "Cache miss for key job:7623"}
+{"lines": [72, 72], "raw": false, "fields": ["2026-12-02 08:01:11", "Info", "CBS"], "message": "Flushed 5662 bytes to worker"}
+{"lines": [73, 73], "raw": false, "fields": ["2026-12-02 08:01:12", "Info", "CSI"], "message": "Unable to reach pool service, retrying in 18 s"}
+{"lines": [74, 74], "raw": false, "fields": ["2026-12-02 08:01:13", "Info", "CBS"], "message": "Started queue in 60 ms"}
+{"lines": [75, 75], "raw": false, "fields": ["2026-12-02 08:01:14", "Info", "CSI"], "message": "Flushed 5882 bytes to index"}
+{"lines": [76, 76], "raw": false, "fields": ["2026-12-02 08:01:15", "Info", "CSI"], "message": "Cache miss for key cache:6485"}
+{"lines": [77, 77], "raw": false, "fields": ["2026-12-02 08:01:16", "Info", "CBS"], "message": "Loaded 8139 index entries"}
+{"lines": [78, 78], "raw": false, "fields": ["2026-12-02 08:01:17", "Info", "CBS"], "message": "Processing index id=5773"}
+{"lines": [79, 79], "raw": false, "fields": ["2026-12-02 08:01:18", "Info", "CSI"], "message": "Heartbeat from node-9"}
+{"lines": [80, 80], "raw": false, "fields": ["2026-12-02 08:01:19", "Info", "CBS"], "message": "Started session in 45 ms"}
+{"lines": [81, 81], "raw": false, "fields": ["2026-12-02 08:01:20", "Info", "CBS"], "message": "Cache miss for key user:4836"}
+{"lines": [82, 82], "raw": false, "fields": ["2026-12-02 08:01:21", "Error", "CBS"], "message": "Loaded 2166 payment entries"}
+{"lines": [83, 83], "raw": false, "fields": ["2026-12-02 08:01:22", "Info", "CSI"], "message": "Loaded 4211 order entries"}
+{"lines": [84, 84], "raw": false, "fields": ["2026-12-02 08:01:23", "Error", "CSI"], "message": "Loaded 5550 pool entries"}
+{"lines": [85, 85], "raw": false, "fields": ["2026-12-02 08:01:24", "Info", "CSI"], "message": "Loaded 2307 user entries"}
+{"lines": [86, 86], "raw": false, "fields": ["2026-12-02 08:01:25", "Info", "CSI"], "message": "Cache miss for key job:9132"}
+{"lines": [87, 87], "raw": false, "fields": ["2026-12-02 08:01:26", "Info", "CSI"], "message": "Flushed 4333 bytes to cache"}
+{"lines": [88, 88], "raw": false, "fields": ["2026-12-02 08:01:27", "Info", "CSI"], "message": "Flushed 4296 bytes to token"}
+{"lines": [89, 89], "raw": false, "fields": ["2026-12-02 08:01:28", "Error", "CSI"], "message": "Unable to reach user service, retrying in 21 s"}
+{"lines": [90, 90], "raw": false, "fields": ["2026-12-02 08:01:29", "Info", "CSI"], "message": "Heartbeat from node-3"}
+{"lines": [91, 91], "raw": false, "fields": ["2026-12-02 08:01:30", "Info", "CSI"], "message": "Heartbeat from node-8"}
+{"lines": [92, 92], "raw": false, "fields": ["2026-12-02 08:01:31", "Error", "CBS"], "message": "Started order in 64 ms"}
+{"lines": [93, 93], "raw": false, "fields": ["2026-12-02 08:01:32", "Info", "CSI"], "message": "Processing user id=1593"}
+{"lines": [94, 94], "raw": false, "fields": ["2026-12-02 08:01:33", "Info", "CSI"], "message": "Heartbeat from node-7"}
+{"lines": [95, 95], "raw": false, "fields": ["2026-12-02 08:01:34", "Error", "CBS"], "message": "Loaded 1623 queue entries"}
+{"lines": [96, 96], "raw": false, "fields": ["2026-12-02 08:01:35", "Error", "CSI"], "message": "Heartbeat from node-9"}
+{"lines": [97, 97], "raw": false, "fields": ["2026-12-02 08:01:36", "Info", "CBS"], "message": "Processing worker id=7286"}
+{"lines": [98, 98], "raw": false, "fields": ["2026-12-02 08:01:37", "Info", "CBS"], "message": "Flushed 6019 bytes to node"}
+{"lines": [99, 99], "raw": false, "fields": ["2026-12-02 08:01:38", "Info", "CBS"], "message": "Processing queue id=4521"}
+{"lines": [100, 100], "raw": false, "fields": ["2026-12-02 08:01:39", "Info", "CSI"], "message": "Heartbeat from node-8"}
+{"lines": [101, 101], "raw": false, "fields": ["2026-12-02 08:01:40", "Info", "CBS"], "message": "Processing job id=5465"}
+{"lines": [102, 102], "raw": false, "fields": ["2026-12-02 08:01:41", "Info", "CBS"], "message": "Processing user id=9081"}
+{"lines": [103, 103], "raw": false, "fields": ["2026-12-02 08:01:42", "Info", "CBS"], "message": "Loaded 2418 token entries"}
+{"lines": [104, 104], "raw": false, "fields": ["2026-12-02 08:01:43", "Info", "CSI"], "message": "Flushed 2130 bytes to order"}
+{"lines": [105, 105], "raw": false, "fields": ["2026-12-02 08:01:44", "Info", "CBS"], "message": "Processing user id=423"}
+{"lines": [106, 106], "raw": false, "fields": ["2026-12-02 08:01:45", "Info", "CSI"], "message": "Flushed 3899 bytes to job"}
+{"lines": [107, 107], "raw": false, "fields": ["2026-12-02 08:01:46", "Info", "CBS"], "message": "Started order in 80 ms"}
+{"lines": [108, 108], "raw": false, "fields": ["2026-12-02 08:01:47", "Info", "CSI"], "message": "Heartbeat from node-3"}
+{"lines": [109, 109], "raw": false, "fields": ["2026-12-02 08:01:48", "Info", "CSI"], "message": "Flushed 5932 bytes to worker"}
+{"lines": [110, 110], "raw": false, "fields": ["2026-12-02 08:01:49", "Info", "CSI"], "message": "Flushed 3630 bytes to shard"}
+{"lines": [111, 111], "raw": false, "fields": ["2026-12-02 08:01:50", "Info", "CSI"], "message": "Started worker in 26 ms"}
+{"lines": [112, 112], "raw": false, "fields": ["2026-12-02 08:01:51", "Error", "CSI"], "message": "Unable to reach queue service, retrying in 29 s"}
+{"lines": [113, 113], "raw": false, "fields": ["2026-12-02 08:01:52", "Error", "CBS"], "message": "Flushed 5278 bytes to user"}
+{"lines": [114, 114], "raw": false, "fields": ["2026-12-02 08:01:53", "Info", "CBS"], "message": "Flushed 4506 bytes to order"}
+{"lines": [115, 115], "raw": false, "fields": ["2026-12-02 08:01:54", "Info", "CSI"], "message": "Cache miss for key index:8693"}
+{"lines": [116, 116], "raw": false, "fields": ["2026-12-02 08:01:55", "Error", "CSI"], "message": "Loaded 1875 user entries"}
+{"lines": [117, 117], "raw": false, "fields": ["2026-12-02 08:01:56", "Info", "CSI"], "message": "Unable to reach worker service, retrying in 24 s"}
+{"lines": [118, 118], "raw": false, "fields": ["2026-12-02 08:01:57", "Info", "CSI"], "message": "Heartbeat from node-0"}
+{"lines": [119, 119], "raw": false, "fields": ["2026-12-02 08:01:58", "Info", "CSI"], "message": "Heartbeat from node-9"}
+{"lines": [120, 120], "raw": false, "fields": ["2026-12-02 08:01:59", "Info", "CSI"], "message": "Started order in 11 ms"}
+{"lines": [121, 121], "raw": false, "fields": ["2026-12-02 08:02:00", "Info", "CBS"], "message": "Started user in 92 ms"}
+{"lines": [122, 122], "raw": false, "fields": ["2026-12-02 08:02:01", "Info", "CBS"], "message": "Flushed 983 bytes to shard"}
+{"lines": [123, 123], "raw": false, "fields": ["2026-12-02 08:02:02", "Info", "CBS"], "message": "Loaded 5794 queue entries"}
+{"lines": [124, 124], "raw": false, "fields": ["2026-12-02 08:02:03", "Error", "CBS"], "message": "Cache miss for key session:9838"}
+{"lines": [125, 125], "raw": false, "fields": ["2026-12-02 08:02:04", "Info", "CBS"], "message": "Processing index id=8314"}
+{"lines": [126, 126], "raw": false, "fields": ["2026-12-02 08:02:05", "Info", "CSI"], "message": "Cache miss for key payment:1774"}
+{"lines": [127, 127], "raw": false, "fields": ["2026-12-02 08:02:06", "Info", "CBS"], "message": "Flushed 4565 bytes to job"}
+{"lines": [128, 128], "raw": false, "fields": ["2026-12-02 08:02:07", "Info", "CSI"], "message": "Started shard in 4 ms"}
+{"lines": [129, 129], "raw": false, "fields": ["2026-12-02 08:02:08", "Info", "CBS"], "message": "Heartbeat from node-2"}
+{"lines": [130, 130], "raw": false, "fields": ["2026-12-02 08:02:09", "Info", "CSI"], "message": "Processing token id=101"}
+{"lines": [131, 131], "raw": false, "fields": ["2026-12-02 08:02:10", "Info", "CSI"], "message": "Heartbeat from node-9"}
+{"lines": [132, 132], "raw": false, "fields": ["2026-12-02 08:02:11", "Info", "CBS"], "message": "Processing pool id=8692"}
+{"lines": [133, 133], "raw": false, "fields": ["2026-12-02 08:02:12", "Error", "CSI"], "message": "Processing worker id=5586"}
+{"lines": [134, 134], "raw": false, "fields": ["2026-12-02 08:02:13", "Info", "CSI"], "message": "Loaded 5315 pool entries"}
+{"lines": [135, 135], "raw": false, "fields": ["2026-12-02 08:02:14", "Info", "CBS"], "message": "Loaded 2580 order entries"}
+{"lines": [136, 136], "raw": false, "fields": ["2026-12-02 08:02:15", "Info", "CBS"], "message": "Heartbeat from node-0"}
+{"lines": [137, 137], "raw": false, "fields": ["2026-12-02 08:02:16", "Error", "CSI"], "message": "Unable to reach index service, retrying in 13 s"}
+{"lines": [138, 138], "raw": false, "fields": ["2026-12-02 08:02:17", "Info", "CBS"], "message": "Started job in 53 ms"}
+{"lines": [139, 139], "raw": false, "fields": ["2026-12-02 08:02:18", "Info", "CSI"], "message": "Heartbeat from node-9"}
+{"lines": [140, 140], "raw": false, "fields": ["2026-12-02 08:02:19", "Error", "CSI"], "message": "Unable to reach cache service, retrying in 13 s"}
+{"lines": [141, 141], "raw": false, "fields": ["2026-12-02 08:02:20", "Info", "CBS"], "message": "Processing payment id=4939"}
+{"lines": [142, 142], "raw": false, "fields": ["2026-12-02 08:02:21", "Info", "CSI"], "message": "Started session in 41 ms"}
+{"lines": [143, 143], "raw": false, "fields": ["2026-12-02 08:02:22", "Info", "CSI"], "message": "Processing pool id=7056"}
+{"lines": [144, 144], "raw": false, "fields": ["2026-12-02 08:02:23", "Info", "CSI"], "message": "Flushed 3771 bytes to shard"}
+{"lines": [145, 145], "raw": false, "fields": ["2026-12-02 08:02:24", "Info", "CBS"], "message": "Unable to reach queue service, retrying in 4 s"}
+{"lines": [146, 146], "raw": false, "fields": ["2026-12-02 08:02:25", "Info", "CSI"], "message": "Flushed 5130 bytes to user"}
+{"lines": [147, 147], "raw": false, "fields": ["2026-12-02 08:02:26", "Error", "CSI"], "message": "Cache miss for key pool:6844"}
+{"lines": [148, 148], "raw": false, "fields": ["2026-12-02 08:02:27", "Info", "CSI"], "message": "Processing cache id=5322"}
+{"lines": [149, 149], "raw": false, "fields": ["2026-12-02 08:02:28", "Error", "CSI"], "message": "Loaded 7156 user entries"}
+{"lines": [150, 150], "raw": false, "fields": ["2026-12-02 08:02:29", "Info", "CBS"], "message": "Unable to reach queue service, retrying in 19 s"}
+{"lines": [151, 151], "raw": false, "fields": ["2026-12-02 08:02:30", "Info", "CSI"], "message": "Processing session id=5563"}
+{"lines": [152, 152], "raw": false, "fields": ["2026-12-02 08:02:31", "Info", "CBS"], "message": "Heartbeat from node-0"}
+{"lines": [153, 153], "raw": false, "fields": ["2026-12-02 08:02:32", "Info", "CBS"], "message": "Cache miss for key job:5725"}
+{"lines": [154, 154], "raw": false, "fields": ["2026-12-02 08:02:33", "Info", "CBS"], "message": "Cache miss for key user:2400"}
+{"lines": [155, 155], "raw": false, "fields": ["2026-12-02 08:02:34", "Info", "CBS"], "message": "Loaded 2505 index entries"}
+{"lines": [156, 156], "raw": false, "fields": ["2026-12-02 08:02:35", "Info", "CBS"], "message": "Unable to reach job service, retrying in 26 s"}
+{"lines": [157, 157], "raw": false, "fields": ["2026-12-02 08:02:36", "Error", "CSI"], "message": "Processing node id=5180"}
+{"lines": [158, 158], "raw": false, "fields": ["2026-12-02 08:02:37", "Error", "CBS"], "message": "Heartbeat from node-10"}
+{"lines": [159, 159], "raw": false, "fields": ["2026-12-02 08:02:38", "Info", "CSI"], "message": "Cache miss for key index:921"}
+{"lines": [160, 160], "raw": false, "fields": ["2026-12-02 08:02:39", "Info", "CSI"], "message": "Started worker in 33 ms"}
+{"lines": [161, 161], "raw": false, "fields": ["2026-12-02 08:02:40", "Info", "CSI"], "message": "Heartbeat from node-10"}
+{"lines": [162, 162], "raw": false, "fields": ["2026-12-02 08:02:41", "Info", "CSI"], "message": "Flushed 9509 bytes to worker"}
+{"lines": [163, 163], "raw": false, "fields": ["2026-12-02 08:02:42", "Info", "CSI"], "message": "Heartbeat from node-7"}
+{"lines": [164, 164], "raw": false, "fields": ["2026-12-02 08:02:43", "Info", "CSI"], "message": "Flushed 7793 bytes to index"}
+{"lines": [165, 165], "raw": false, "fields": ["2026-12-02 08:02:44", "Info", "CBS"], "message": "Loaded 1696 worker entries"}
+{"lines": [166, 166], "raw": false, "fields": ["2026-12-02 08:02:45", "Info", "CBS"], "message": "Started shard in 15 ms"}
+{"lines": [167, 167], "raw": false, "fields": ["2026-12-02 08:02:46", "Info", "CSI"], "message": "Flushed 8587 bytes to worker"}
+{"lines": [168, 168], "raw": false, "fields": ["2026-12-02 08:02:47", "Info", "CSI"], "message": "Unable to reach token service, retrying in 15 s"}
+{"lines": [169, 169], "raw": false, "fields": ["2026-12-02 08:02:48", "Error", "CSI"], "message": "Started node in 96 ms"}
+{"lines": [170, 170], "raw": false, "fields": ["2026-12-02 08:02:49", "Info", "CBS"], "message": "Flushed 1549 bytes to token"}
+{"lines": [171, 171], "raw": false, "fields": ["2026-12-02 08:02:50", "Error", "CSI"], "message": "Loaded 9875 session entries"}
+{"lines": [172, 172], "raw": false, "fields": ["2026-12-02 08:02:51", "Info", "CSI"], "message": "Heartbeat from node-8"}
+{"lines": [173, 173], "raw": false, "fields": ["2026-12-02 08:02:52", "Info", "CSI"], "message": "Processing session id=6422"}
+{"lines": [174, 174], "raw": false, "fields": ["2026-12-02 08:02:53", "Info", "CSI"], "message": "Heartbeat from node-4"}
+{"lines": [175, 175], "raw": false, "fields": ["2026-12-02 08:02:54", "Info", "CBS"], "message": "Started node in 89 ms"}
+{"lines": [176, 176], "raw": false, "fields": ["2026-12-02 08:02:55", "Error", "CSI"], "message": "Cache miss for key cache:5941"}
+{"lines": [177, 177], "raw": false, "fields": ["2026-12-02 08:02:56", "Info", "CBS"], "message": "Processing token id=7968"}
+{"lines": [178, 178], "raw": false, "fields": ["2026-12-02 08:02:57", "Info", "CBS"], "message": "Cache miss for key order:1265"}
+{"lines": [179, 179], "raw": false, "fields": ["2026-12-02 08:02:58", "Info", "CBS"], "message": "Loaded 5518 node entries"}
+{"lines": [180, 180], "raw": false, "fields": ["2026-12-02 08:02:59", "Info", "CSI"], "message": "Processing order id=2659"}
+{"lines": [181, 181], "raw": false, "fields": ["2026-12-02 08:03:00", "Info", "CSI"], "message": "Cache miss for key cache:6732"}
+{"lines": [182, 182], "raw": false, "fields": ["2026-12-02 08:03:01", "Info", "CSI"], "message": "Loaded 4669 index entries"}
+{"lines": [183, 183], "raw": false, "fields": ["2026-12-02 08:03:02", "Error", "CBS"], "message": "Cache miss for key shard:3919"}
+{"lines": [184, 184], "raw": false, "fields": ["2026-12-02 08:03:03", "Error", "CBS"], "message": "Unable to reach token service, retrying in 16 s"}
+{"lines": [185, 185], "raw": false, "fields": ["2026-12-02 08:03:04", "Error", "CSI"], "message": "Flushed 6257 bytes to job"}
+{"lines": [186, 186], "raw": false, "fields": ["2026-12-02 08:03:05", "Error", "CBS"], "message": "Processing payment id=9907"}
+{"lines": [187, 187], "raw": false, "fields": ["2026-12-02 08:03:06", "Info", "CBS"], "message": "Loaded 7874 node entries"}
+{"lines": [188, 188], "raw": false, "fields": ["2026-12-02 08:03:07", "Info", "CBS"], "message": "Loaded 8453 pool entries"}
+{"lines": [189, 189], "raw": false, "fields": ["2026-12-02 08:03:08", "Info", "CSI"], "message": "Cache miss for key user:2627"}
+{"lines": [190, 190], "raw": false, "fields": ["2026-12-02 08:03:09", "Error", "CBS"], "message": "Processing queue id=1503"}
+{"lines": [191, 191], "raw": false, "fields": ["2026-12-02 08:03:10", "Error", "CSI"], "message": "Started cache in 8 ms"}
+{"lines": [192, 192], "raw": false, "fields": ["2026-12-02 08:03:11", "Error", "CSI"], "message": "Started payment in 22 ms"}
+{"lines": [193, 193], "raw": false, "fields": ["2026-12-02 08:03:12", "Info", "CBS"], "message": "Started cache in 81 ms"}
+{"lines": [194, 194], "raw": false, "fields": ["2026-12-02 08:03:13", "Info", "CBS"], "message": "Cache miss for key order:628"}
+{"lines": [195, 195], "raw": false, "fields": ["2026-12-02 08:03:14", "Error", "CBS"], "message": "Unable to reach job service, retrying in 6 s"}
+{"lines": [196, 196], "raw": false, "fields": ["2026-12-02 08:03:15", "Info", "CBS"], "message": "Processing cache id=4194"}
+{"lines": [197, 197], "raw": false, "fields": ["2026-12-02 08:03:16", "Info", "CSI"], "message": "Processing user id=4721"}
+{"lines": [198, 198], "raw": false, "fields": ["2026-12-02 08:03:17", "Info", "CBS"], "message": "Unable to reach cache service, retrying in 7 s"}
+{"lines": [199, 199], "raw": false, "fields": ["2026-12-02 08:03:18", "Error", "CBS"], "message": "Flushed 8190 bytes to user"}
+{"lines": [200, 200], "raw": false, "fields": ["2026-12-02 08:03:19", "Info", "CBS"], "message": "Cache miss for key pool:2353"}
+{"lines": [201, 201], "raw": false, "fields": ["2026-12-02 08:03:20", "Error", "CBS"], "message": "Processing index id=5781"}
+{"lines": [202, 202], "raw": false, "fields": ["2026-12-02 08:03:21", "Error", "CBS"], "message": "Flushed 1403 bytes to node"}
+{"lines": [203, 203], "raw": false, "fields": ["2026-12-02 08:03:22", "Info", "CBS"], "message": "Flushed 8915 bytes to shard"}
+{"lines": [204, 204], "raw": false, "fields": ["2026-12-02 08:03:23", "Info", "CSI"], "message": "Heartbeat from node-6"}
+{"lines": [205, 205], "raw": false, "fields": ["2026-12-02 08:03:24", "Error", "CSI"], "message": "Cache miss for key session:267"}
+{"lines": [206, 206], "raw": false, "fields": ["2026-12-02 08:03:25", "Info", "CSI"], "message": "Loaded 1699 payment entries"}
+{"lines": [207, 207], "raw": false, "fields": ["2026-12-02 08:03:26", "Info", "CBS"], "message": "Flushed 5773 bytes to cache"}
+{"lines": [208, 208], "raw": false, "fields": ["2026-12-02 08:03:27", "Info", "CBS"], "message": "Heartbeat from node-5"}
+{"lines": [209, 209], "raw": false, "fields": ["2026-12-02 08:03:28", "Error", "CBS"], "message": "Started job in 76 ms"}
+{"lines": [210, 210], "raw": false, "fields": ["2026-12-02 08:03:29", "Error", "CBS"], "message": "Started session in 5 ms"}
+{"lines": [211, 211], "raw": false, "fields": ["2026-12-02 08:03:30", "Info", "CBS"], "message": "Flushed 5081 bytes to token"}
+{"lines": [212, 212], "raw": false, "fields": ["2026-12-02 08:03:31", "Error", "CSI"], "message": "Loaded 600 session entries"}
+{"lines": [213, 213], "raw": false, "fields": ["2026-12-02 08:03:32", "Info", "CSI"], "message": "Loaded 784 token entries"}
+{"lines": [214, 214], "raw": false, "fields": ["2026-12-02 08:03:33", "Info", "CSI"], "message": "Unable to reach user service, retrying in 0 s"}
+{"lines": [215, 215], "raw": false, "fields": ["2026-12-02 08:03:34", "Error", "CSI"], "message": "Processing queue id=5555"}
+{"lines": [216, 216], "raw": false, "fields": ["2026-12-02 08:03:35", "Error", "CSI"], "message": "Cache miss for key token:8508"}
+{"lines": [217, 217], "raw": false, "fields": ["2026-12-02 08:03:36", "Info", "CSI"], "message": "Flushed 7056 bytes to user"}
+{"lines": [218, 218], "raw": false, "fields": ["2026-12-02 08:03:37", "Info", "CSI"], "message": "Started token in 32 ms"}
+{"lines": [219, 219], "raw": false, "fields": ["2026-12-02 08:03:38", "Info", "CSI"], "message": "Flushed 7306 bytes to session"}
+{"lines": [220, 220], "raw": false, "fields": ["2026-12-02 08:03:39", "Error", "CBS"], "message": "Cache miss for key pool:7273"}
+{"lines": [221, 221], "raw": false, "fields": ["2026-12-02 08:03:40", "Error", "CBS"], "message": "Flushed 5777 bytes to pool"}
+{"lines": [222, 222], "raw": false, "fields": ["2026-12-02 08:03:41", "Error", "CSI"], "message": "Started node in 67 ms"}
+{"lines": [223, 223], "raw": false, "fields": ["2026-12-02 08:03:42", "Error", "CSI"], "message": "Started shard in 3 ms"}
+{"lines": [224, 224], "raw": false, "fields": ["2026-12-02 08:03:43", "Info", "CSI"], "message": "Started cache in 32 ms"}
+{"lines": [225, 225], "raw": false, "fields": ["2026-12-02 08:03:44", "Info", "CSI"], "message": "Flushed 6273 bytes to token"}
+{"lines": [226, 226], "raw": false, "fields": ["2026-12-02 08:03:45", "Info", "CBS"], "message": "Cache miss for key node:7372"}
+{"lines": [227, 227], "raw": false, "fields": ["2026-12-02 08:03:46", "Info", "CSI"], "message": "Flushed 1260 bytes to job"}
+{"lines": [228, 228], "raw": false, "fields": ["2026-12-02 08:03:47", "Info", "CSI"], "message": "Heartbeat from node-3"}
+{"lines": [229, 229], "raw": false, "fields": ["2026-12-02 08:03:48", "Info", "CBS"], "message": "Heartbeat from node-5"}
+{"lines": [230, 230], "raw": false, "fields": ["2026-12-02 08:03:49", "Info", "CSI"], "message": "Flushed 6341 bytes to shard"}
+{"lines": [231, 231], "raw": false, "fields": ["2026-12-02 08:03:50", "Info", "CSI"], "message": "Heartbeat from node-5"}
+{"lines": [232, 232], "raw": false, "fields": ["2026-12-02 08:03:51", "Error", "CBS"], "message": "Heartbeat from node-11"}
+{"lines": [233, 233], "raw": false, "fields": ["2026-12-02 08:03:52", "Error", "CBS"], "message": "Loaded 2224 user entries"}
+{"lines": [234, 234], "raw": false, "fields": ["2026-12-02 08:03:53", "Info", "CSI"], "message": "Started order in 18 ms"}
+{"lines": [235, 235], "raw": false, "fields": ["2026-12-02 08:03:54", "Info", "CSI"], "message": "Flushed 1064 bytes to pool"}
+{"lines": [236, 236], "raw": false, "fields": ["2026-12-02 08:03:55", "Info", "CSI"], "message": "Loaded 2853 order entries"}
+{"lines": [237, 237], "raw": false, "fields": ["2026-12-02 08:03:56", "Info", "CBS"], "message": "Loaded 3293 user entries"}
+{"lines": [238, 238], "raw": false, "fields": ["2026-12-02 08:03:57", "Info", "CBS"], "message": "Started job in 44 ms"}
+{"lines": [239, 239], "raw": false, "fields": ["2026-12-02 08:03:58", "Info", "CSI"], "message": "Processing worker id=9039"}
+{"lines": [240, 240], "raw": false, "fields": ["2026-12-02 08:03:59", "Info", "CBS"], "message": "Heartbeat from node-8"}
+{"lines": [241, 241], "raw": false, "fields": ["2026-12-02 08:04:00", "Error", "CSI"], "message": "Loaded 6709 job entries"}
+{"lines": [242, 242], "raw": false, "fields": ["2026-12-02 08:04:01", "Info", "CBS"], "message": "Unable to reach token service, retrying in 16 s"}
+{"lines": [243, 243], "raw": false, "fields": ["2026-12-02 08:04:02", "Error", "CSI"], "message": "Heartbeat from node-9"}
+{"lines": [244, 244], "raw": false, "fields": ["2026-12-02 08:04:03", "Info", "CBS"], "message": "Loaded 8239 queue entries"}
+{"lines": [245, 245], "raw": false, "fields": ["2026-12-02 08:04:04", "Info", "CBS"], "message": "Cache miss for key shard:2508"}
+{"lines": [246, 246], "raw": false, "fields": ["2026-12-02 08:04:05", "Info", "CBS"], "message": "Cache miss for key token:3695"}
+{"lines": [247, 247], "raw": false, "fields": ["2026-12-02 08:04:06", "Info", "CBS"], "message": "Heartbeat from node-1"}
+{"lines": [248, 248], "raw": false, "fields": ["2026-12-02 08:04:07", "Info", "CBS"], "message": "Flushed 4962 bytes to node"}
+{"lines": [249, 249], "raw": false, "fields": ["2026-12-02 08:04:08", "Info", "CBS"], "message": "Processing index id=9514"}
+{"lines": [250, 250], "raw": false, "fields": ["2026-12-02 08:04:09", "Info", "CSI"], "message": "Loaded 675 index entries"}
+{"lines": [251, 251], "raw": false, "fields": ["2026-12-02 08:04:10", "Info", "CBS"], "message": "Cache miss for key cache:9450"}
+{"lines": [252, 252], "raw": false, "fields": ["2026-12-02 08:04:11", "Info", "CSI"], "message": "Unable to reach index service, retrying in 17 s"}
+{"lines": [253, 253], "raw": false, "fields": ["2026-12-02 08:04:12", "Info", "CSI"], "message": "Loaded 4013 worker entries"}
+{"lines": [254, 254], "raw": false, "fields": ["2026-12-02 08:04:13", "Error", "CSI"], "message": "Heartbeat from node-8"}
+{"lines": [255, 255], "raw": false, "fields": ["2026-12-02 08:04:14", "Info", "CBS"], "message": "Unable to reach worker service, retrying in 0 s"}
+{"lines": [256, 256], "raw": false, "fields": ["2026-12-02 08:04:15", "Error", "CBS"], "message": "Processing token id=9940"}
+{"lines": [257, 257], "raw": false, "fields": ["2026-12-02 08:04:16", "Info", "CSI"], "message": "Unable to reach pool service, retrying in 19 s"}
+{"lines": [258, 258], "raw": false, "fields": ["2026-12-02 08:04:17", "Info", "CSI"], "message": "Started shard in 85 ms"}
+{"lines": [259, 259], "raw": false, "fields": ["2026-12-02 08:04:18", "Info", "CBS"], "message": "Cache miss for key worker:2008"}
+{"lines": [260, 260], "raw": false, "fields": ["2026-12-02 08:04:19", "Error", "CBS"], "message": "Started order in 35 ms"}
+{"lines": [261, 261], "raw": false, "fields": ["2026-12-02 08:04:20", "Info", "CSI"], "message": "Processing index id=6851"}
+{"lines": [262, 262], "raw": false, "fields": ["2026-12-02 08:04:21", "Info", "CSI"], "message": "Processing index id=5124"}
+{"lines": [263, 263], "raw": false, "fields": ["2026-12-02 08:04:22", "Info", "CSI"], "message": "Unable to reach shard service, retrying in 29 s"}
+{"lines": [264, 264], "raw": false, "fields": ["2026-12-02 08:04:23", "Info", "CSI"], "message": "Unable to reach cache service, retrying in 6 s"}
+{"lines": [265, 265], "raw": false, "fields": ["2026-12-02 08:04:24", "Error", "CBS"], "message": "Cache miss for key payment:9558"}
+{"lines": [266, 266], "raw": false, "fields": ["2026-12-02 08:04:25", "Info", "CBS"], "message": "Flushed 8109 bytes to session"}
+{"lines": [267, 267], "raw": false, "fields": ["2026-12-02 08:04:26", "Error", "CSI"], "message": "Loaded 134 shard entries"}
+{"lines": [268, 268], "raw": false, "fields": ["2026-12-02 08:04:27", "Info", "CSI"], "message": "Heartbeat from node-2"}
+{"lines": [269, 269], "raw": false, "fields": ["2026-12-02 08:04:28", "Info", "CSI"], "message": "Unable to reach token service, retrying in 22 s"}
+{"lines": [270, 270], "raw": false, "fields": ["2026-12-02 08:04:29", "Info", "CBS"], "message": "Cache miss for key token:9065"}
+{"lines": [271, 271], "raw": false, "fields": ["2026-12-02 08:04:30", "Info", "CSI"], "message": "Loaded 7379 shard entries"}
+{"lines": [272, 272], "raw": false, "fields": ["2026-12-02 08:04:31", "Info", "CBS"], "message": "Unable to reach order service, retrying in 25 s"}
+{"lines": [273, 273], "raw": false, "fields": ["2026-12-02 08:04:32", "Info", "CSI"], "message": "Loaded 5991 shard entries"}
+{"lines": [274, 274], "raw": false, "fields": ["2026-12-02 08:04:33", "Info", "CBS"], "message": "Unable to reach index service, retrying in 2 s"}
+{"lines": [275, 275], "raw": false, "fields": ["2026-12-02 08:04:34", "Info", "CBS"], "message": "Heartbeat from node-2"}
+{"lines": [276, 276], "raw": false, "fields": ["2026-12-02 08:04:35", "Info", "CSI"], "message": "Processing shard id=7488"}
+{"lines": [277, 277], "raw": false, "fields": ["2026-12-02 08:04:36", "Info", "CSI"], "message": "Processing index id=5219"}
+{"lines": [278, 278], "raw": false, "fields": ["2026-12-02 08:04:37", "Error", "CSI"], "message": "Flushed 5512 bytes to index"}
+{"lines": [279, 279], "raw": false, "fields": ["2026-12-02 08:04:38", "Error", "CSI"], "message": "Cache miss for key worker:273"}
+{"lines": [280, 280], "raw": false, "fields": ["2026-12-02 08:04:39", "Info", "CBS"], "message": "Cache miss for key queue:9564"}
+{"lines": [281, 281], "raw": false, "fields": ["2026-12-02 08:04:40", "Info", "CSI"], "message": "Flushed 9478 bytes to session"}
+{"lines": [282, 282], "raw": false, "fields": ["2026-12-02 08:04:41", "Info", "CBS"], "message": "Processing index id=7872"}
+{"lines": [283, 283], "raw": false, "fields": ["2026-12-02 08:04:42", "Error", "CBS"], "message": "Started node in 89 ms"}
+{"lines": [284, 284], "raw": false, "fields": ["2026-12-02 08:04:43", "Info", "CBS"], "message": "Cache miss for key cache:7226"}
+{"lines": [285, 285], "raw": false, "fields": ["2026-12-02 08:04:44", "Error", "CBS"], "message": "Unable to reach queue service, retrying in 11 s"}
+{"lines": [286, 286], "raw": false, "fields": ["2026-12-02 08:04:45", "Error", "CBS"], "message": "Flushed 2263 bytes to pool"}
+{"lines": [287, 287], "raw": false, "fields": ["2026-12-02 08:04:46", "Info", "CSI"], "message": "Flushed 7838 bytes to node"}
+{"lines": [288, 288], "raw": false, "fields": ["2026-12-02 08:04:47", "Error", "CSI"], "message": "Flushed 7532 bytes to order"}
+{"lines": [289, 289], "raw": false, "fields": ["2026-12-02 08:04:48", "Info", "CSI"], "message": "Flushed 4332 bytes to node"}
+{"lines": [290, 290], "raw": false, "fields": ["2026-12-02 08:04:49", "Error", "CBS"], "message": "Flushed 4572 bytes to payment"}
+{"lines": [291, 291], "raw": false, "fields": ["2026-12-02 08:04:50", "Info", "CBS"], "message": "Heartbeat from node-8"}
+{"lines": [292, 292], "raw": false, "fields": ["2026-12-02 08:04:51", "Info", "CSI"], "message": "Cache miss for key token:7862"}
+{"lines": [293, 293], "raw": false, "fields": ["2026-12-02 08:04:52", "Info", "CSI"], "message": "Heartbeat from node-0"}
+{"lines": [294, 294], "raw": false, "fields": ["2026-12-02 08:04:53", "Error", "CSI"], "message": "Cache miss for key token:2400"}
+{"lines": [295, 295], "raw": false, "fields": ["2026-12-02 08:04:54", "Info", "CSI"], "message": "Cache miss for key pool:1295"}
+{"lines": [296, 296], "raw": false, "fields": ["2026-12-02 08:04:55", "Error", "CSI"], "message": "Processing pool id=7850"}
+{"lines": [297, 297], "raw": false, "fields": ["2026-12-02 08:04:56", "Info", "CSI"], "message": "Processing shard id=4451"}
+{"lines": [298, 298], "raw": false, "fields": ["2026-12-02 08:04:57", "Info", "CBS"], "message": "Heartbeat from node-4"}
+{"lines": [299, 299], "raw": false, "fields": ["2026-12-02 08:04:58", "Info", "CBS"], "message": "Unable to reach cache service, retrying in 22 s"}
+{"lines": [300, 300], "raw": false, "fields": ["2026-12-02 08:04:59", "Info", "CSI"], "message": "Started user in 22 ms"}

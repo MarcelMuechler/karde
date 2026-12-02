@@ -1,4 +1,5 @@
-//! JSON Lines: one JSON object per line.
+//! JSON Lines: one JSON object per line. Pretty-printed JSON is joined into records by
+//! [`crate::records`] (#182).
 
 use super::{FormatParser, Record};
 use crate::model::{Format, Value};

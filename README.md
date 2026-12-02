@@ -8,7 +8,7 @@ Give loglens a log file. It detects format, fields, data types and recurring mes
 emits structured events together with a schema. Every detection carries a confidence; anything not
 reliably recognized is preserved unchanged as raw text.
 
-Supported: JSON Lines, XML (one element per line, e.g. Windows events as XML), logfmt, CSV/TSV,
+Supported: JSON Lines and pretty-printed JSON (also arrays of records), XML (one element per event, also pretty-printed, e.g. Windows Event Viewer exports, log4j XMLLayout), logfmt, CSV/TSV,
 W3C extended (IIS) and Zeek logs (columns from the `#Fields` directive), syslog (RFC 3164/5424 with
 `<PRI>`), web access logs (Common/Combined), CEF/LEEF and unknown text logs (header fields +
 message, templates mined from the message, stack traces and other indented lines joined to their

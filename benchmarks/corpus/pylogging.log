@@ -1,0 +1,48 @@
+INFO:app.jobs:Started payment in 2 ms
+DEBUG:app.jobs:Heartbeat from node-6
+INFO:app.jobs:Processing pool id=4077
+DEBUG:urllib3.connectionpool:Unable to reach order service, retrying in 3 s
+ERROR:app.jobs:Started session in 21 ms
+INFO:urllib3.connectionpool:Heartbeat from node-6
+ERROR:app.jobs:Unable to reach shard service, retrying in 16 s
+INFO:urllib3.connectionpool:Loaded 5886 worker entries
+INFO:root:Started job in 14 ms
+INFO:root:Processing pool id=2150
+INFO:app.jobs:Started shard in 53 ms
+ERROR:app.jobs:job 11 failed
+Traceback (most recent call last):
+  File "/app/jobs.py", line 42, in run
+    result = 1 / count
+ZeroDivisionError: division by zero
+DEBUG:app.jobs:Flushed 797 bytes to index
+INFO:app.jobs:Started user in 33 ms
+INFO:urllib3.connectionpool:Started worker in 23 ms
+ERROR:urllib3.connectionpool:Processing worker id=2509
+INFO:urllib3.connectionpool:Heartbeat from node-11
+ERROR:urllib3.connectionpool:Heartbeat from node-11
+INFO:urllib3.connectionpool:Heartbeat from node-6
+ERROR:root:Loaded 1868 session entries
+INFO:urllib3.connectionpool:Processing payment id=9978
+DEBUG:app.jobs:Heartbeat from node-9
+WARNING:urllib3.connectionpool:Flushed 646 bytes to order
+WARNING:root:Cache miss for key pool:7876
+INFO:root:Started cache in 4 ms
+ERROR:app.jobs:Started worker in 19 ms
+ERROR:root:Cache miss for key pool:1660
+INFO:urllib3.connectionpool:Unable to reach session service, retrying in 8 s
+INFO:root:Loaded 647 order entries
+ERROR:urllib3.connectionpool:job 29 failed
+Traceback (most recent call last):
+  File "/app/jobs.py", line 42, in run
+    result = 1 / count
+ZeroDivisionError: division by zero
+INFO:root:Started job in 73 ms
+INFO:app.jobs:Cache miss for key node:2794
+DEBUG:urllib3.connectionpool:Heartbeat from node-4
+INFO:urllib3.connectionpool:Started token in 87 ms
+WARNING:urllib3.connectionpool:Loaded 4454 worker entries
+WARNING:app.jobs:Heartbeat from node-10
+INFO:root:Loaded 961 order entries
+INFO:root:Unable to reach queue service, retrying in 19 s
+ERROR:app.jobs:Flushed 2970 bytes to worker
+WARNING:urllib3.connectionpool:Loaded 473 index entries

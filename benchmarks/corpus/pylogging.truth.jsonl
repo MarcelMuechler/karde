@@ -1,0 +1,41 @@
+{"description": "Python logging.basicConfig default LEVEL:logger:message with a traceback (#163)"}
+{"lines": [1, 1], "raw": false, "fields": ["INFO", "app.jobs"], "message": "Started payment in 2 ms"}
+{"lines": [2, 2], "raw": false, "fields": ["DEBUG", "app.jobs"], "message": "Heartbeat from node-6"}
+{"lines": [3, 3], "raw": false, "fields": ["INFO", "app.jobs"], "message": "Processing pool id=4077"}
+{"lines": [4, 4], "raw": false, "fields": ["DEBUG", "urllib3.connectionpool"], "message": "Unable to reach order service, retrying in 3 s"}
+{"lines": [5, 5], "raw": false, "fields": ["ERROR", "app.jobs"], "message": "Started session in 21 ms"}
+{"lines": [6, 6], "raw": false, "fields": ["INFO", "urllib3.connectionpool"], "message": "Heartbeat from node-6"}
+{"lines": [7, 7], "raw": false, "fields": ["ERROR", "app.jobs"], "message": "Unable to reach shard service, retrying in 16 s"}
+{"lines": [8, 8], "raw": false, "fields": ["INFO", "urllib3.connectionpool"], "message": "Loaded 5886 worker entries"}
+{"lines": [9, 9], "raw": false, "fields": ["INFO", "root"], "message": "Started job in 14 ms"}
+{"lines": [10, 10], "raw": false, "fields": ["INFO", "root"], "message": "Processing pool id=2150"}
+{"lines": [11, 11], "raw": false, "fields": ["INFO", "app.jobs"], "message": "Started shard in 53 ms"}
+{"lines": [12, 16], "raw": false, "fields": ["ERROR", "app.jobs"], "message": "job 11 failed"}
+{"lines": [17, 17], "raw": false, "fields": ["DEBUG", "app.jobs"], "message": "Flushed 797 bytes to index"}
+{"lines": [18, 18], "raw": false, "fields": ["INFO", "app.jobs"], "message": "Started user in 33 ms"}
+{"lines": [19, 19], "raw": false, "fields": ["INFO", "urllib3.connectionpool"], "message": "Started worker in 23 ms"}
+{"lines": [20, 20], "raw": false, "fields": ["ERROR", "urllib3.connectionpool"], "message": "Processing worker id=2509"}
+{"lines": [21, 21], "raw": false, "fields": ["INFO", "urllib3.connectionpool"], "message": "Heartbeat from node-11"}
+{"lines": [22, 22], "raw": false, "fields": ["ERROR", "urllib3.connectionpool"], "message": "Heartbeat from node-11"}
+{"lines": [23, 23], "raw": false, "fields": ["INFO", "urllib3.connectionpool"], "message": "Heartbeat from node-6"}
+{"lines": [24, 24], "raw": false, "fields": ["ERROR", "root"], "message": "Loaded 1868 session entries"}
+{"lines": [25, 25], "raw": false, "fields": ["INFO", "urllib3.connectionpool"], "message": "Processing payment id=9978"}
+{"lines": [26, 26], "raw": false, "fields": ["DEBUG", "app.jobs"], "message": "Heartbeat from node-9"}
+{"lines": [27, 27], "raw": false, "fields": ["WARNING", "urllib3.connectionpool"], "message": "Flushed 646 bytes to order"}
+{"lines": [28, 28], "raw": false, "fields": ["WARNING", "root"], "message": "Cache miss for key pool:7876"}
+{"lines": [29, 29], "raw": false, "fields": ["INFO", "root"], "message": "Started cache in 4 ms"}
+{"lines": [30, 30], "raw": false, "fields": ["ERROR", "app.jobs"], "message": "Started worker in 19 ms"}
+{"lines": [31, 31], "raw": false, "fields": ["ERROR", "root"], "message": "Cache miss for key pool:1660"}
+{"lines": [32, 32], "raw": false, "fields": ["INFO", "urllib3.connectionpool"], "message": "Unable to reach session service, retrying in 8 s"}
+{"lines": [33, 33], "raw": false, "fields": ["INFO", "root"], "message": "Loaded 647 order entries"}
+{"lines": [34, 38], "raw": false, "fields": ["ERROR", "urllib3.connectionpool"], "message": "job 29 failed"}
+{"lines": [39, 39], "raw": false, "fields": ["INFO", "root"], "message": "Started job in 73 ms"}
+{"lines": [40, 40], "raw": false, "fields": ["INFO", "app.jobs"], "message": "Cache miss for key node:2794"}
+{"lines": [41, 41], "raw": false, "fields": ["DEBUG", "urllib3.connectionpool"], "message": "Heartbeat from node-4"}
+{"lines": [42, 42], "raw": false, "fields": ["INFO", "urllib3.connectionpool"], "message": "Started token in 87 ms"}
+{"lines": [43, 43], "raw": false, "fields": ["WARNING", "urllib3.connectionpool"], "message": "Loaded 4454 worker entries"}
+{"lines": [44, 44], "raw": false, "fields": ["WARNING", "app.jobs"], "message": "Heartbeat from node-10"}
+{"lines": [45, 45], "raw": false, "fields": ["INFO", "root"], "message": "Loaded 961 order entries"}
+{"lines": [46, 46], "raw": false, "fields": ["INFO", "root"], "message": "Unable to reach queue service, retrying in 19 s"}
+{"lines": [47, 47], "raw": false, "fields": ["ERROR", "app.jobs"], "message": "Flushed 2970 bytes to worker"}
+{"lines": [48, 48], "raw": false, "fields": ["WARNING", "urllib3.connectionpool"], "message": "Loaded 473 index entries"}

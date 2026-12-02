@@ -378,7 +378,8 @@ pub fn compound_timestamp(tokens: &[&str]) -> usize {
         i += 3;
         year_missing = false;
     } else if date(at(i)) == Some("") || short_date(at(i)) {
-        year_missing = short_date(at(i)) && at(i).len() == 5;
+        // A short numeric date takes no trailing year: logcat `12-02 08:00:03.327  2097` (#174).
+        year_missing = false;
         i += 1;
     } else {
         return 0;
@@ -547,7 +548,9 @@ mod tests {
         assert_eq!(n("Jun 14 15:16:01 combo sshd[1]:"), 3);
         assert_eq!(n("Dez 01 22:06:17 host kernel:"), 3);
         assert_eq!(n("12-02 08:00:00.576 3488 8891 I"), 2);
-        assert_eq!(n("12-02 08:00:00.576 2026 x"), 3);
+        assert_eq!(n("12-02 08:00:00.576 2026 x"), 2);
+        assert_eq!(n("Dec 02 08:00:00 2026 x"), 4);
+        assert_eq!(n("Dec 02 08:00:00 3488 x"), 3);
         assert_eq!(n("Mär 01 22:06:17 host kernel:"), 3);
         assert_eq!(n("Jul 1 09:00:55 host"), 3);
         assert_eq!(n("Sun Dec 04 04:47:44 2005 rest"), 5);

@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "source": {
+    "name": "pretty-json.log",
+    "encoding": "UTF-8"
+  },
+  "schemas": [
+    {
+      "format": "jsonl",
+      "confidence": 1.0,
+      "validation": {
+        "lines": 2,
+        "fit": 1.0
+      },
+      "message": "message",
+      "fields": [
+        {
+          "name": "time",
+          "type": "timestamp",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0,
+          "semantic": {
+            "meaning": "timestamp",
+            "confidence": 1.0
+          }
+        },
+        {
+          "name": "severity",
+          "type": "level",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0,
+          "semantic": {
+            "meaning": "level",
+            "confidence": 1.0
+          }
+        },
+        {
+          "name": "message",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "labels",
+          "type": "object",
+          "fields": [
+            {
+              "name": "service",
+              "type": "string",
+              "optional": false,
+              "extraction": 1.0,
+              "type_confidence": 1.0
+            },
+            {
+              "name": "path",
+              "type": "string",
+              "optional": false,
+              "extraction": 1.0,
+              "type_confidence": 1.0
+            }
+          ],
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        }
+      ],
+      "parser": null
+    }
+  ],
+  "templates": [
+    {
+      "id": 0,
+      "template": "request served",
+      "params": [],
+      "names": [],
+      "events": 2,
+      "fingerprint": "e9229217776a7e2b",
+      "structure_fingerprint": "e9229217776a7e2b"
+    },
+    {
+      "id": 1,
+      "template": "upstream timeout {after <*> retries}",
+      "params": [
+        "int"
+      ],
+      "names": [
+        "after"
+      ],
+      "events": 1,
+      "fingerprint": "b9eb38e3cddb1000",
+      "structure_fingerprint": "9ffbbf9c2e3a45e1"
+    },
+    {
+      "id": 2,
+      "template": "slow query \"]\"",
+      "params": [],
+      "names": [],
+      "events": 1,
+      "fingerprint": "07d0f557ae8010a9",
+      "structure_fingerprint": "07d0f557ae8010a9"
+    }
+  ]
+}

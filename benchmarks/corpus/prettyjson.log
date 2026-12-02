@@ -1,0 +1,224 @@
+[
+  {"time": "2026-12-02T08:00:00Z", "severity": "WARNING", "message": "slow query \"]\"", "labels": {"service": "web", "n": 0}},
+  {
+    "time": "2026-12-02T08:00:01Z",
+    "severity": "INFO",
+    "message": "upstream timeout {after 3 retries}",
+    "labels": {
+      "service": "api",
+      "n": 1
+    }
+  },
+  {
+    "time": "2026-12-02T08:00:02Z",
+    "severity": "WARNING",
+    "message": "cache miss [key=a]",
+    "labels": {
+      "service": "api",
+      "n": 2
+    }
+  },
+  {
+    "time": "2026-12-02T08:00:03Z",
+    "severity": "WARNING",
+    "message": "request served",
+    "labels": {
+      "service": "web",
+      "n": 3
+    }
+  },
+  {
+    "time": "2026-12-02T08:00:04Z",
+    "severity": "INFO",
+    "message": "cache miss [key=a]",
+    "labels": {
+      "service": "web",
+      "n": 4
+    }
+  },
+  {"time": "2026-12-02T08:00:05Z", "severity": "INFO", "message": "upstream timeout {after 3 retries}", "labels": {"service": "api", "n": 5}},
+  {
+    "time": "2026-12-02T08:00:06Z",
+    "severity": "INFO",
+    "message": "request served",
+    "labels": {
+      "service": "api",
+      "n": 6
+    }
+  },
+  {
+    "time": "2026-12-02T08:00:07Z",
+    "severity": "ERROR",
+    "message": "request served",
+    "labels": {
+      "service": "web",
+      "n": 7
+    }
+  },
+  {
+    "time": "2026-12-02T08:00:08Z",
+    "severity": "ERROR",
+    "message": "request served",
+    "labels": {
+      "service": "web",
+      "n": 8
+    }
+  },
+  {
+    "time": "2026-12-02T08:00:09Z",
+    "severity": "INFO",
+    "message": "upstream timeout {after 3 retries}",
+    "labels": {
+      "service": "web",
+      "n": 9
+    }
+  },
+  {"time": "2026-12-02T08:00:10Z", "severity": "INFO", "message": "slow query \"]\"", "labels": {"service": "api", "n": 10}},
+  {
+    "time": "2026-12-02T08:00:11Z",
+    "severity": "WARNING",
+    "message": "slow query \"]\"",
+    "labels": {
+      "service": "web",
+      "n": 11
+    }
+  },
+  {
+    "time": "2026-12-02T08:00:12Z",
+    "severity": "INFO",
+    "message": "upstream timeout {after 3 retries}",
+    "labels": {
+      "service": "api",
+      "n": 12
+    }
+  },
+  {
+    "time": "2026-12-02T08:00:13Z",
+    "severity": "WARNING",
+    "message": "request served",
+    "labels": {
+      "service": "web",
+      "n": 13
+    }
+  },
+  {
+    "time": "2026-12-02T08:00:14Z",
+    "severity": "WARNING",
+    "message": "upstream timeout {after 3 retries}",
+    "labels": {
+      "service": "api",
+      "n": 14
+    }
+  },
+  {"time": "2026-12-02T08:00:15Z", "severity": "INFO", "message": "cache miss [key=a]", "labels": {"service": "api", "n": 15}},
+  {
+    "time": "2026-12-02T08:00:16Z",
+    "severity": "ERROR",
+    "message": "request served",
+    "labels": {
+      "service": "api",
+      "n": 16
+    }
+  },
+  {
+    "time": "2026-12-02T08:00:17Z",
+    "severity": "ERROR",
+    "message": "upstream timeout {after 3 retries}",
+    "labels": {
+      "service": "api",
+      "n": 17
+    }
+  },
+  {
+    "time": "2026-12-02T08:00:18Z",
+    "severity": "WARNING",
+    "message": "request served",
+    "labels": {
+      "service": "api",
+      "n": 18
+    }
+  },
+  {
+    "time": "2026-12-02T08:00:19Z",
+    "severity": "INFO",
+    "message": "request served",
+    "labels": {
+      "service": "api",
+      "n": 19
+    }
+  },
+  {"time": "2026-12-02T08:00:20Z", "severity": "ERROR", "message": "cache miss [key=a]", "labels": {"service": "api", "n": 20}},
+  {
+    "time": "2026-12-02T08:00:21Z",
+    "severity": "WARNING",
+    "message": "request served",
+    "labels": {
+      "service": "web",
+      "n": 21
+    }
+  },
+  {
+    "time": "2026-12-02T08:00:22Z",
+    "severity": "INFO",
+    "message": "request served",
+    "labels": {
+      "service": "api",
+      "n": 22
+    }
+  },
+  {
+    "time": "2026-12-02T08:00:23Z",
+    "severity": "INFO",
+    "message": "request served",
+    "labels": {
+      "service": "api",
+      "n": 23
+    }
+  },
+  {
+    "time": "2026-12-02T08:00:24Z",
+    "severity": "WARNING",
+    "message": "upstream timeout {after 3 retries}",
+    "labels": {
+      "service": "web",
+      "n": 24
+    }
+  },
+  {"time": "2026-12-02T08:00:25Z", "severity": "ERROR", "message": "request served", "labels": {"service": "api", "n": 25}},
+  {
+    "time": "2026-12-02T08:00:26Z",
+    "severity": "ERROR",
+    "message": "cache miss [key=a]",
+    "labels": {
+      "service": "api",
+      "n": 26
+    }
+  },
+  {
+    "time": "2026-12-02T08:00:27Z",
+    "severity": "INFO",
+    "message": "request served",
+    "labels": {
+      "service": "web",
+      "n": 27
+    }
+  },
+  {
+    "time": "2026-12-02T08:00:28Z",
+    "severity": "ERROR",
+    "message": "request served",
+    "labels": {
+      "service": "web",
+      "n": 28
+    }
+  },
+  {
+    "time": "2026-12-02T08:00:29Z",
+    "severity": "INFO",
+    "message": "slow query \"]\"",
+    "labels": {
+      "service": "web",
+      "n": 29
+    }
+  }
+]

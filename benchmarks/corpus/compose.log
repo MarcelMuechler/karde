@@ -1,0 +1,40 @@
+web-1    | 2026-12-02T08:00:00.860Z DEBUG Unable to reach job service, retrying in 21 s
+worker-1 | 2026-12-02T08:00:01.244Z DEBUG Heartbeat from node-10
+db-1     | 2026-12-02T08:00:02.240Z DEBUG Flushed 5239 bytes to token
+web-1    | 2026-12-02T08:00:03.141Z INFO Heartbeat from node-0
+web-1    | 2026-12-02T08:00:04.723Z INFO Unable to reach user service, retrying in 18 s
+db-1     | 2026-12-02T08:00:05.555Z WARN Processing queue id=1021
+db-1     | 2026-12-02T08:00:06.398Z ERROR Loaded 321 pool entries
+worker-1 | 2026-12-02T08:00:07.389Z WARN Cache miss for key cache:5764
+db-1     | 2026-12-02T08:00:08.873Z WARN Loaded 8948 shard entries
+worker-1 | 2026-12-02T08:00:09.919Z INFO Cache miss for key worker:3596
+db-1     | 2026-12-02T08:00:10.497Z INFO Heartbeat from node-0
+worker-1 | 2026-12-02T08:00:11.817Z WARN Loaded 2705 pool entries
+db-1     | 2026-12-02T08:00:12.941Z INFO Started index in 22 ms
+db-1     | 2026-12-02T08:00:13.606Z ERROR Started node in 57 ms
+worker-1 | 2026-12-02T08:00:14.438Z INFO Started worker in 68 ms
+db-1     | 2026-12-02T08:00:15.388Z DEBUG Cache miss for key payment:7450
+db-1     | 2026-12-02T08:00:16.779Z WARN Cache miss for key session:6907
+web-1    | 2026-12-02T08:00:17.481Z INFO Started pool in 11 ms
+db-1     | 2026-12-02T08:00:18.229Z INFO Loaded 660 job entries
+web-1    | 2026-12-02T08:00:19.972Z INFO Flushed 334 bytes to payment
+web-1    | 2026-12-02T08:00:20.244Z INFO Flushed 1875 bytes to worker
+web-1    | 2026-12-02T08:00:21.476Z DEBUG Processing job id=6044
+worker-1 | 2026-12-02T08:00:22.621Z INFO Cache miss for key job:2684
+web-1    | 2026-12-02T08:00:23.592Z INFO Heartbeat from node-2
+db-1     | 2026-12-02T08:00:24.406Z INFO Heartbeat from node-5
+worker-1 | 2026-12-02T08:00:25.248Z INFO Loaded 4942 pool entries
+worker-1 | 2026-12-02T08:00:26.614Z INFO Loaded 9273 job entries
+web-1    | 2026-12-02T08:00:27.355Z ERROR Started queue in 58 ms
+worker-1 | 2026-12-02T08:00:28.663Z DEBUG Loaded 6883 cache entries
+db-1     | 2026-12-02T08:00:29.108Z WARN Heartbeat from node-9
+web-1    | 2026-12-02T08:00:30.445Z INFO Heartbeat from node-5
+db-1     | 2026-12-02T08:00:31.630Z ERROR Unable to reach job service, retrying in 2 s
+db-1     | 2026-12-02T08:00:32.845Z ERROR Loaded 5281 session entries
+web-1    | 2026-12-02T08:00:33.850Z INFO Processing session id=7386
+db-1     | 2026-12-02T08:00:34.583Z ERROR Cache miss for key node:6210
+web-1    | 2026-12-02T08:00:35.506Z DEBUG Processing order id=7989
+db-1     | 2026-12-02T08:00:36.816Z DEBUG Flushed 4582 bytes to token
+worker-1 | 2026-12-02T08:00:37.901Z DEBUG Flushed 167 bytes to shard
+web-1    | 2026-12-02T08:00:38.087Z INFO Unable to reach pool service, retrying in 29 s
+worker-1 | 2026-12-02T08:00:39.776Z INFO Heartbeat from node-1

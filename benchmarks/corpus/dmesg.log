@@ -1,0 +1,40 @@
+[    5.148928] host kernel: usb 1-0: new high-speed USB device number 0 using xhci_hcd
+[    6.115088] host kernel: random crng init done after 1 s
+[    6.340963] host kernel: Run /init as init process
+[    7.222338] host kernel: ACPI: \_SB_.PCI0.GP3: New power resource
+[    7.745564] host kernel: Memory 400K/1200K available
+[    7.770284] host kernel: Spectre V2 mitigation enabled
+[    9.305342] host kernel: EXT4-fs (nvme0n1p1): mounted filesystem
+[   11.261133] host kernel: Memory 700K/2100K available
+[   12.299332] host kernel: ACPI: \_SB_.PCI0.GP8: New power resource
+[   13.165028] host kernel: EXT4-fs (nvme0n1p1): mounted filesystem
+[   14.128888] host kernel: Run /init as init process
+[   14.426196] host kernel: Spectre V2 mitigation enabled
+[   16.210320] host kernel: pci 0000:00:0c.0: Adding to iommu group 12
+[   16.233610] host kernel: usb 1-1: new high-speed USB device number 1 using xhci_hcd
+[   17.244745] host kernel: random crng init done after 14 s
+[   18.948487] host kernel: usb 1-3: new high-speed USB device number 3 using xhci_hcd
+[   19.098218] host kernel: random crng init done after 16 s
+[   19.739486] host kernel: Memory 1700K/5100K available
+[   21.679776] host kernel: pci 0000:00:12.0: Adding to iommu group 18
+[   22.693634] host kernel: Spectre V2 mitigation enabled
+[   23.980269] host kernel: Run /init as init process
+[   25.614476] host kernel: ACPI: \_SB_.PCI0.GP3: New power resource
+[   26.532665] host kernel: random crng init done after 22 s
+[   26.708704] host kernel: random crng init done after 23 s
+[   27.602841] host kernel: ACPI: \_SB_.PCI0.GP6: New power resource
+[   29.564182] host kernel: pci 0000:00:19.0: Adding to iommu group 5
+[   29.769469] host kernel: Run /init as init process
+[   29.841133] host kernel: Spectre V2 mitigation enabled
+[   29.841472] host kernel: ACPI: \_SB_.PCI0.GP1: New power resource
+[   31.425039] host kernel: Freeing unused kernel image (initmem) memory
+[   33.205260] host kernel: Spectre V2 mitigation enabled
+[   33.618963] host kernel: random crng init done after 31 s
+[   35.519673] host kernel: Memory 3200K/9600K available
+[   37.170295] host kernel: EXT4-fs (nvme0n1p1): mounted filesystem
+[   38.858930] host kernel: Memory 3400K/10200K available
+[   39.979232] host kernel: random crng init done after 35 s
+[   41.412548] host kernel: Memory 3600K/10800K available
+[   42.844375] host kernel: ACPI: \_SB_.PCI0.GP1: New power resource
+[   43.039249] host kernel: EXT4-fs (nvme0n1p3): mounted filesystem
+[   43.043643] host kernel: Memory 3900K/11700K available

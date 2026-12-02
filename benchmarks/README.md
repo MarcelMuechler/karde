@@ -20,6 +20,11 @@ The benchmark runs them first (no download needed) and compares with `corpus-bas
 `mixed` mixes two text layouts and JSON (#62). `prose`, `code` and
 `commas` are negative examples without log structure: every line must stay raw.
 
+`journald`, `pgbouncer`, `unreal`, `compose`, `cbs`, `zap`, `logcat`, `pylogging` and `dmesg` are
+modeled on real logs of the holdout sweep (#181): each guards defects found there (#159–#180).
+They are generated, not copied, so no private data is committed; their truth comes from the
+generator, not from loglens' output.
+
 ## Quality: Loghub-2.0
 
 ```

@@ -1,0 +1,60 @@
+2018-09-12 16:09:00.103 3394 LOG C-0x562314c3: pgbench/gilles@127.0.0.1:56403 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:01.619 3394 LOG C-0x56230ab7: pgbench/gilles@127.0.0.1:49779 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:02.256 3394 LOG C-0x56231bd6: pgbench/gilles@127.0.0.1:45293 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:03.713 3394 LOG C-0x562318a6: pgbench/gilles@127.0.0.1:56010 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:04.214 3394 LOG C-0x56231b23: pgbench/gilles@127.0.0.1:50076 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:05.159 3394 LOG C-0x56231352: pgbench/gilles@127.0.0.1:58591 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:06.187 3394 LOG C-0x56232302: pgbench/gilles@127.0.0.1:42267 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:07.231 3394 LOG C-0x56232253: pgbench/gilles@127.0.0.1:58015 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:08.371 3394 LOG C-0x562325ad: pgbench/gilles@127.0.0.1:59876 closing because: client close request (age=0)
+2018-09-12 16:09:09.316 3394 LOG stats: 92 xacts/s, 320 queries/s, in 6538 B/s
+2018-09-12 16:09:10.787 3394 LOG C-0x56231bce: pgbench/gilles@127.0.0.1:54355 closing because: client close request (age=0)
+2018-09-12 16:09:11.223 3394 LOG C-0x562313c5: pgbench/gilles@127.0.0.1:47362 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:12.446 3394 LOG C-0x56230540: pgbench/gilles@127.0.0.1:59277 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:13.702 3394 LOG C-0x56231200: pgbench/gilles@127.0.0.1:40235 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:14.824 3394 LOG C-0x562307ac: pgbench/gilles@127.0.0.1:47501 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:15.132 3394 LOG C-0x5623190d: pgbench/gilles@127.0.0.1:42321 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:16.385 3394 LOG C-0x562322f9: pgbench/gilles@127.0.0.1:47020 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:17.840 3394 LOG C-0x56232228: pgbench/gilles@127.0.0.1:47962 closing because: client close request (age=0)
+2018-09-12 16:09:18.926 3394 LOG C-0x56231df5: pgbench/gilles@127.0.0.1:46239 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:19.199 3394 LOG stats: 55 xacts/s, 421 queries/s, in 7652 B/s
+2018-09-12 16:09:20.984 3394 LOG C-0x5623075f: pgbench/gilles@127.0.0.1:43224 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:21.512 3394 LOG C-0x5623199f: pgbench/gilles@127.0.0.1:43580 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:22.296 3394 LOG C-0x56231014: pgbench/gilles@127.0.0.1:57573 closing because: client close request (age=0)
+2018-09-12 16:09:23.243 3394 LOG C-0x56231ee8: pgbench/gilles@127.0.0.1:46012 closing because: client close request (age=0)
+2018-09-12 16:09:24.573 3394 LOG C-0x562313e4: pgbench/gilles@127.0.0.1:42470 closing because: client close request (age=0)
+2018-09-12 16:09:25.927 3394 LOG C-0x56230a2c: pgbench/gilles@127.0.0.1:41657 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:26.195 3394 LOG C-0x56231308: pgbench/gilles@127.0.0.1:45449 closing because: client close request (age=0)
+2018-09-12 16:09:27.597 3394 LOG C-0x562322b6: pgbench/gilles@127.0.0.1:47004 closing because: client close request (age=0)
+2018-09-12 16:09:28.160 3394 LOG C-0x56230e71: pgbench/gilles@127.0.0.1:52418 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:29.499 3394 LOG stats: 37 xacts/s, 434 queries/s, in 9106 B/s
+2018-09-12 16:09:30.777 3394 LOG C-0x5623230d: pgbench/gilles@127.0.0.1:45072 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:31.403 3394 LOG C-0x562311d6: pgbench/gilles@127.0.0.1:41916 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:32.865 3394 LOG C-0x562317fa: pgbench/gilles@127.0.0.1:41873 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:33.698 3394 LOG C-0x5623226b: pgbench/gilles@127.0.0.1:56477 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:34.158 3394 LOG C-0x56232468: pgbench/gilles@127.0.0.1:42625 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:35.170 3394 LOG C-0x56230841: pgbench/gilles@127.0.0.1:47707 closing because: client close request (age=0)
+2018-09-12 16:09:36.222 3394 LOG C-0x562313a9: pgbench/gilles@127.0.0.1:58970 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:37.734 3394 LOG C-0x56230927: pgbench/gilles@127.0.0.1:53737 closing because: client close request (age=0)
+2018-09-12 16:09:38.367 3394 LOG C-0x562310fa: pgbench/gilles@127.0.0.1:50295 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:39.371 3394 LOG stats: 86 xacts/s, 661 queries/s, in 4916 B/s
+2018-09-12 16:09:40.568 3394 LOG C-0x56231824: pgbench/gilles@127.0.0.1:42377 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:41.569 3394 LOG C-0x56230a4e: pgbench/gilles@127.0.0.1:42400 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:42.618 3394 LOG C-0x562314e1: pgbench/gilles@127.0.0.1:44340 closing because: client close request (age=0)
+2018-09-12 16:09:43.170 3394 LOG C-0x5623138a: pgbench/gilles@127.0.0.1:52108 closing because: client close request (age=0)
+2018-09-12 16:09:44.261 3394 LOG C-0x56231ff3: pgbench/gilles@127.0.0.1:57800 closing because: client close request (age=0)
+2018-09-12 16:09:45.726 3394 LOG C-0x562325c2: pgbench/gilles@127.0.0.1:40256 closing because: client close request (age=0)
+2018-09-12 16:09:46.779 3394 LOG C-0x56230a89: pgbench/gilles@127.0.0.1:44400 closing because: client close request (age=0)
+2018-09-12 16:09:47.218 3394 LOG C-0x56230ac1: pgbench/gilles@127.0.0.1:58128 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:48.378 3394 LOG C-0x562315f0: pgbench/gilles@127.0.0.1:59819 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:49.834 3394 LOG stats: 88 xacts/s, 650 queries/s, in 4326 B/s
+2018-09-12 16:09:50.617 3394 LOG C-0x5623232c: pgbench/gilles@127.0.0.1:48228 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:51.194 3394 LOG C-0x56231f03: pgbench/gilles@127.0.0.1:49066 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:52.103 3394 LOG C-0x56231940: pgbench/gilles@127.0.0.1:44286 closing because: client close request (age=0)
+2018-09-12 16:09:53.265 3394 LOG C-0x5623202f: pgbench/gilles@127.0.0.1:58077 closing because: client close request (age=0)
+2018-09-12 16:09:54.674 3394 LOG C-0x56230486: pgbench/gilles@127.0.0.1:43665 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:55.807 3394 LOG C-0x56230d72: pgbench/gilles@127.0.0.1:57877 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:56.954 3394 LOG C-0x56231b89: pgbench/gilles@127.0.0.1:59087 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:57.540 3394 LOG C-0x56230c10: pgbench/gilles@127.0.0.1:41370 closing because: client close request (age=0)
+2018-09-12 16:09:58.473 3394 LOG C-0x56230675: pgbench/gilles@127.0.0.1:51724 login attempt: db=pgbench user=gilles tls=no
+2018-09-12 16:09:59.798 3394 LOG stats: 46 xacts/s, 799 queries/s, in 9174 B/s

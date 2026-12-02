@@ -41,8 +41,13 @@ fn seed_lines() -> Vec<Vec<u8>> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut lines = Vec::new();
     for dir in ["tests/golden", "benchmarks/corpus"] {
-        for entry in fs::read_dir(root.join(dir)).unwrap() {
-            let path = entry.unwrap().path();
+        // Sorted: the same cases on every platform (read_dir order differs).
+        let mut paths: Vec<_> = fs::read_dir(root.join(dir))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        paths.sort();
+        for path in paths {
             if path.extension().is_some_and(|e| e == "log") {
                 let data = fs::read(&path).unwrap();
                 lines.extend(data.split(|&b| b == b'\n').map(<[u8]>::to_vec));

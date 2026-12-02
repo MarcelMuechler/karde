@@ -1,5 +1,5 @@
-//! XML event logs (#137): one complete XML element per line, e.g. Windows events exported as
-//! XML or Java `XMLLayout`.
+//! XML event logs (#137): one complete XML element per record, e.g. Windows events exported as
+//! XML or Java `XMLLayout`; elements over several lines are joined by [`crate::records`] (#149).
 //!
 //! The root element's attributes and children become the record: attributes as `@name`,
 //! children by element name (repeated ones as an array), text next to attributes or children

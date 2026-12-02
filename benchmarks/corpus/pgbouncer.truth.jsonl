@@ -1,0 +1,61 @@
+{"description": "pgbouncer: dominant templates with a colon inside the message; LOG is a level (#160, #161)"}
+{"lines": [1, 1], "raw": false, "fields": ["2018-09-12 16:09:00.103", "3394", "LOG", "C-0x562314c3"], "message": "pgbench/gilles@127.0.0.1:56403 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [2, 2], "raw": false, "fields": ["2018-09-12 16:09:01.619", "3394", "LOG", "C-0x56230ab7"], "message": "pgbench/gilles@127.0.0.1:49779 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [3, 3], "raw": false, "fields": ["2018-09-12 16:09:02.256", "3394", "LOG", "C-0x56231bd6"], "message": "pgbench/gilles@127.0.0.1:45293 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [4, 4], "raw": false, "fields": ["2018-09-12 16:09:03.713", "3394", "LOG", "C-0x562318a6"], "message": "pgbench/gilles@127.0.0.1:56010 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [5, 5], "raw": false, "fields": ["2018-09-12 16:09:04.214", "3394", "LOG", "C-0x56231b23"], "message": "pgbench/gilles@127.0.0.1:50076 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [6, 6], "raw": false, "fields": ["2018-09-12 16:09:05.159", "3394", "LOG", "C-0x56231352"], "message": "pgbench/gilles@127.0.0.1:58591 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [7, 7], "raw": false, "fields": ["2018-09-12 16:09:06.187", "3394", "LOG", "C-0x56232302"], "message": "pgbench/gilles@127.0.0.1:42267 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [8, 8], "raw": false, "fields": ["2018-09-12 16:09:07.231", "3394", "LOG", "C-0x56232253"], "message": "pgbench/gilles@127.0.0.1:58015 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [9, 9], "raw": false, "fields": ["2018-09-12 16:09:08.371", "3394", "LOG", "C-0x562325ad"], "message": "pgbench/gilles@127.0.0.1:59876 closing because: client close request (age=0)"}
+{"lines": [10, 10], "raw": false, "fields": ["2018-09-12 16:09:09.316", "3394", "LOG", "stats"], "message": "92 xacts/s, 320 queries/s, in 6538 B/s"}
+{"lines": [11, 11], "raw": false, "fields": ["2018-09-12 16:09:10.787", "3394", "LOG", "C-0x56231bce"], "message": "pgbench/gilles@127.0.0.1:54355 closing because: client close request (age=0)"}
+{"lines": [12, 12], "raw": false, "fields": ["2018-09-12 16:09:11.223", "3394", "LOG", "C-0x562313c5"], "message": "pgbench/gilles@127.0.0.1:47362 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [13, 13], "raw": false, "fields": ["2018-09-12 16:09:12.446", "3394", "LOG", "C-0x56230540"], "message": "pgbench/gilles@127.0.0.1:59277 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [14, 14], "raw": false, "fields": ["2018-09-12 16:09:13.702", "3394", "LOG", "C-0x56231200"], "message": "pgbench/gilles@127.0.0.1:40235 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [15, 15], "raw": false, "fields": ["2018-09-12 16:09:14.824", "3394", "LOG", "C-0x562307ac"], "message": "pgbench/gilles@127.0.0.1:47501 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [16, 16], "raw": false, "fields": ["2018-09-12 16:09:15.132", "3394", "LOG", "C-0x5623190d"], "message": "pgbench/gilles@127.0.0.1:42321 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [17, 17], "raw": false, "fields": ["2018-09-12 16:09:16.385", "3394", "LOG", "C-0x562322f9"], "message": "pgbench/gilles@127.0.0.1:47020 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [18, 18], "raw": false, "fields": ["2018-09-12 16:09:17.840", "3394", "LOG", "C-0x56232228"], "message": "pgbench/gilles@127.0.0.1:47962 closing because: client close request (age=0)"}
+{"lines": [19, 19], "raw": false, "fields": ["2018-09-12 16:09:18.926", "3394", "LOG", "C-0x56231df5"], "message": "pgbench/gilles@127.0.0.1:46239 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [20, 20], "raw": false, "fields": ["2018-09-12 16:09:19.199", "3394", "LOG", "stats"], "message": "55 xacts/s, 421 queries/s, in 7652 B/s"}
+{"lines": [21, 21], "raw": false, "fields": ["2018-09-12 16:09:20.984", "3394", "LOG", "C-0x5623075f"], "message": "pgbench/gilles@127.0.0.1:43224 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [22, 22], "raw": false, "fields": ["2018-09-12 16:09:21.512", "3394", "LOG", "C-0x5623199f"], "message": "pgbench/gilles@127.0.0.1:43580 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [23, 23], "raw": false, "fields": ["2018-09-12 16:09:22.296", "3394", "LOG", "C-0x56231014"], "message": "pgbench/gilles@127.0.0.1:57573 closing because: client close request (age=0)"}
+{"lines": [24, 24], "raw": false, "fields": ["2018-09-12 16:09:23.243", "3394", "LOG", "C-0x56231ee8"], "message": "pgbench/gilles@127.0.0.1:46012 closing because: client close request (age=0)"}
+{"lines": [25, 25], "raw": false, "fields": ["2018-09-12 16:09:24.573", "3394", "LOG", "C-0x562313e4"], "message": "pgbench/gilles@127.0.0.1:42470 closing because: client close request (age=0)"}
+{"lines": [26, 26], "raw": false, "fields": ["2018-09-12 16:09:25.927", "3394", "LOG", "C-0x56230a2c"], "message": "pgbench/gilles@127.0.0.1:41657 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [27, 27], "raw": false, "fields": ["2018-09-12 16:09:26.195", "3394", "LOG", "C-0x56231308"], "message": "pgbench/gilles@127.0.0.1:45449 closing because: client close request (age=0)"}
+{"lines": [28, 28], "raw": false, "fields": ["2018-09-12 16:09:27.597", "3394", "LOG", "C-0x562322b6"], "message": "pgbench/gilles@127.0.0.1:47004 closing because: client close request (age=0)"}
+{"lines": [29, 29], "raw": false, "fields": ["2018-09-12 16:09:28.160", "3394", "LOG", "C-0x56230e71"], "message": "pgbench/gilles@127.0.0.1:52418 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [30, 30], "raw": false, "fields": ["2018-09-12 16:09:29.499", "3394", "LOG", "stats"], "message": "37 xacts/s, 434 queries/s, in 9106 B/s"}
+{"lines": [31, 31], "raw": false, "fields": ["2018-09-12 16:09:30.777", "3394", "LOG", "C-0x5623230d"], "message": "pgbench/gilles@127.0.0.1:45072 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [32, 32], "raw": false, "fields": ["2018-09-12 16:09:31.403", "3394", "LOG", "C-0x562311d6"], "message": "pgbench/gilles@127.0.0.1:41916 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [33, 33], "raw": false, "fields": ["2018-09-12 16:09:32.865", "3394", "LOG", "C-0x562317fa"], "message": "pgbench/gilles@127.0.0.1:41873 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [34, 34], "raw": false, "fields": ["2018-09-12 16:09:33.698", "3394", "LOG", "C-0x5623226b"], "message": "pgbench/gilles@127.0.0.1:56477 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [35, 35], "raw": false, "fields": ["2018-09-12 16:09:34.158", "3394", "LOG", "C-0x56232468"], "message": "pgbench/gilles@127.0.0.1:42625 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [36, 36], "raw": false, "fields": ["2018-09-12 16:09:35.170", "3394", "LOG", "C-0x56230841"], "message": "pgbench/gilles@127.0.0.1:47707 closing because: client close request (age=0)"}
+{"lines": [37, 37], "raw": false, "fields": ["2018-09-12 16:09:36.222", "3394", "LOG", "C-0x562313a9"], "message": "pgbench/gilles@127.0.0.1:58970 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [38, 38], "raw": false, "fields": ["2018-09-12 16:09:37.734", "3394", "LOG", "C-0x56230927"], "message": "pgbench/gilles@127.0.0.1:53737 closing because: client close request (age=0)"}
+{"lines": [39, 39], "raw": false, "fields": ["2018-09-12 16:09:38.367", "3394", "LOG", "C-0x562310fa"], "message": "pgbench/gilles@127.0.0.1:50295 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [40, 40], "raw": false, "fields": ["2018-09-12 16:09:39.371", "3394", "LOG", "stats"], "message": "86 xacts/s, 661 queries/s, in 4916 B/s"}
+{"lines": [41, 41], "raw": false, "fields": ["2018-09-12 16:09:40.568", "3394", "LOG", "C-0x56231824"], "message": "pgbench/gilles@127.0.0.1:42377 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [42, 42], "raw": false, "fields": ["2018-09-12 16:09:41.569", "3394", "LOG", "C-0x56230a4e"], "message": "pgbench/gilles@127.0.0.1:42400 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [43, 43], "raw": false, "fields": ["2018-09-12 16:09:42.618", "3394", "LOG", "C-0x562314e1"], "message": "pgbench/gilles@127.0.0.1:44340 closing because: client close request (age=0)"}
+{"lines": [44, 44], "raw": false, "fields": ["2018-09-12 16:09:43.170", "3394", "LOG", "C-0x5623138a"], "message": "pgbench/gilles@127.0.0.1:52108 closing because: client close request (age=0)"}
+{"lines": [45, 45], "raw": false, "fields": ["2018-09-12 16:09:44.261", "3394", "LOG", "C-0x56231ff3"], "message": "pgbench/gilles@127.0.0.1:57800 closing because: client close request (age=0)"}
+{"lines": [46, 46], "raw": false, "fields": ["2018-09-12 16:09:45.726", "3394", "LOG", "C-0x562325c2"], "message": "pgbench/gilles@127.0.0.1:40256 closing because: client close request (age=0)"}
+{"lines": [47, 47], "raw": false, "fields": ["2018-09-12 16:09:46.779", "3394", "LOG", "C-0x56230a89"], "message": "pgbench/gilles@127.0.0.1:44400 closing because: client close request (age=0)"}
+{"lines": [48, 48], "raw": false, "fields": ["2018-09-12 16:09:47.218", "3394", "LOG", "C-0x56230ac1"], "message": "pgbench/gilles@127.0.0.1:58128 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [49, 49], "raw": false, "fields": ["2018-09-12 16:09:48.378", "3394", "LOG", "C-0x562315f0"], "message": "pgbench/gilles@127.0.0.1:59819 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [50, 50], "raw": false, "fields": ["2018-09-12 16:09:49.834", "3394", "LOG", "stats"], "message": "88 xacts/s, 650 queries/s, in 4326 B/s"}
+{"lines": [51, 51], "raw": false, "fields": ["2018-09-12 16:09:50.617", "3394", "LOG", "C-0x5623232c"], "message": "pgbench/gilles@127.0.0.1:48228 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [52, 52], "raw": false, "fields": ["2018-09-12 16:09:51.194", "3394", "LOG", "C-0x56231f03"], "message": "pgbench/gilles@127.0.0.1:49066 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [53, 53], "raw": false, "fields": ["2018-09-12 16:09:52.103", "3394", "LOG", "C-0x56231940"], "message": "pgbench/gilles@127.0.0.1:44286 closing because: client close request (age=0)"}
+{"lines": [54, 54], "raw": false, "fields": ["2018-09-12 16:09:53.265", "3394", "LOG", "C-0x5623202f"], "message": "pgbench/gilles@127.0.0.1:58077 closing because: client close request (age=0)"}
+{"lines": [55, 55], "raw": false, "fields": ["2018-09-12 16:09:54.674", "3394", "LOG", "C-0x56230486"], "message": "pgbench/gilles@127.0.0.1:43665 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [56, 56], "raw": false, "fields": ["2018-09-12 16:09:55.807", "3394", "LOG", "C-0x56230d72"], "message": "pgbench/gilles@127.0.0.1:57877 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [57, 57], "raw": false, "fields": ["2018-09-12 16:09:56.954", "3394", "LOG", "C-0x56231b89"], "message": "pgbench/gilles@127.0.0.1:59087 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [58, 58], "raw": false, "fields": ["2018-09-12 16:09:57.540", "3394", "LOG", "C-0x56230c10"], "message": "pgbench/gilles@127.0.0.1:41370 closing because: client close request (age=0)"}
+{"lines": [59, 59], "raw": false, "fields": ["2018-09-12 16:09:58.473", "3394", "LOG", "C-0x56230675"], "message": "pgbench/gilles@127.0.0.1:51724 login attempt: db=pgbench user=gilles tls=no"}
+{"lines": [60, 60], "raw": false, "fields": ["2018-09-12 16:09:59.798", "3394", "LOG", "stats"], "message": "46 xacts/s, 799 queries/s, in 9174 B/s"}
