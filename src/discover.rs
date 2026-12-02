@@ -229,7 +229,7 @@ const MAX_CONTINUATION_BYTES: usize = 1024 * 1024;
 enum Evidence {
     None,
     /// Only plausible next to strong lines: an exception name (`java.lang.NullPointerException`,
-    /// `ZeroDivisionError: division by zero`).
+    /// `ZeroDivisionError: division by zero`), or a line of indentation only (journald, #159).
     Weak,
     /// Indented, or a known stack trace line (`Caused by:`, `Traceback`, `... 12 more`).
     Strong,
@@ -238,7 +238,10 @@ enum Evidence {
 fn evidence(line: &str) -> Evidence {
     let trimmed = line.trim_start();
     if trimmed.is_empty() {
-        return Evidence::None;
+        return match line.is_empty() {
+            true => Evidence::None,
+            false => Evidence::Weak,
+        };
     }
     if trimmed.len() < line.len()
         || ["Caused by: ", "Traceback (most recent call last):"]
@@ -432,6 +435,16 @@ mod tests {
     }
 
     #[test]
+    fn indentation_only_lines_join_with_indented_ones() {
+        // journald (#159): blank lines of a multiline message keep the indentation.
+        let extra = "      \n      Stack trace of thread 1:\n      #0  0x00007f f (libc.so.6)\n";
+        let (_, events) = run(text_log(extra).leak());
+        assert_eq!(events.len(), 10);
+        assert!(events.iter().all(|e| e.schema.is_some()));
+        assert_eq!(events[1].span.line, 5);
+    }
+
+    #[test]
     fn stack_trace_joins_previous_event() {
         let extra = "java.lang.IllegalStateException: boom\n\tat a.B.c(B.java:1)\nCaused by: x.YError\n\t... 3 more\n";
         let data = text_log(extra);
@@ -457,6 +470,7 @@ mod tests {
             "java.lang.NullPointerException\n",
             "at least one worker is idle\n",
             "\n\tat a.B.c(B.java:1)\n",
+            "   \n",
         ] {
             let (_, events) = run(text_log(extra).leak());
             let n = extra.lines().count() as u64;
@@ -485,7 +499,8 @@ mod tests {
         assert_eq!(evidence("System.InvalidOperationException"), Evidence::Weak);
         assert_eq!(evidence("Error: odd"), Evidence::None);
         assert_eq!(evidence("at least one"), Evidence::None);
-        assert_eq!(evidence("   "), Evidence::None);
+        assert_eq!(evidence("   "), Evidence::Weak);
+        assert_eq!(evidence(""), Evidence::None);
         assert_eq!(evidence("my Error: x"), Evidence::None);
     }
 
