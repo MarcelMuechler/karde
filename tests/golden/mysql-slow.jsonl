@@ -1,0 +1,5 @@
+{"line":1,"offset":0,"len":63,"raw":"/usr/local/bin/mysqld, Version: 8.0.45 (Example). started with:"}
+{"line":2,"offset":64,"len":52,"raw":"Tcp port: 3306  Unix socket: /tmp/example-mysql.sock"}
+{"line":3,"offset":117,"len":43,"raw":"Time                 Id Command    Argument"}
+{"line":4,"offset":161,"len":287,"schema":0,"fields":{"time":"2026-03-04T11:27:09.130241Z","user_host":"reader[reader] @ localhost [127.0.0.1]","thread_id":3,"query_time":0.125,"lock_time":2e-6,"rows_sent":2,"rows_examined":80,"errno":0,"timestamp_unix":1772623629,"query":"use inventory;\nSELECT item_id\nFROM stock\nWHERE location_id = 48;"},"normalized":{"time":{"value":"2026-03-04T11:27:09.130241Z","status":"complete"}},"template":0}
+{"line":12,"offset":449,"len":250,"schema":0,"fields":{"time":"2026-03-04T11:28:10.008011Z","user_host":"reader[reader] @ localhost [127.0.0.1]","thread_id":4,"query_time":0.1,"lock_time":3e-6,"rows_sent":1,"rows_examined":26,"timestamp_unix":1772623690,"query":"SELECT item_id FROM stock WHERE location_id = 52;"},"normalized":{"time":{"value":"2026-03-04T11:28:10.008011Z","status":"complete"}},"template":1}

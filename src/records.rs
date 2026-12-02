@@ -1,16 +1,19 @@
 //! Records over several lines (#182, #149): pretty-printed JSON (a stream of objects, or an
-//! array of them) and XML (elements without a root, or the children of one root element).
+//! array of them), XML (elements or root children), and MySQL slow-query records (#172).
 //!
 //! Line based, so spans stay exact and nothing is dropped: a record starts on a line at the
-//! record depth and ends on the line that closes it; lines outside records (`[`, `]`, the root
+//! record depth or at a header. Lines outside records (`[`, `]`, the root
 //! element's tags, an XML declaration) stay single lines. Brackets in JSON strings and markup in
 //! XML comments, CDATA and attribute values are not counted.
 
-/// The syntax whose nesting is counted.
+use crate::format::mysql_slow::{self, Header};
+
+/// The syntax that determines record boundaries.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Syntax {
     Json,
     Xml,
+    MysqlSlow,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -24,12 +27,14 @@ pub struct Grouper {
     record_lines: usize,
     record_bytes: usize,
     rejecting_record: bool,
+    slow: SlowState,
 }
 
 impl Syntax {
     pub(crate) fn candidate(first: &str, complete_xml: impl Fn(&str) -> bool) -> Option<Self> {
         match first {
             "[" | "{" => Some(Self::Json),
+            _ if mysql_slow::header(first).is_some() => Some(Self::MysqlSlow),
             _ if first.starts_with('<') && !complete_xml(first) => Some(Self::Xml),
             _ => None,
         }
@@ -47,6 +52,19 @@ pub enum Step {
     Whole,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SlowState {
+    Outside,
+    ExpectUser,
+    Open,
+}
+
+pub(crate) struct Transition {
+    /// A header-delimited record may end just before the current line.
+    pub ends_previous: bool,
+    pub step: Option<Step>,
+}
+
 impl Grouper {
     fn new(syntax: Syntax, base: i64) -> Self {
         Self {
@@ -57,6 +75,7 @@ impl Grouper {
             record_lines: 0,
             record_bytes: 0,
             rejecting_record: false,
+            slow: SlowState::Outside,
         }
     }
 
@@ -66,9 +85,13 @@ impl Grouper {
     /// element per line, #137) is XML, whose records are the top-level elements if the first
     /// one closes within `head`, else the children of a root element.
     pub fn detect(head: &[&str], complete: impl Fn(&str) -> bool) -> Option<Self> {
-        let first = head.iter().find(|t| !t.trim().is_empty())?.trim();
+        let first = head
+            .iter()
+            .map(|line| line.trim())
+            .find(|line| !line.is_empty() && !mysql_slow::is_preamble(line))?;
         match Syntax::candidate(first, complete)? {
             Syntax::Json => Some(Self::new(Syntax::Json, i64::from(first == "["))),
+            Syntax::MysqlSlow => Some(Self::mysql_slow()),
             Syntax::Xml => {
                 let mut top = Self::new(Syntax::Xml, 0);
                 let closes = head
@@ -79,11 +102,51 @@ impl Grouper {
         }
     }
 
+    pub(crate) fn mysql_slow() -> Self {
+        Self::new(Syntax::MysqlSlow, 0)
+    }
+
+    fn step_slow(&mut self, line: &str) -> Step {
+        if mysql_slow::is_preamble(line) {
+            self.slow = SlowState::Outside;
+            return Step::Outside;
+        }
+        let was = self.slow;
+        match mysql_slow::header(line) {
+            Some(Header::Time(_, user)) => {
+                self.slow = if user.is_some() {
+                    SlowState::Open
+                } else {
+                    SlowState::ExpectUser
+                };
+                Step::Open
+            }
+            Some(Header::User(_)) => {
+                self.slow = SlowState::Open;
+                if was == SlowState::ExpectUser {
+                    Step::Inside
+                } else {
+                    Step::Open
+                }
+            }
+            None if was == SlowState::Outside => Step::Outside,
+            None => {
+                self.slow = SlowState::Open;
+                Step::Inside
+            }
+        }
+    }
+
+    pub(crate) fn finish_at_eof(&self) -> bool {
+        self.slow != SlowState::Outside && !self.rejecting_record
+    }
+
     pub fn step(&mut self, line: &str) -> Step {
         let before = self.depth;
         let n = match self.syntax {
             Syntax::Json => json_nesting(line),
             Syntax::Xml => self.xml.nesting(line),
+            Syntax::MysqlSlow => return self.step_slow(line),
         };
         self.depth = (self.depth + n).max(0);
         let starts = match self.syntax {
@@ -95,6 +158,7 @@ impl Grouper {
                     && !t.starts_with("<?")
                     && !t.starts_with("<!")
             }
+            Syntax::MysqlSlow => unreachable!(),
         };
         match (before == self.base, before > self.base) {
             (true, _) if self.depth > self.base => Step::Open,
@@ -121,12 +185,29 @@ impl Grouper {
 
     /// Advance with the original byte count. An unreadable or oversized line rejects the
     /// pending record, so sampling and streaming resume in the same parser state.
-    pub(crate) fn step_line(&mut self, line: Option<(&str, usize)>) -> Option<Step> {
+    pub(crate) fn step_line(&mut self, line: Option<(&str, usize)>) -> Transition {
         let Some((text, bytes)) = line else {
             self.reset();
-            return None;
+            return Transition {
+                ends_previous: false,
+                step: None,
+            };
         };
+        let open_slow_record = self.slow != SlowState::Outside;
         let step = self.step(text);
+        let ends_previous = open_slow_record && matches!(step, Step::Open | Step::Outside);
+        if ends_previous {
+            self.clear_record_size();
+            self.rejecting_record = false;
+        }
+        let step = self.bounded_step(step, bytes);
+        Transition {
+            ends_previous,
+            step,
+        }
+    }
+
+    fn bounded_step(&mut self, step: Step, bytes: usize) -> Option<Step> {
         if self.rejecting_record {
             // Keep scanning the syntax so a nested element cannot become a new record.
             self.rejecting_record = step != Step::Close;
@@ -161,6 +242,7 @@ impl Grouper {
         self.xml = Scan::Text;
         self.clear_record_size();
         self.rejecting_record = false;
+        self.slow = SlowState::Outside;
     }
 
     /// The text of a record from its lines: the separator after a JSON array element is dropped.
@@ -176,17 +258,26 @@ pub(crate) const MAX_RECORD_BYTES: usize = 1024 * 1024;
 
 /// The lines of `texts` joined into records; lines outside records are left out.
 pub fn records(grouper: Grouper, texts: &[&str]) -> Vec<String> {
-    bounded_records(grouper, texts.iter().map(|&text| Some((text, text.len()))))
+    bounded_records(
+        grouper,
+        texts.iter().map(|&text| Some((text, text.len()))),
+        true,
+    )
 }
 
 pub(crate) fn bounded_records<'a>(
     mut grouper: Grouper,
     lines: impl IntoIterator<Item = Option<(&'a str, usize)>>,
+    eof: bool,
 ) -> Vec<String> {
     let mut out = Vec::new();
     let mut open: Vec<&str> = Vec::new();
     for line in lines {
-        let Some(step) = grouper.step_line(line) else {
+        let transition = grouper.step_line(line);
+        if transition.ends_previous && !open.is_empty() {
+            out.push(Grouper::text(open.drain(..)));
+        }
+        let Some(step) = transition.step else {
             open.clear();
             continue;
         };
@@ -207,6 +298,9 @@ pub(crate) fn bounded_records<'a>(
                 out.push(Grouper::text(open.drain(..)));
             }
         }
+    }
+    if eof && grouper.finish_at_eof() && !open.is_empty() {
+        out.push(Grouper::text(open));
     }
     out
 }

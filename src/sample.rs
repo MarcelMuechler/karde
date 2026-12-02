@@ -32,6 +32,7 @@ pub struct Sampled {
     /// the analysis limit.
     pub excluded: usize,
     sample_sizes: Vec<Option<usize>>,
+    sample_ended: bool,
     head: Vec<RawLine>,
     rest: Lines<Box<dyn BufRead>>,
 }
@@ -92,6 +93,7 @@ impl Sampled {
             Lines::new(input.into_reader(), DEFAULT_MAX_LINE_LEN).with_encoding(encoding);
         let mut head = Vec::new();
         let (ended, within) = fill(&mut rest, budget, &mut head)?;
+        let mut sample_ended = ended;
         let mut sample = Vec::new();
         let mut sample_sizes = Vec::new();
         let mut excluded = add(&head[..within], &mut sample, &mut sample_sizes);
@@ -106,7 +108,8 @@ impl Sampled {
                 if encoding.is_utf16() {
                     start &= !1; // regions start on a code unit
                 }
-                let region = sample_region(path, start, budget, encoding)?;
+                let (region, ended) = sample_region(path, start, budget, encoding)?;
+                sample_ended = ended;
                 sample_sizes.push(None); // A record cannot span separate sample regions.
                 excluded += add(&region, &mut sample, &mut sample_sizes);
                 start = region
@@ -119,6 +122,7 @@ impl Sampled {
             sample,
             excluded,
             sample_sizes,
+            sample_ended,
             head,
             rest,
         })
@@ -126,6 +130,10 @@ impl Sampled {
 
     pub(crate) fn head(&self) -> &[RawLine] {
         &self.head
+    }
+
+    pub(crate) fn sample_ended(&self) -> bool {
+        self.sample_ended
     }
 
     /// The sample in source order, preserving interruptions and original byte counts.
@@ -150,17 +158,17 @@ fn sample_region(
     start: u64,
     budget: Budget,
     encoding: Encoding,
-) -> io::Result<Vec<RawLine>> {
+) -> io::Result<(Vec<RawLine>, bool)> {
     let mut file = File::open(path)?;
     file.seek(SeekFrom::Start(start))?;
     let mut lines = Lines::new(BufReader::new(file), DEFAULT_MAX_LINE_LEN)
         .with_encoding(encoding)
         .skip(1);
     let mut region = Vec::new();
-    let (_, within) = fill(&mut lines, budget, &mut region)?;
+    let (ended, within) = fill(&mut lines, budget, &mut region)?;
     // Regions are only sampled, not replayed: a line over the budget is just dropped.
     region.truncate(within);
-    Ok(region)
+    Ok((region, ended))
 }
 
 #[cfg(test)]

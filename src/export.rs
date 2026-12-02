@@ -94,6 +94,9 @@ pub fn export(schema: &Schema, dialect: Dialect) -> Result<Export, String> {
                 "XML needs an XML parser; a pattern cannot describe nested elements".into(),
             );
         }
+        (_, Format::MysqlSlow) => {
+            return Err("MySQL slow-query records span multiple lines".into());
+        }
         (_, Format::Logfmt) => {
             return Err(
                 "logfmt has no fixed key order; use a key=value parser (e.g. Logstash kv) instead"

@@ -1,0 +1,123 @@
+{
+  "version": 1,
+  "source": {
+    "name": "mysql-slow.log",
+    "encoding": "UTF-8"
+  },
+  "schemas": [
+    {
+      "format": "mysql_slow",
+      "confidence": 0.0,
+      "validation": {
+        "lines": 1,
+        "fit": 0.0
+      },
+      "message": "query",
+      "fields": [
+        {
+          "name": "time",
+          "type": "timestamp",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0,
+          "semantic": {
+            "meaning": "timestamp",
+            "confidence": 1.0
+          }
+        },
+        {
+          "name": "user_host",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "thread_id",
+          "type": "int",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "query_time",
+          "type": "float",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "lock_time",
+          "type": "float",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "rows_sent",
+          "type": "int",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "rows_examined",
+          "type": "int",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "errno",
+          "type": "int",
+          "optional": true,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "timestamp_unix",
+          "type": "int",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "query",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        }
+      ],
+      "parser": null
+    }
+  ],
+  "templates": [
+    {
+      "id": 0,
+      "template": "use inventory; SELECT item_id FROM stock WHERE location_id = <*>;",
+      "params": [
+        "int"
+      ],
+      "names": [
+        null
+      ],
+      "events": 1,
+      "fingerprint": "47a2ae34c7b2ba41",
+      "structure_fingerprint": "9b861e1abc5b15c2"
+    },
+    {
+      "id": 1,
+      "template": "SELECT item_id FROM stock WHERE location_id = <*>;",
+      "params": [
+        "int"
+      ],
+      "names": [
+        null
+      ],
+      "events": 1,
+      "fingerprint": "5a09459839ae43b3",
+      "structure_fingerprint": "363ecc1e344ea51c"
+    }
+  ]
+}

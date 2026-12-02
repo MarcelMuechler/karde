@@ -102,6 +102,8 @@ pub enum Format {
     Cef,
     /// QRadar Log Event Extended Format.
     Leef,
+    /// A MySQL file slow-query record.
+    MysqlSlow,
     /// Unknown text format, structure discovered statistically.
     Text,
 }

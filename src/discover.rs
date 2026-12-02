@@ -13,10 +13,12 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel, sync_channel}
 use std::time::Duration;
 
 use crate::drain::Drain;
-use crate::format::{self, FieldEvidence, FormatParser, Record};
+use crate::format::{self, Detection, FieldEvidence, FormatParser, Record, mysql_slow};
 use crate::input::{Input, follow_reader};
 use crate::lines::{DEFAULT_MAX_LINE_LEN, Lines, RawLine};
-use crate::model::{Compression, Event, Format, Schema, Structure, Template, Value};
+use crate::model::{
+    Compression, Confidence, Event, Format, ParserSpec, Schema, Structure, Template, Value,
+};
 use crate::records::{self, Grouper, MAX_RECORD_BYTES, MAX_RECORD_LINES, Step, Syntax};
 use crate::sample::Sampled;
 
@@ -33,16 +35,18 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
     // XML records indeed (a syslog `<34>` line only looks like markup).
     let (_, mut grouper) = peek_group(sampled.head().iter(), |line| Some(*line));
     let records = grouper
-        .map(|g| records::bounded_records(g, sampled.record_lines()))
+        .map(|g| records::bounded_records(g, sampled.record_lines(), sampled.sample_ended()))
         .unwrap_or_default();
     let mut texts: Vec<&str> = records.iter().map(String::as_str).collect();
-    let (mut detections, mut scores) = match grouper {
-        Some(_) => format::detect_all(&texts),
-        None => (Vec::new(), Vec::new()),
-    };
-    if grouper.is_none()
-        || detections.first().map(|d| d.parser.format()) != grouper.map(|g| format_of(g.syntax))
-    {
+    let mut detections = grouper
+        .and_then(|g| detect_group(g.syntax, &texts))
+        .into_iter()
+        .collect::<Vec<_>>();
+    let mut scores = detections
+        .iter()
+        .map(|d| (d.parser.format(), d.confidence.get()))
+        .collect();
+    if detections.is_empty() {
         grouper = None;
         // Continuation lines would lower the format score; they are only analyzed when
         // nothing else is left (e.g. a file of indented lines).
@@ -160,14 +164,15 @@ pub fn with_schemas(input: Input, schemas: Vec<Schema>) -> io::Result<(Structure
     let mut lines = Lines::new(input.into_reader(), DEFAULT_MAX_LINE_LEN).with_encoding(encoding);
     // Only the primary format can enable multiline JSON/XML grouping.
     let mut head = Vec::new();
-    let mut grouper = None;
-    if let Some(format @ (Format::JsonLines | Format::Xml)) =
-        parsers.first().map(|(parser, _)| parser.format())
-    {
-        let (prefix, detected) = peek_group(lines.by_ref(), |line| line.as_ref().ok());
-        head = prefix;
-        grouper = detected.filter(|g| format == format_of(g.syntax));
-    }
+    let grouper = match parsers.first().map(|(parser, _)| parser.format()) {
+        Some(Format::MysqlSlow) => Some(Grouper::mysql_slow()),
+        Some(format @ (Format::JsonLines | Format::Xml)) => {
+            let (prefix, detected) = peek_group(lines.by_ref(), |line| line.as_ref().ok());
+            head = prefix;
+            detected.filter(|g| format == format_of(g.syntax))
+        }
+        _ => None,
+    };
     let events = Events {
         parsers,
         lines: Box::new(head.into_iter().chain(lines)),
@@ -288,6 +293,7 @@ fn peek_group<T>(
     let mut bytes = 0;
     let mut started = false;
     let mut within = 0;
+    let mut eof = true;
     for item in lines {
         let line = raw_line(&item);
         if let Some(line) = line {
@@ -296,7 +302,7 @@ fn peek_group<T>(
         let first = (!started)
             .then(|| record_line(line?).map(|(text, _)| text.trim()))
             .flatten()
-            .filter(|text| !text.is_empty());
+            .filter(|text| !text.is_empty() && !mysql_slow::is_preamble(text));
         if let Some(first) = first {
             started = true;
             match Syntax::candidate(first, complete_xml) {
@@ -304,6 +310,7 @@ fn peek_group<T>(
                     // The marker is outside a JSON array record's own line budget.
                     remaining = MAX_RECORD_LINES + usize::from(first == "[");
                 }
+                Some(Syntax::MysqlSlow) => remaining = MAX_RECORD_LINES + 1,
                 Some(Syntax::Xml) => {}
                 None => {
                     head.push(item);
@@ -313,11 +320,13 @@ fn peek_group<T>(
         }
         head.push(item);
         if bytes > GROUP_PEEK_BYTES {
+            eof = false;
             break;
         }
         within += 1;
         remaining -= 1;
         if remaining == 0 {
+            eof = false;
             break;
         }
     }
@@ -325,7 +334,7 @@ fn peek_group<T>(
         .iter()
         .map(|line| record_line(raw_line(line)?))
         .collect();
-    let grouper = group(&texts);
+    let grouper = group(&texts, eof);
     (head, grouper)
 }
 
@@ -337,22 +346,33 @@ fn format_of(syntax: Syntax) -> Format {
     match syntax {
         Syntax::Json => Format::JsonLines,
         Syntax::Xml => Format::Xml,
+        Syntax::MysqlSlow => Format::MysqlSlow,
     }
 }
 
 /// How input starting with `head` groups into records over several lines (#182, #149): only
 /// if nearly all of the head's records parse, so that a discovery and a profile run agree.
-fn group(head: &[Option<(&str, usize)>]) -> Option<Grouper> {
+fn group(head: &[Option<(&str, usize)>], eof: bool) -> Option<Grouper> {
     let texts: Vec<_> = head.iter().flatten().map(|&(text, _)| text).collect();
     let g = Grouper::detect(&texts, complete_xml)?;
-    let records = records::bounded_records(g, head.iter().copied());
-    let parses = |r: &String| match g.syntax {
-        Syntax::Json => format::json::JsonLines.parse(r).is_some(),
-        Syntax::Xml => format::xml::Xml.parse(r).is_some(),
-    };
-    let ok = records.iter().filter(|r| parses(r)).count();
-    // ponytail: same share as format detection's MIN_SCORE.
-    (!records.is_empty() && ok as f32 >= 0.9 * records.len() as f32).then_some(g)
+    let records = records::bounded_records(g, head.iter().copied(), eof);
+    let texts: Vec<_> = records.iter().map(String::as_str).collect();
+    detect_group(g.syntax, &texts).map(|_| g)
+}
+
+/// Record boundaries already identify the candidate parser. Test that parser on the complete
+/// records, so delimiters embedded in a SQL statement cannot compete as a CSV format.
+fn detect_group(syntax: Syntax, records: &[&str]) -> Option<Detection> {
+    if records.is_empty() {
+        return None;
+    }
+    let parser = format::parser(format_of(syntax), &ParserSpec::Fixed)?;
+    let parsed = records.iter().filter(|r| parser.parse(r).is_some()).count();
+    let score = parsed as f32 / records.len() as f32;
+    (score >= format::MIN_SCORE).then(|| Detection {
+        parser,
+        confidence: Confidence::new(score).unwrap(),
+    })
 }
 
 fn record_line(line: &RawLine) -> Option<(&str, usize)> {
@@ -450,7 +470,11 @@ impl Events {
     /// A line of pretty-printed JSON (#182): records become one event each, spanning their
     /// lines; only the first line is returned, the fields hold the content.
     fn group(&mut self, line: RawLine) {
-        let step = self.grouper.as_mut().unwrap().step_line(record_line(&line));
+        let transition = self.grouper.as_mut().unwrap().step_line(record_line(&line));
+        if transition.ends_previous {
+            self.complete_record();
+        }
+        let step = transition.step;
         if !matches!(step, Some(Step::Inside | Step::Close)) {
             self.unfinished();
         }
@@ -462,24 +486,28 @@ impl Events {
 
         self.record.push(line);
         if matches!(step, Step::Close | Step::Whole) {
-            let lines = std::mem::take(&mut self.record);
-            let text = Grouper::text(lines.iter().filter_map(RawLine::text));
-            let (first, last) = (&lines[0], &lines[lines.len() - 1]);
-            let mut span = first.span;
-            span.len = last.span.offset + last.span.len - span.offset;
-            let mut event = self.structured(&text, span);
-            if event.schema.is_none() {
-                // Not a record after all: every line stays raw.
-                for l in lines {
-                    let e = l.raw_event();
-                    self.ready.push_back((vec![l], e));
-                }
-                return;
-            }
-            event.span = span;
-            let first = lines.into_iter().next().unwrap();
-            self.ready.push_back((vec![first], event));
+            self.complete_record();
         }
+    }
+
+    fn complete_record(&mut self) {
+        let lines = std::mem::take(&mut self.record);
+        let (Some(first), Some(last)) = (lines.first(), lines.last()) else {
+            return;
+        };
+        let text = Grouper::text(lines.iter().filter_map(RawLine::text));
+        let mut span = first.span;
+        span.len = last.span.offset + last.span.len - span.offset;
+        let event = self.structured(&text, span);
+        if event.schema.is_none() {
+            for line in lines {
+                let event = line.raw_event();
+                self.ready.push_back((vec![line], event));
+            }
+            return;
+        }
+        let first = lines.into_iter().next().unwrap();
+        self.ready.push_back((vec![first], event));
     }
 
     /// The lines of a record that will not be completed become raw events.
@@ -530,12 +558,28 @@ impl Iterator for Events {
                 // A followed file is idle: what is pending is complete for now.
                 Some(Err(e)) if e.kind() == io::ErrorKind::WouldBlock => {
                     self.flush();
+                    if self.grouper.is_some_and(|g| g.finish_at_eof())
+                        && self
+                            .record
+                            .iter()
+                            .rev()
+                            .filter_map(RawLine::text)
+                            .find(|text| !text.trim().is_empty())
+                            .is_some_and(|text| text.trim_end().ends_with(';'))
+                    {
+                        self.complete_record();
+                        self.grouper.as_mut().unwrap().reset();
+                    }
                     continue;
                 }
                 Some(Err(e)) => return Some(Err(e)),
                 None => {
                     self.flush();
-                    self.unfinished();
+                    if self.grouper.is_some_and(|g| g.finish_at_eof()) {
+                        self.complete_record();
+                    } else {
+                        self.unfinished();
+                    }
                     break;
                 }
             };
@@ -634,6 +678,44 @@ mod tests {
         for e in &events {
             assert_eq!(st.check(e), Ok(()));
         }
+    }
+
+    #[test]
+    fn mysql_query_with_commas_is_a_single_event() {
+        let data = concat!(
+            "# Time: 081127  8:51:20\n",
+            "# User: reader[reader] @ localhost []\n",
+            "# Query_time: 2  Lock_time: 0  Rows_sent: 1  Rows_examined: 5\n",
+            "INSERT INTO items VALUES (1, 2, 3),(4, 5, 6);\n",
+        );
+        let (structure, events) = run(data.as_bytes());
+        assert_eq!(structure.schemas[0].format, Format::MysqlSlow);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].schema, Some(0));
+        assert_eq!(events[0].span.len, data.trim_end().len() as u64);
+    }
+
+    #[test]
+    fn mysql_slow_profile_recovers_after_an_oversized_record() {
+        let (structure, _) = run(include_bytes!("../tests/golden/mysql-slow.log"));
+        assert_eq!(structure.schemas[0].format, Format::MysqlSlow);
+        let header = concat!(
+            "# Time: 2026-03-04T11:28:10.008011Z\n",
+            "# User@Host: reader[reader] @ localhost [127.0.0.1]  Id:     4\n",
+            "# Query_time: 0.100000  Lock_time: 0.000003 Rows_sent: 1  Rows_examined: 26\n",
+            "SET timestamp=1772623690;\n",
+        );
+        let data = format!(
+            "{header}{}SELECT 1;\n{header}SELECT 2;\n",
+            "\n".repeat(MAX_RECORD_LINES)
+        );
+        let input = Input::from_reader("t", std::io::Cursor::new(data.into_bytes())).unwrap();
+        let (_, events) = with_schemas(input, structure.schemas).unwrap();
+        let schemas: Vec<_> = events.map(|item| item.unwrap().1.schema).collect();
+        let (last, first) = schemas.split_last().unwrap();
+        assert_eq!(first.len(), MAX_RECORD_LINES + 5);
+        assert!(first.iter().all(Option::is_none));
+        assert_eq!(*last, Some(0));
     }
 
     #[test]

@@ -56,6 +56,7 @@ fn schema(schema: &J) -> Result<Schema> {
         Format::AccessLog,
         Format::Cef,
         Format::Leef,
+        Format::MysqlSlow,
         Format::Text,
     ]
     .into_iter()
