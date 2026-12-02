@@ -57,6 +57,23 @@ fn parse_from_stdin_equals_parse_from_file() {
 }
 
 #[test]
+fn help_and_version_are_successful_commands() {
+    for args in [&["--help"][..], &["parse", "-h"], &["export", "--help"]] {
+        let output = loglens(args, b"");
+        assert!(output.status.success());
+        assert!(output.stderr.is_empty());
+        assert!(text(&output.stdout).starts_with("usage:"));
+    }
+    let output = loglens(&["--version"], b"");
+    assert!(output.status.success());
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        text(&output.stdout),
+        format!("loglens {}\n", env!("CARGO_PKG_VERSION"))
+    );
+}
+
+#[test]
 fn usage_errors_exit_2_and_io_errors_exit_1() {
     for args in [
         &[][..],

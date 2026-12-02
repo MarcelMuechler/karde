@@ -94,14 +94,28 @@ fn args(args: &[String]) -> Option<Args<'_>> {
 
 fn main() -> ExitCode {
     let raw: Vec<String> = std::env::args().skip(1).collect();
-    let Some(args) = args(&raw) else {
-        eprintln!("{USAGE}");
-        return ExitCode::from(2);
+    let help_flag = |flag: &str| matches!(flag, "-h" | "--help");
+    let help = match raw.as_slice() {
+        [flag] => help_flag(flag),
+        [command, flag] if matches!(command.as_str(), "inspect" | "parse" | "tail" | "export") => {
+            help_flag(flag)
+        }
+        _ => false,
     };
-    let result = match args.command {
-        "inspect" => inspect(&args),
-        "export" => export(&args),
-        _ => parse(&args),
+    let result = if help {
+        writeln!(io::stdout().lock(), "{USAGE}")
+    } else if matches!(raw.as_slice(), [flag] if flag == "--version") {
+        writeln!(io::stdout().lock(), "loglens {}", env!("CARGO_PKG_VERSION"))
+    } else {
+        let Some(args) = args(&raw) else {
+            eprintln!("{USAGE}");
+            return ExitCode::from(2);
+        };
+        match args.command {
+            "inspect" => inspect(&args),
+            "export" => export(&args),
+            _ => parse(&args),
+        }
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
