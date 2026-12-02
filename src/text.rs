@@ -255,6 +255,23 @@ pub fn find_boundary(sample: &[&str]) -> Option<Boundary> {
                 .values()
                 .filter(|&&n| share(n, ends.len()) >= FREQUENT_POSITION)
                 .count();
+            // Lowercase words before a later marker (`login attempt:`, `duration:`) are message
+            // words (#161): this marker and all later ones of its kind are in the message.
+            if k > 1 {
+                let earlier = Boundary::Marker { kind, k: k - 1 };
+                let worded = lines
+                    .iter()
+                    .filter(|(l, t)| {
+                        let (Some(from), Some(to)) = (earlier.find(t), boundary.find(t)) else {
+                            return false;
+                        };
+                        t[from..to].iter().any(|&t| plain_word(t.value(l)))
+                    })
+                    .count();
+                if share(worded, ends.len()) > 0.5 {
+                    break;
+                }
+            }
             let (end, _) = mode(ends.into_iter()).unwrap();
             for slot in [&mut best, &mut consistent] {
                 if slot.is_none_or(|(e, _)| end > e) {
@@ -270,6 +287,12 @@ pub fn find_boundary(sample: &[&str]) -> Option<Boundary> {
         .or(best)
         .map(|(_, b)| b)
         .or_else(|| column_boundary(&lines))
+}
+
+/// A lowercase word such as `attempt`, but no level (`[notice]`): message text rather than a
+/// header value.
+fn plain_word(v: &str) -> bool {
+    v.len() > 1 && v.bytes().all(|b| b.is_ascii_lowercase()) && tokens::level(v).is_none()
 }
 
 /// Fallback for headers without markers (e.g. BGL): columns by token position. The header ends
@@ -908,6 +931,24 @@ mod tests {
         assert_eq!(
             messages(&apache)[1].as_deref(),
             Some("[client 1.2.3.4] Directory index forbidden")
+        );
+
+        // A later colon after lowercase words is in the message, even in every line (#161).
+        let pgbouncer = [
+            "2018-09-12 16:09:05.505 3394 LOG C-0x5623: db/u@127.0.0.1:44090 login attempt: db=x",
+            "2018-09-12 16:09:05.506 3394 LOG C-0x5624: db/u@127.0.0.1:44091 closing because: ok",
+        ];
+        assert_eq!(
+            messages(&pgbouncer)[0].as_deref(),
+            Some("db/u@127.0.0.1:44090 login attempt: db=x")
+        );
+        let postgres = [
+            "2017-09-06 08:41:42 UTC [36]: [253-1] LOG:  duration: 0.168 ms  statement: BEGIN;",
+            "2017-09-06 08:41:43 UTC [37]: [254-1] LOG:  duration: 2.280 ms  statement: END;",
+        ];
+        assert_eq!(
+            messages(&postgres)[1].as_deref(),
+            Some("duration: 2.280 ms  statement: END;")
         );
     }
 
