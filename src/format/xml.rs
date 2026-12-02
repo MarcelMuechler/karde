@@ -10,7 +10,8 @@
 use std::collections::{HashMap, HashSet};
 
 use quick_xml::events::Event;
-use quick_xml::{Reader, XmlVersion};
+use quick_xml::name::ResolveResult;
+use quick_xml::{NsReader, Reader, XmlVersion};
 
 use super::{FormatParser, Record};
 use crate::model::{Format, Value};
@@ -30,6 +31,70 @@ impl FormatParser for Xml {
         match value(element(line)?) {
             Value::Object(entries) => Some(entries),
             text => Some(vec![("#text".into(), text)]),
+        }
+    }
+}
+
+pub(crate) const WINDOWS_EVENT_NAMESPACE: &str =
+    "http://schemas.microsoft.com/win/2004/08/events/event";
+
+/// A complete export wrapper can have an arbitrary root name. Its direct children
+/// identify it, and each event must start and finish at the edges of physical lines.
+pub(crate) fn windows_event_wrapper(text: &str) -> bool {
+    let line_start = |offset| {
+        text.get(..offset)
+            .and_then(|prefix| prefix.rsplit('\n').next())
+            .is_some_and(|line| line.trim().is_empty())
+    };
+    let line_end = |offset| {
+        text.get(offset..)
+            .and_then(|suffix| suffix.split('\n').next())
+            .is_some_and(|line| line.trim().is_empty())
+    };
+    let mut reader = NsReader::from_str(text);
+    let mut depth = 0usize;
+    let mut has_event = false;
+    loop {
+        let start = reader.buffer_position() as usize;
+        let Ok((namespace, event)) = reader.read_resolved_event() else {
+            return false;
+        };
+        match &event {
+            Event::Start(node) | Event::Empty(node) => {
+                let empty = matches!(event, Event::Empty(_));
+                if depth == 1 {
+                    let is_event = node.local_name().as_ref() == "Event"
+                        && matches!(namespace, ResolveResult::Bound(ns)
+                            if ns.0 == WINDOWS_EVENT_NAMESPACE);
+                    if !is_event
+                        || !line_start(start)
+                        || (empty && !line_end(reader.buffer_position() as usize))
+                    {
+                        return false;
+                    }
+                    has_event = true;
+                }
+                depth += usize::from(!empty);
+            }
+            Event::End(_) if depth == 1 => return has_event,
+            Event::End(_) if depth > 1 => {
+                if depth == 2 && !line_end(reader.buffer_position() as usize) {
+                    return false;
+                }
+                depth -= 1;
+            }
+            Event::Text(content) if depth == 1 => {
+                if !content
+                    .as_ref()
+                    .bytes()
+                    .all(|byte| byte.is_ascii_whitespace())
+                {
+                    return false;
+                }
+            }
+            Event::CData(_) | Event::GeneralRef(_) if depth == 1 => return false,
+            Event::DocType(_) | Event::Eof => return false,
+            _ => {}
         }
     }
 }

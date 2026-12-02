@@ -808,6 +808,22 @@ mod tests {
     }
 
     #[test]
+    fn small_windows_xml_exports_keep_one_event_per_child() {
+        let data = b"<?xml version=\"1.0\"?>\n<Collected xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\">\n  <Event>\n    <System><EventID>1</EventID></System>\n  </Event>\n  <Event>\n    <System><EventID>2</EventID></System>\n  </Event>\n</Collected>\n";
+        let input = || Input::from_reader("t", &data[..]).unwrap();
+        let (structure, events) = discover(input()).unwrap();
+        assert_eq!(structure.schemas[0].format, Format::Xml);
+        let (_, profile_events) = with_schemas(input(), structure.schemas).unwrap();
+        let collect = |events: Events| events.map(|item| item.unwrap().1).collect::<Vec<_>>();
+        let events = collect(events);
+        assert_eq!(events, collect(profile_events));
+        assert_eq!(
+            lines_of(&events),
+            [(1, false), (2, false), (3, true), (6, true), (9, false)]
+        );
+    }
+
+    #[test]
     fn xml_markup_inside_a_comment_or_instruction_stays_raw() {
         let data = concat!(
             "<event>\n  <value>1</value>\n</event>\n",
