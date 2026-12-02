@@ -291,17 +291,20 @@ fn time(t: &str) -> Option<&str> {
     }
 }
 
-/// `Z`, `+02:00`, `-0700` or nothing.
-fn zone(t: &str) -> bool {
-    match t.strip_prefix(['+', '-']) {
-        Some(z) => {
-            num(z, 4, 2359)
-                || (z.len() == 5
-                    && z.split_once(':')
-                        .is_some_and(|(h, m)| num(h, 2, 23) && num(m, 2, 59)))
-        }
-        None => t.is_empty() || t == "Z",
+/// Numeric offset in the extended or compact form. Keep padded components for normalization.
+pub(crate) fn offset_parts(t: &str) -> Option<(&str, &str, &str)> {
+    let sign = t.get(..1)?;
+    if !matches!(sign, "+" | "-") {
+        return None;
     }
+    let (hours, minutes) = t[1..].split_at_checked(2)?;
+    let minutes = minutes.strip_prefix(':').unwrap_or(minutes);
+    (num(hours, 2, 23) && num(minutes, 2, 59)).then_some((sign, hours, minutes))
+}
+
+/// `Z`, `+02:00`, `-0700` or no offset.
+fn zone(t: &str) -> bool {
+    matches!(t, "" | "Z" | "z") || offset_parts(t).is_some()
 }
 
 /// ISO 8601 / RFC 3339 and Apache CLF in a single token, or a date or time alone.
@@ -310,7 +313,7 @@ fn is_timestamp(t: &str) -> bool {
     match date(t) {
         Some("") => true,
         Some(rest) => {
-            rest.strip_prefix(['T', ':'])
+            rest.strip_prefix(['T', 't', ':'])
                 .and_then(time)
                 .is_some_and(zone)
                 || rest.strip_prefix('-').is_some_and(loose_time)
@@ -362,7 +365,7 @@ pub fn compound_timestamp(tokens: &[&str]) -> usize {
     };
     // Date and time in one token, then a zone: `10/Oct/2000:13:55:36 -0700` (CLF).
     let joined = date(at(i))
-        .and_then(|r| r.strip_prefix(['T', ':']))
+        .and_then(|r| r.strip_prefix(['T', 't', ':']))
         .and_then(time)
         .is_some_and(|z| z.is_empty());
     if joined && !at(i + 1).is_empty() && zone(at(i + 1)) {
