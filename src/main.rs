@@ -1,8 +1,8 @@
 use std::fs::{File, OpenOptions};
-use std::io::{self, BufReader, BufWriter, IsTerminal, Write};
+use std::io::{self, BufReader, BufWriter, IsTerminal, Seek, Write};
 use std::path::Path;
 use std::process::ExitCode;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use loglens::discover::{Events, Explanation, discover, with_schemas};
 use loglens::export::{self, Dialect};
@@ -150,16 +150,20 @@ fn export(args: &Args) -> io::Result<()> {
 
 /// Discovers the structure, or takes it from the profile. A schema-writing parse also
 /// retains the identity of the input file it opened.
-fn open(args: &Args) -> io::Result<(Structure, Events, Option<Handle>)> {
+fn open(args: &Args, input_file: Option<File>) -> io::Result<(Structure, Events, Option<Handle>)> {
     let path = Path::new(args.file);
     if args.command == "tail" {
         let profile = args.profile.map(read_profile).transpose()?;
         let (structure, events) = loglens::discover::follow(path, profile)?;
         return Ok((structure, events, None));
     }
-    let (input, source) = if args.schema.is_some() && path != Path::new("-") {
-        let file = File::open(path)?;
-        let source = if file.metadata()?.is_file() {
+    let protect_input = args.schema.is_some() && path != Path::new("-");
+    let input_file = match input_file {
+        None if protect_input => Some(File::open(path)?),
+        other => other,
+    };
+    let (input, source) = if let Some(file) = input_file {
+        let source = if protect_input && file.metadata()?.is_file() {
             Some(Handle::from_file(file.try_clone()?)?)
         } else {
             None
@@ -175,17 +179,17 @@ fn open(args: &Args) -> io::Result<(Structure, Events, Option<Handle>)> {
     Ok((structure, events, source))
 }
 
-/// Open without truncation, then check the actual destination handle against both input
-/// passes. This protects aliases even if the destination path changed while parsing.
-fn schema_file(path: &str, inputs: impl Iterator<Item = Handle>) -> io::Result<File> {
+/// Check the destination handle before truncating a schema output file.
+fn schema_file(path: &str, input: Option<Handle>) -> io::Result<File> {
     let file = OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(false)
         .open(path)?;
     if file.metadata()?.is_file() {
-        let output = Handle::from_file(file.try_clone()?)?;
-        if inputs.into_iter().any(|input| input == output) {
+        if let Some(input) = input
+            && input == Handle::from_file(file.try_clone()?)?
+        {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "--schema points to the input log",
@@ -196,26 +200,74 @@ fn schema_file(path: &str, inputs: impl Iterator<Item = Handle>) -> io::Result<F
     Ok(file)
 }
 
-fn parse(args: &Args) -> io::Result<()> {
-    // Parameter values need the final templates (#87): a first run mines them, the second one
-    // writes the events. Template ids are the same, as both runs see the same input.
-    if args.params && (args.file == "-" || !Path::new(args.file).metadata()?.is_file()) {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "--params needs a regular file: the input is read twice",
-        ));
-    }
-    let first = match args.params {
-        true => {
-            let (_, mut events, source) = open(args)?;
-            for item in &mut events {
-                item?;
-            }
-            Some((events, source))
+/// Holds the actual two-pass source so a pathname replacement cannot swap the input.
+struct ReplayFile {
+    file: File,
+    length: u64,
+    modified: Option<SystemTime>,
+}
+
+impl ReplayFile {
+    fn open(path: &Path) -> io::Result<Self> {
+        let invalid = || {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "--params needs a regular file: the input is read twice",
+            )
+        };
+        if path == Path::new("-") || !path.metadata()?.is_file() {
+            return Err(invalid());
         }
-        false => None,
+        let file = File::open(path)?;
+        let metadata = file.metadata()?;
+        if !metadata.is_file() {
+            return Err(invalid());
+        }
+        Ok(Self {
+            file,
+            length: metadata.len(),
+            modified: metadata.modified().ok(),
+        })
+    }
+
+    fn check(&self) -> io::Result<()> {
+        let metadata = self.file.metadata()?;
+        if metadata.len() != self.length || metadata.modified().ok() != self.modified {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "the input log changed while extracting parameters",
+            ));
+        }
+        Ok(())
+    }
+
+    fn pass(&mut self) -> io::Result<File> {
+        self.check()?;
+        self.file.rewind()?;
+        self.file.try_clone()
+    }
+}
+
+fn parse(args: &Args) -> io::Result<()> {
+    // Parameter values need the final templates (#87): first mine, then write the events.
+    let mut replay = args
+        .params
+        .then(|| ReplayFile::open(Path::new(args.file)))
+        .transpose()?;
+    let first = if let Some(replay) = &mut replay {
+        let (_, mut events, _) = open(args, Some(replay.pass()?))?;
+        for item in &mut events {
+            item?;
+        }
+        Some(events)
+    } else {
+        None
     };
-    let (mut structure, mut events, source) = open(args)?;
+    let second = replay.as_mut().map(ReplayFile::pass).transpose()?;
+    let (mut structure, mut events, source) = open(args, second)?;
+    if let Some(replay) = &replay {
+        replay.check()?;
+    }
     if let Some(z) = args.timezone {
         let zone = loglens::time::parse_zone(z).ok_or_else(|| {
             io::Error::new(
@@ -240,20 +292,20 @@ fn parse(args: &Args) -> io::Result<()> {
         &mut out,
         &structure,
         (&mut events).inspect(|e| progress.update(e)),
-        first.as_ref().map(|(events, _)| events.miner()),
+        first.as_ref().map(Events::miner),
     )?;
     progress.done();
     out.flush()?;
+    if let Some(replay) = &replay {
+        replay.check()?;
+    }
     if let Some(note) = unmined(&events) {
         eprintln!("note: {note}");
     }
     // Templates are complete only after the last event, so the schema is written last.
     if let Some(path) = args.schema {
         structure.templates = events.templates();
-        let inputs = source
-            .into_iter()
-            .chain(first.and_then(|(_, source)| source));
-        let mut w = BufWriter::new(schema_file(path, inputs)?);
+        let mut w = BufWriter::new(schema_file(path, source)?);
         serde_json::to_writer_pretty(&mut w, &output::schema(&structure))?;
         writeln!(w)?;
         w.flush()?;
@@ -319,7 +371,7 @@ impl Progress {
 }
 
 fn inspect(args: &Args) -> io::Result<()> {
-    let (mut structure, mut events, _) = open(args)?;
+    let (mut structure, mut events, _) = open(args, None)?;
     let mut progress = Progress::new(&structure);
     // Only counted: serializing events nobody reads cost ~20 % of the time (#90).
     let mut counts = Counts::default();
@@ -515,4 +567,38 @@ fn summary(st: &Structure, counts: Counts) -> String {
     }
     s += &templates(st);
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Read;
+
+    #[test]
+    fn replay_uses_the_open_handle_and_detects_changes_to_it() {
+        let dir =
+            std::env::temp_dir().join(format!("loglens-params-replay-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("current.log");
+        let rotated = dir.join("rotated.log");
+        std::fs::write(&path, "original log").unwrap();
+
+        let mut replay = ReplayFile::open(&path).unwrap();
+        let mut first = String::new();
+        replay.pass().unwrap().read_to_string(&mut first).unwrap();
+        std::fs::rename(&path, &rotated).unwrap();
+        std::fs::write(&path, "replacement").unwrap();
+
+        let mut second = String::new();
+        replay.pass().unwrap().read_to_string(&mut second).unwrap();
+        assert_eq!(first, "original log");
+        assert_eq!(second, first);
+        std::fs::write(&rotated, "additional original content").unwrap();
+        assert_eq!(
+            replay.pass().unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        drop(replay);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }
