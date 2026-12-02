@@ -28,9 +28,23 @@ const MIN_COLUMNS: usize = 3;
 // ponytail: fixed threshold like format::MIN_SCORE; calibration belongs to #63.
 const MIN_CONSISTENT: f32 = 0.9;
 
+struct Cell {
+    value: String,
+    quoted: bool,
+}
+
+impl Cell {
+    fn unquoted(value: &str) -> Option<Self> {
+        (!value.contains('"')).then(|| Self {
+            value: value.to_string(),
+            quoted: false,
+        })
+    }
+}
+
 /// Splits a line into cells. `None` for broken quoting: a quote inside an unquoted cell, text
 /// after a closing quote, an unclosed quote. Unquoted cells are trimmed of spaces.
-fn split(line: &str, delimiter: char) -> Option<Vec<String>> {
+fn split(line: &str, delimiter: char) -> Option<Vec<Cell>> {
     let mut cells = Vec::new();
     let mut rest = line;
     loop {
@@ -43,11 +57,7 @@ fn split(line: &str, delimiter: char) -> Option<Vec<String>> {
             }
             None => {
                 let end = rest.find(delimiter).unwrap_or(rest.len());
-                let cell = rest[..end].trim_matches(' ');
-                if cell.contains('"') {
-                    return None;
-                }
-                (cell.to_string(), &rest[end..])
+                (Cell::unquoted(rest[..end].trim_matches(' '))?, &rest[end..])
             }
         };
         cells.push(cell);
@@ -61,7 +71,7 @@ fn split(line: &str, delimiter: char) -> Option<Vec<String>> {
 
 /// W3C extended logs use runs of horizontal whitespace between fields. Unlike a CSV
 /// delimiter, a repeated separator does not add an empty cell.
-fn split_directive(line: &str, delimiter: char) -> Option<Vec<String>> {
+fn split_directive(line: &str, delimiter: char) -> Option<Vec<Cell>> {
     if delimiter != ' ' {
         return split(line, delimiter);
     }
@@ -72,11 +82,7 @@ fn split_directive(line: &str, delimiter: char) -> Option<Vec<String>> {
             Some(quoted) => unquote(quoted)?,
             None => {
                 let end = rest.find([' ', '\t']).unwrap_or(rest.len());
-                let cell = &rest[..end];
-                if cell.contains('"') {
-                    return None;
-                }
-                (cell.to_string(), &rest[end..])
+                (Cell::unquoted(&rest[..end])?, &rest[end..])
             }
         };
         if !after.is_empty() && !after.starts_with([' ', '\t']) {
@@ -89,7 +95,7 @@ fn split_directive(line: &str, delimiter: char) -> Option<Vec<String>> {
 }
 
 /// Content of a quoted cell after its opening `"` (`""` is a quote) and the rest of the line.
-fn unquote(s: &str) -> Option<(String, &str)> {
+fn unquote(s: &str) -> Option<(Cell, &str)> {
     let mut cell = String::new();
     let mut chars = s.char_indices();
     while let Some((i, c)) = chars.next() {
@@ -99,7 +105,13 @@ fn unquote(s: &str) -> Option<(String, &str)> {
             cell.push('"');
             chars.next();
         } else {
-            return Some((cell, &s[i + 1..]));
+            return Some((
+                Cell {
+                    value: cell,
+                    quoted: true,
+                },
+                &s[i + 1..],
+            ));
         }
     }
     None
@@ -120,15 +132,17 @@ impl Csv {
 
     fn discover_with_delimiter(sample: &[&str], delimiter: char) -> Option<Self> {
         let columns = consistent_columns(sample, delimiter)?;
-        let rows: Vec<Vec<String>> = sample
+        let rows: Vec<Vec<Cell>> = sample
             .iter()
             .filter_map(|l| split(l, delimiter))
             .filter(|c| c.len() == columns)
             .collect();
-        let first = split(sample[0], delimiter).filter(|_| sample.len() > 1);
+        let first = split(sample[0], delimiter)
+            .filter(|_| sample.len() > 1)
+            .map(|row| row.into_iter().map(|cell| cell.value).collect::<Vec<_>>());
         // A constant number of delimiters alone is no evidence (#154): punctuated text has it, too.
         let typed = (0..columns).any(|i| {
-            let n = rows.iter().filter(|r| is_typed(&r[i])).count();
+            let n = rows.iter().filter(|r| is_typed(&r[i].value)).count();
             n as f32 >= MIN_CONSISTENT * rows.len() as f32
         });
         let (names, header) = match first {
@@ -243,13 +257,13 @@ fn is_typed(cell: &str) -> bool {
 /// column has a typed value (number, timestamp, …) in every other row: then the first row
 /// differs in kind from the data. With only text columns it cannot be told apart, and the row
 /// stays data.
-fn is_header(first: &[String], data: &[Vec<String>]) -> bool {
+fn is_header(first: &[String], data: &[Vec<Cell>]) -> bool {
     if first.len() != data.first().map_or(0, Vec::len) {
         return false;
     }
     let name = |c: &String| !c.is_empty() && tokens::classify(c) == DataType::String;
     let distinct = first.iter().collect::<HashSet<_>>().len() == first.len();
-    let typed_column = (0..first.len()).any(|i| data.iter().all(|r| is_typed(&r[i])));
+    let typed_column = (0..first.len()).any(|i| data.iter().all(|r| is_typed(&r[i].value)));
     first.iter().all(name) && distinct && typed_column
 }
 
@@ -272,7 +286,14 @@ impl FormatParser for Csv {
             return None;
         }
         let directive = self.directive();
-        let empty = |c: &str| c.is_empty() || (directive && c == "-");
+        let w3c = matches!(self.delimiter, ' ' | '\t')
+            && self
+                .header
+                .as_deref()
+                .is_some_and(|h| h.starts_with("#Fields:"));
+        let present = |cell: &Cell| {
+            (w3c && cell.quoted) || (!cell.value.is_empty() && (!directive || cell.value != "-"))
+        };
         let cells = if directive {
             split_directive(line, self.delimiter)?
         } else {
@@ -285,8 +306,8 @@ impl FormatParser for Csv {
             self.names
                 .iter()
                 .zip(cells)
-                .filter(|(_, c)| !empty(c))
-                .map(|(n, c)| (n.clone(), Value::Str(c)))
+                .filter(|(_, cell)| present(cell))
+                .map(|(name, cell)| (name.clone(), Value::Str(cell.value)))
                 .collect(),
         )
     }
@@ -297,7 +318,7 @@ mod tests {
     use super::*;
 
     fn cells(line: &str, d: char) -> Option<Vec<String>> {
-        split(line, d)
+        split(line, d).map(|row| row.into_iter().map(|cell| cell.value).collect())
     }
 
     #[test]
@@ -398,6 +419,21 @@ mod tests {
         );
         assert_eq!(row[2], ("status".into(), Value::Str("200".into())));
         assert!(csv.parse("2026-03-05 \"GET /next\"404").is_none());
+    }
+
+    #[test]
+    fn w3c_omission_is_distinct_from_quoted_empty_and_dash() {
+        let header = "#Fields: absent empty dash";
+        for row in ["- \"\" \"-\"", "-\t\"\"\t\"-\""] {
+            let csv = Csv::discover(&[header, row]).unwrap();
+            assert_eq!(
+                csv.parse(row).unwrap(),
+                [
+                    ("empty".into(), Value::Str(String::new())),
+                    ("dash".into(), Value::Str("-".into())),
+                ]
+            );
+        }
     }
 
     #[test]
