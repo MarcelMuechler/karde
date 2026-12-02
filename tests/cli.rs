@@ -86,6 +86,55 @@ fn tail_rejects_stdin_while_the_pipe_is_still_open() {
 }
 
 #[test]
+fn schema_output_cannot_overwrite_the_input_log() {
+    let dir = std::env::temp_dir().join(format!("loglens-schema-alias-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let input = dir.join("input.log");
+    let linked = dir.join("hard-linked.json");
+    let data = b"a=1 b=x\na=2 b=y\n";
+    std::fs::write(&input, data).unwrap();
+    std::fs::hard_link(&input, &linked).unwrap();
+
+    let mut aliases = vec![dir.join(".").join("input.log"), linked];
+    #[cfg(unix)]
+    {
+        let symlink = dir.join("symbolic.json");
+        std::os::unix::fs::symlink(&input, &symlink).unwrap();
+        aliases.push(symlink);
+    }
+    for alias in aliases.drain(..) {
+        let output = loglens(
+            &[
+                "parse",
+                input.to_str().unwrap(),
+                "--schema",
+                alias.to_str().unwrap(),
+            ],
+            b"",
+        );
+        assert_eq!(output.status.code(), Some(1));
+        assert!(text(&output.stderr).contains("--schema points to the input log"));
+        assert_eq!(std::fs::read(&input).unwrap(), data);
+    }
+
+    let schema = dir.join("schema.json");
+    std::fs::write(&schema, "irrelevant old schema".repeat(1000)).unwrap();
+    let output = loglens(
+        &[
+            "parse",
+            input.to_str().unwrap(),
+            "--schema",
+            schema.to_str().unwrap(),
+        ],
+        b"",
+    );
+    assert!(output.status.success());
+    let json: serde_json::Value = serde_json::from_slice(&std::fs::read(schema).unwrap()).unwrap();
+    assert_eq!(json["version"], 1);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn schema_sidecar_is_a_profile_for_the_next_run() {
     let dir = std::env::temp_dir().join(format!("loglens cli ü {}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

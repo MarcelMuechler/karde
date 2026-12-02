@@ -23,6 +23,7 @@ path = "src/main.rs"
 flate2 = "1.1"
 quick-xml = "0.42.0"
 ruzstd = "0.9"
+same-file = "1.0.6"
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 
 [dev-dependencies]
