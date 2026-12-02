@@ -243,7 +243,13 @@ fn vrl(schema: &Schema) -> Result<Export, String> {
 }
 
 fn csv(b: &mut Builder, delimiter: char, names: &[String], header: Option<&str>) -> String {
+    let whitespace = delimiter == ' ' && header.is_some_and(|h| h.starts_with('#'));
     let d = escape(delimiter);
+    let cell = if whitespace {
+        r#""(?:[^"]|"")*"|[^ \t"]+"#.to_string()
+    } else {
+        format!(r#""(?:[^"]|"")*"|[^{d}"]*"#)
+    };
     let bases: Vec<_> = names.iter().map(|name| group_name(name)).collect();
     let reserved: HashSet<_> = bases.iter().map(String::as_str).collect();
     // Give existing valid names priority, regardless of where they occur in the header.
@@ -273,7 +279,7 @@ fn csv(b: &mut Builder, delimiter: char, names: &[String], header: Option<&str>)
             if group != *name {
                 b.note(format!("field {name:?} is the group {group:?}"));
             }
-            b.group(&group, &format!(r#""(?:[^"]|"")*"|[^{d}"]*"#))
+            b.group(&group, &cell)
         })
         .collect();
     b.note("quoted values keep their quotes and doubled quotes");
@@ -283,7 +289,11 @@ fn csv(b: &mut Builder, delimiter: char, names: &[String], header: Option<&str>)
         Some(_) => b.note("the header row matches too; skip the first line"),
         None => {}
     }
-    format!("^{}$", cells.join(&format!(r"[ ]*{d}[ ]*")))
+    if whitespace {
+        format!(r"^[ \t]*{}[ \t]*$", cells.join(r"[ \t]+"))
+    } else {
+        format!("^{}$", cells.join(&format!(r"[ ]*{d}[ ]*")))
+    }
 }
 
 fn separator(kind: TokenKind) -> &'static str {
