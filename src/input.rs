@@ -3,6 +3,7 @@
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
 
 use flate2::bufread::MultiGzDecoder;
 use ruzstd::decoding::errors::{FrameDecoderError, ReadFrameHeaderError};
@@ -45,18 +46,6 @@ impl Input {
         // Sampling the middle and end seeks in the file, which needs uncompressed data.
         input.path = (caps.rereadable && input.source.compression == Compression::None)
             .then(|| path.to_path_buf());
-        Ok(input)
-    }
-
-    /// A regular file read past its current end (#24): at the end, reading waits for more data
-    /// instead of ending, so it never ends.
-    pub(crate) fn follow(path: &Path) -> io::Result<Self> {
-        // Sniffed on the current content: reading ahead on a followed file would wait for data.
-        let mut input = Self::open(path)?;
-        input.reader = Box::new(BufReader::with_capacity(
-            64 * 1024,
-            Follow(File::open(path)?),
-        ));
         Ok(input)
     }
 
@@ -112,18 +101,34 @@ impl Input {
 /// A file whose end is not the end: reading at the end polls until it has grown.
 /// ponytail: polling and no rotation/truncation handling; inotify-like notification and reopening
 /// by name if `tail -F` behaviour is needed.
-struct Follow(File);
+struct Follow {
+    file: File,
+    stop: Receiver<()>,
+}
+
+pub(crate) fn follow_reader(
+    path: &Path,
+    stop: Receiver<()>,
+) -> io::Result<impl BufRead + Send + 'static> {
+    let file = File::open(path)?;
+    Ok(BufReader::with_capacity(64 * 1024, Follow { file, stop }))
+}
 
 const POLL: std::time::Duration = std::time::Duration::from_millis(200);
 
 impl Read for Follow {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         loop {
-            let n = self.0.read(buf)?;
+            if !matches!(self.stop.try_recv(), Err(TryRecvError::Empty)) {
+                return Ok(0);
+            }
+            let n = self.file.read(buf)?;
             if n > 0 || buf.is_empty() {
                 return Ok(n);
             }
-            std::thread::sleep(POLL);
+            if !matches!(self.stop.recv_timeout(POLL), Err(RecvTimeoutError::Timeout)) {
+                return Ok(0);
+            }
         }
     }
 }
@@ -285,6 +290,33 @@ fn latin1_words(head: &[u8]) -> bool {
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn idle_follow_reader_stops_without_an_append() {
+        use std::sync::mpsc::channel;
+        use std::time::Duration;
+
+        let path =
+            std::env::temp_dir().join(format!("loglens-follow-cancel-{}.log", std::process::id()));
+        std::fs::write(&path, b"incomplete line").unwrap();
+        let (stop, cancelled) = channel();
+        let mut reader = follow_reader(&path, cancelled).unwrap();
+        let (pending, waiting) = channel();
+        let (finished, result) = channel();
+        let worker = std::thread::spawn(move || {
+            let mut prefix = [0; 10];
+            reader.read_exact(&mut prefix).unwrap();
+            pending.send(()).unwrap();
+            let mut rest = Vec::new();
+            reader.read_to_end(&mut rest).unwrap();
+            finished.send(()).unwrap();
+        });
+        waiting.recv_timeout(Duration::from_secs(5)).unwrap();
+        drop(stop);
+        result.recv_timeout(Duration::from_secs(5)).unwrap();
+        worker.join().unwrap();
+        std::fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn regular_file_is_seekable_with_size() {
