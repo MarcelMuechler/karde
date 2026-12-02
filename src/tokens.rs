@@ -231,8 +231,34 @@ fn is_path(t: &str) -> bool {
 }
 
 /// Fixed-width digit field with a value range, e.g. the month in `2026-11-24`.
+fn bounded_num(s: &str, len: usize, max: u32) -> Option<u32> {
+    (s.len() == len && digits(s))
+        .then(|| s.parse::<u32>().ok())
+        .flatten()
+        .filter(|&v| v <= max)
+}
+
 fn num(s: &str, len: usize, max: u32) -> bool {
-    s.len() == len && digits(s) && s.parse::<u32>().is_ok_and(|v| v <= max)
+    bounded_num(s, len, max).is_some()
+}
+
+pub(crate) fn valid_calendar_day(year: Option<i64>, month: u32, day: u32) -> bool {
+    let days = match month {
+        2 if year.is_none_or(|y| y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)) => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        _ => return false,
+    };
+    (1..=days).contains(&day)
+}
+
+fn fixed_date(year: &str, month: u32, day: &str, day_width: usize) -> bool {
+    let Some(year) = bounded_num(year, 4, 9999) else {
+        return false;
+    };
+    bounded_num(day, day_width, 31)
+        .is_some_and(|day| valid_calendar_day(Some(i64::from(year)), month, day))
 }
 
 /// `2026-11-24`, `2026/11/24`, `2005.06.03`, `10/Oct/2000` (Apache). Returns the rest after the
@@ -262,15 +288,21 @@ fn date(t: &str) -> Option<&str> {
         (p.len() == 3).then_some(p)
     };
     let ymd = |sep| {
-        parts(10, sep).is_some_and(|p| num(p[0], 4, 9999) && num(p[1], 2, 12) && num(p[2], 2, 31))
+        parts(10, sep).is_some_and(|p| {
+            bounded_num(p[1], 2, 12).is_some_and(|month| fixed_date(p[0], month, p[2], 2))
+        })
     };
     if ymd('-') || ymd('/') || ymd('.') {
         return Some(&t[10..]);
     }
     // Apache `10/Oct/2000`, Tomcat and PHP-FPM `02-Dec-2026` (#187).
     let named = |sep| {
-        parts(11, sep)
-            .is_some_and(|p| num(p[0], 2, 31) && MONTHS.contains(&p[1]) && num(p[2], 4, 9999))
+        parts(11, sep).is_some_and(|p| {
+            MONTHS
+                .iter()
+                .position(|m| *m == p[1])
+                .is_some_and(|month| fixed_date(p[2], month as u32 + 1, p[0], 2))
+        })
     };
     (named('/') || named('-')).then(|| &t[11..])
 }
@@ -343,9 +375,7 @@ fn compact_date_time(t: &str) -> bool {
     };
     d.len() == 8
         && d.is_ascii()
-        && num(&d[..4], 4, 9999)
-        && num(&d[4..6], 2, 12)
-        && num(&d[6..], 2, 31)
+        && bounded_num(&d[4..6], 2, 12).is_some_and(|month| fixed_date(&d[..4], month, &d[6..], 2))
         && loose_time(time)
 }
 
@@ -372,24 +402,25 @@ pub fn compound_timestamp(tokens: &[&str]) -> usize {
         return i + 2;
     }
     // A trailing year only completes a date without one (#127).
-    let year_missing;
-    if month(at(i)).is_some()
-        && (1..=2).contains(&at(i + 1).len())
-        && num(at(i + 1), at(i + 1).len(), 31)
-    {
+    let mut yearless_date = None;
+    if let Some(month) = month(at(i)) {
+        let day = at(i + 1);
+        let Some(day) = bounded_num(day, day.len(), 31).filter(|value| {
+            (1..=2).contains(&at(i + 1).len()) && valid_calendar_day(None, month, *value)
+        }) else {
+            return 0;
+        };
         i += 2;
-        year_missing = true;
-    } else if (1..=2).contains(&at(i).len())
-        && num(at(i), at(i).len(), 31)
-        && month(at(i + 1)).is_some()
-        && num(at(i + 2), 4, 9999)
-    {
+        yearless_date = Some((month, day));
+    } else if let Some(month) = month(at(i + 1)) {
+        let day = at(i);
+        if !(1..=2).contains(&day.len()) || !fixed_date(at(i + 2), month, day, day.len()) {
+            return 0;
+        }
         // `24 Nov 2026 10:00:07` (#157).
         i += 3;
-        year_missing = false;
     } else if date(at(i)) == Some("") || short_date(at(i)) {
         // A short numeric date takes no trailing year: logcat `12-02 08:00:03.327  2097` (#174).
-        year_missing = false;
         i += 1;
     } else {
         return 0;
@@ -399,7 +430,10 @@ pub fn compound_timestamp(tokens: &[&str]) -> usize {
     }
     i += 1;
     // A plausible year only: logcat's `12-02 08:00:00.576  3488` is followed by a pid (#174).
-    if year_missing && num(at(i), 4, 2099) && at(i) >= "1970" {
+    if let Some((month, day)) = yearless_date
+        && let Some(year) = bounded_num(at(i), 4, 2099).filter(|&year| year >= 1970)
+        && valid_calendar_day(Some(i64::from(year)), month, day)
+    {
         i += 1;
     }
     if !at(i).is_empty() && (zone(at(i)) || matches!(at(i), "UTC" | "GMT")) {
