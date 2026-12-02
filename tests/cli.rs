@@ -62,6 +62,30 @@ fn usage_errors_exit_2_and_io_errors_exit_1() {
 }
 
 #[test]
+fn tail_rejects_stdin_while_the_pipe_is_still_open() {
+    use std::time::{Duration, Instant};
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_loglens"))
+        .args(["tail", "-"])
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while child.try_wait().unwrap().is_none() {
+        if Instant::now() >= deadline {
+            child.kill().unwrap();
+            child.wait().unwrap();
+            panic!("tail waited for data on stdin");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(text(&output.stderr).contains("only uncompressed regular files"));
+}
+
+#[test]
 fn schema_sidecar_is_a_profile_for_the_next_run() {
     let dir = std::env::temp_dir().join(format!("loglens cli ü {}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

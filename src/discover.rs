@@ -184,12 +184,18 @@ const IDLE: Duration = Duration::from_secs(1);
 /// waits for new lines instead of ending. Templates keep being mined. Dropping the iterator
 /// cancels its reader, including while it waits for an incomplete line.
 pub fn follow(path: &Path, profile: Option<Vec<Schema>>) -> io::Result<(Structure, Events)> {
-    let input = Input::open(path)?;
-    if input.source.compression != Compression::None || !input.source.capabilities.rereadable {
-        return Err(io::Error::new(
+    let unsupported = || {
+        io::Error::new(
             io::ErrorKind::Unsupported,
             "only uncompressed regular files can be followed",
-        ));
+        )
+    };
+    if path == Path::new("-") || !path.metadata()?.is_file() {
+        return Err(unsupported());
+    }
+    let input = Input::open(path)?;
+    if input.source.compression != Compression::None || !input.source.capabilities.rereadable {
+        return Err(unsupported());
     }
     let encoding = input.encoding;
     let (mut structure, mut events) = match profile {
