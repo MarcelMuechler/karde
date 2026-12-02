@@ -151,15 +151,16 @@ pub fn with_schemas(input: Input, schemas: Vec<Schema>) -> io::Result<(Structure
     };
     let encoding = input.encoding;
     let mut lines = Lines::new(input.into_reader(), DEFAULT_MAX_LINE_LEN).with_encoding(encoding);
-    // Pretty-printed JSON and XML (#182, #149) show in the first lines.
-    let head: Vec<io::Result<RawLine>> = lines.by_ref().take(GROUP_PEEK).collect();
-    // Like the sample: unreadable lines interrupt records.
-    let texts: Vec<_> = head.iter().map(|l| record_line(l.as_ref().ok()?)).collect();
-    let grouper = group(&texts).filter(|g| {
-        parsers
-            .first()
-            .is_some_and(|(p, _)| p.format() == format_of(g.syntax))
-    });
+    // Only the primary format can enable multiline JSON/XML grouping.
+    let mut head = Vec::new();
+    let mut grouper = None;
+    if let Some(format @ (Format::JsonLines | Format::Xml)) =
+        parsers.first().map(|(parser, _)| parser.format())
+    {
+        head.extend(lines.by_ref().take(GROUP_PEEK));
+        let texts: Vec<_> = head.iter().map(|l| record_line(l.as_ref().ok()?)).collect();
+        grouper = group(&texts).filter(|g| format == format_of(g.syntax));
+    }
     let events = Events {
         parsers,
         lines: Box::new(head.into_iter().chain(lines)),
@@ -568,6 +569,33 @@ mod tests {
         for e in &events {
             assert_eq!(st.check(e), Ok(()));
         }
+    }
+
+    #[test]
+    fn line_oriented_profile_does_not_read_ahead() {
+        use std::cell::Cell;
+        use std::io::{Cursor, Read};
+        use std::rc::Rc;
+
+        struct End(Rc<Cell<bool>>);
+
+        impl Read for End {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                self.0.set(true);
+                Ok(0)
+            }
+        }
+
+        let (structure, _) = run(b"a=1 b=x\na=2 b=y\n");
+        assert_eq!(structure.schemas[0].format, Format::Logfmt);
+        // Initial bytes satisfy input sniffing. Further reads are only needed after 512 lines.
+        let eof = Rc::new(Cell::new(false));
+        let reader = Cursor::new(b"a=1 b=x\n".repeat(512)).chain(End(eof.clone()));
+        let input = Input::from_reader("t", reader).unwrap();
+        let (_, events) = with_schemas(input, structure.schemas).unwrap();
+        assert!(!eof.get());
+        assert_eq!(events.map(Result::unwrap).count(), 512);
+        assert!(eof.get());
     }
 
     #[test]
