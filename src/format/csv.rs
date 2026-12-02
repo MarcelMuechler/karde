@@ -83,10 +83,14 @@ impl Csv {
         if let Some(csv) = Self::from_directive(sample) {
             return Some(csv);
         }
-        let (delimiter, columns) = [',', '\t', ';']
+        [',', '\t', ';']
             .into_iter()
-            .filter_map(|d| Some((d, consistent_columns(sample, d)?)))
-            .max_by_key(|&(_, n)| n)?;
+            .filter_map(|delimiter| Self::discover_with_delimiter(sample, delimiter))
+            .max_by_key(|csv| csv.names.len())
+    }
+
+    fn discover_with_delimiter(sample: &[&str], delimiter: char) -> Option<Self> {
+        let columns = consistent_columns(sample, delimiter)?;
         let rows: Vec<Vec<String>> = sample
             .iter()
             .filter_map(|l| split(l, delimiter))
@@ -342,6 +346,21 @@ mod tests {
         let csv = Csv::discover(&exchange).unwrap();
         assert_eq!((csv.delimiter, csv.names[1].as_str()), (',', "client-ip"));
         assert_eq!(csv.parse(exchange[0]), None);
+    }
+
+    #[test]
+    fn delimiter_candidates_need_type_evidence() {
+        let sample = [
+            "2026-03-04,101,alpha;beta;gamma",
+            "2026-03-05,102,one;two;three",
+            "2026-03-06,103,red;green;blue",
+        ];
+        let csv = Csv::discover(&sample).unwrap();
+        assert_eq!(csv.delimiter, ',');
+        assert_eq!(
+            csv.parse(sample[0]).unwrap()[2],
+            ("field_3".into(), Value::Str("alpha;beta;gamma".into()))
+        );
     }
 
     #[test]
