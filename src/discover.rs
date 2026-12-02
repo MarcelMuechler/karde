@@ -31,9 +31,7 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
     let lines: Vec<&str> = sampled.sample.iter().map(String::as_str).collect();
     // Pretty-printed JSON and XML (#182, #149): records instead of lines, if they are JSON or
     // XML records indeed (a syslog `<34>` line only looks like markup).
-    // ponytail: the sample starts with the file's first lines; with a head shorter than
-    // GROUP_PEEK lines (very long lines) a profile run could decide differently.
-    let mut grouper = group(&sampled.record_lines().take(GROUP_PEEK).collect::<Vec<_>>());
+    let (_, mut grouper) = peek_group(sampled.head().iter(), |line| Some(*line));
     let records = grouper
         .map(|g| records::bounded_records(g, sampled.record_lines()))
         .unwrap_or_default();
@@ -151,15 +149,16 @@ pub fn with_schemas(input: Input, schemas: Vec<Schema>) -> io::Result<(Structure
     };
     let encoding = input.encoding;
     let mut lines = Lines::new(input.into_reader(), DEFAULT_MAX_LINE_LEN).with_encoding(encoding);
-    // Pretty-printed JSON and XML (#182, #149) show in the first lines.
-    let head: Vec<io::Result<RawLine>> = lines.by_ref().take(GROUP_PEEK).collect();
-    // Like the sample: unreadable lines interrupt records.
-    let texts: Vec<_> = head.iter().map(|l| record_line(l.as_ref().ok()?)).collect();
-    let grouper = group(&texts).filter(|g| {
-        parsers
-            .first()
-            .is_some_and(|(p, _)| p.format() == format_of(g.syntax))
-    });
+    // Only the primary format can enable multiline JSON/XML grouping.
+    let mut head = Vec::new();
+    let mut grouper = None;
+    if let Some(format @ (Format::JsonLines | Format::Xml)) =
+        parsers.first().map(|(parser, _)| parser.format())
+    {
+        let (prefix, detected) = peek_group(lines.by_ref(), |line| line.as_ref().ok());
+        head = prefix;
+        grouper = detected.filter(|g| format == format_of(g.syntax));
+    }
     let events = Events {
         parsers,
         lines: Box::new(head.into_iter().chain(lines)),
@@ -264,8 +263,66 @@ pub struct Events {
     record: Vec<RawLine>,
 }
 
-/// Lines a profile run looks at to recognize records over several lines.
-const GROUP_PEEK: usize = 1000;
+/// Lookahead limits before a record syntax is recognized. Keep the byte budget below
+/// a regular file's head sample budget so discovery and profiles use the same prefix.
+const GROUP_PEEK_LINES: usize = MAX_RECORD_LINES;
+const GROUP_PEEK_BYTES: usize = 4 * MAX_RECORD_BYTES;
+
+/// Look at the same bounded prefix in discovery and profile runs. Return all consumed
+/// lines so a profile can replay them, including the line that crosses the byte cap.
+fn peek_group<T>(
+    lines: impl Iterator<Item = T>,
+    raw_line: impl Fn(&T) -> Option<&RawLine>,
+) -> (Vec<T>, Option<Grouper>) {
+    let mut head = Vec::new();
+    let mut remaining = GROUP_PEEK_LINES;
+    let mut bytes = 0;
+    let mut started = false;
+    let mut within = 0;
+    for item in lines {
+        let line = raw_line(&item);
+        if let Some(line) = line {
+            bytes += line.bytes.len();
+        }
+        let first = (!started)
+            .then(|| record_line(line?).map(|(text, _)| text.trim()))
+            .flatten()
+            .filter(|text| !text.is_empty());
+        if let Some(first) = first {
+            started = true;
+            match Syntax::candidate(first, complete_xml) {
+                Some(Syntax::Json) => {
+                    // The marker is outside a JSON array record's own line budget.
+                    remaining = MAX_RECORD_LINES + usize::from(first == "[");
+                }
+                Some(Syntax::Xml) => {}
+                None => {
+                    head.push(item);
+                    return (head, None);
+                }
+            }
+        }
+        head.push(item);
+        if bytes > GROUP_PEEK_BYTES {
+            break;
+        }
+        within += 1;
+        remaining -= 1;
+        if remaining == 0 {
+            break;
+        }
+    }
+    let texts: Vec<_> = head[..within]
+        .iter()
+        .map(|line| record_line(raw_line(line)?))
+        .collect();
+    let grouper = group(&texts);
+    (head, grouper)
+}
+
+fn complete_xml(text: &str) -> bool {
+    format::xml::Xml.parse(text).is_some()
+}
 
 fn format_of(syntax: Syntax) -> Format {
     match syntax {
@@ -278,7 +335,7 @@ fn format_of(syntax: Syntax) -> Format {
 /// if nearly all of the head's records parse, so that a discovery and a profile run agree.
 fn group(head: &[Option<(&str, usize)>]) -> Option<Grouper> {
     let texts: Vec<_> = head.iter().flatten().map(|&(text, _)| text).collect();
-    let g = Grouper::detect(&texts, |t| format::xml::Xml.parse(t).is_some())?;
+    let g = Grouper::detect(&texts, complete_xml)?;
     let records = records::bounded_records(g, head.iter().copied());
     let parses = |r: &String| match g.syntax {
         Syntax::Json => format::json::JsonLines.parse(r).is_some(),
@@ -568,6 +625,66 @@ mod tests {
         for e in &events {
             assert_eq!(st.check(e), Ok(()));
         }
+    }
+
+    #[test]
+    fn line_oriented_profile_does_not_read_ahead() {
+        use std::cell::Cell;
+        use std::io::{Cursor, Read};
+        use std::rc::Rc;
+
+        struct End(Rc<Cell<bool>>);
+
+        impl Read for End {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                self.0.set(true);
+                Ok(0)
+            }
+        }
+
+        let (structure, _) = run(b"a=1 b=x\na=2 b=y\n");
+        assert_eq!(structure.schemas[0].format, Format::Logfmt);
+        // Initial bytes satisfy input sniffing. Further reads are only needed after 512 lines.
+        let eof = Rc::new(Cell::new(false));
+        let reader = Cursor::new(b"a=1 b=x\n".repeat(512)).chain(End(eof.clone()));
+        let input = Input::from_reader("t", reader).unwrap();
+        let (_, events) = with_schemas(input, structure.schemas).unwrap();
+        assert!(!eof.get());
+        assert_eq!(events.map(Result::unwrap).count(), 512);
+        assert!(eof.get());
+    }
+
+    #[test]
+    fn json_array_lookahead_includes_a_full_size_first_record() {
+        let padding = "\n".repeat(MAX_RECORD_LINES - 3);
+        let data = format!("\n[\n{{\n  \"first\": 1\n{padding}}},\n{{\"last\": 2}}\n]\n");
+        let input = || Input::from_reader("t", std::io::Cursor::new(data.clone())).unwrap();
+
+        let (structure, events) = discover(input()).unwrap();
+        assert_eq!(structure.schemas[0].format, Format::JsonLines);
+        let names: Vec<_> = structure.schemas[0]
+            .fields
+            .iter()
+            .map(|field| field.name.as_str())
+            .collect();
+        assert_eq!(names, ["first", "last"]);
+        let (_, profile_events) = with_schemas(input(), structure.schemas).unwrap();
+        for parsed in [events, profile_events] {
+            let schemas: Vec<_> = parsed.map(|item| item.unwrap().1.schema).collect();
+            assert_eq!(schemas, [None, None, Some(0), Some(0), None]);
+        }
+    }
+
+    #[test]
+    fn grouped_lookahead_replays_the_line_that_crosses_the_byte_limit() {
+        let row = format!("{}\n", " ".repeat(MAX_RECORD_BYTES));
+        let data = format!("[\n{}{{\"after\": 1}}\n]\n", row.repeat(5));
+        let mut lines = Lines::new(data.as_bytes(), DEFAULT_MAX_LINE_LEN).map(Result::unwrap);
+        let (head, grouper) = peek_group(lines.by_ref(), |line| Some(line));
+        assert!(grouper.is_none());
+        assert_eq!(head.len(), 5);
+        assert_eq!(head.last().unwrap().bytes.len(), MAX_RECORD_BYTES);
+        assert_eq!(lines.next().unwrap().span.line, 6);
     }
 
     #[test]

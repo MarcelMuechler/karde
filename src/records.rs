@@ -26,6 +26,16 @@ pub struct Grouper {
     rejecting_record: bool,
 }
 
+impl Syntax {
+    pub(crate) fn candidate(first: &str, complete_xml: impl Fn(&str) -> bool) -> Option<Self> {
+        match first {
+            "[" | "{" => Some(Self::Json),
+            _ if first.starts_with('<') && !complete_xml(first) => Some(Self::Xml),
+            _ => None,
+        }
+    }
+}
+
 /// What a line is to the record it belongs to.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Step {
@@ -57,17 +67,15 @@ impl Grouper {
     /// one closes within `head`, else the children of a root element.
     pub fn detect(head: &[&str], complete: impl Fn(&str) -> bool) -> Option<Self> {
         let first = head.iter().find(|t| !t.trim().is_empty())?.trim();
-        match first {
-            "[" => Some(Self::new(Syntax::Json, 1)),
-            "{" => Some(Self::new(Syntax::Json, 0)),
-            _ if first.starts_with('<') && !complete(first) => {
+        match Syntax::candidate(first, complete)? {
+            Syntax::Json => Some(Self::new(Syntax::Json, i64::from(first == "["))),
+            Syntax::Xml => {
                 let mut top = Self::new(Syntax::Xml, 0);
                 let closes = head
                     .iter()
                     .any(|t| matches!(top.step(t), Step::Close | Step::Whole));
                 Some(Self::new(Syntax::Xml, if closes { 0 } else { 1 }))
             }
-            _ => None,
         }
     }
 
@@ -100,7 +108,10 @@ impl Grouper {
             _ => {
                 // A stray closing bracket of a record cut off at the start (a sample region)
                 // does not leave the array; only its own `]` does.
-                if self.syntax == Syntax::Json && self.depth < self.base && line.trim() != "]" {
+                if self.syntax == Syntax::Json
+                    && self.depth < self.base
+                    && !matches!(line.trim(), "" | "]")
+                {
                     self.depth = self.base;
                 }
                 Step::Outside
