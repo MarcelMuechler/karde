@@ -53,6 +53,9 @@
 //! delimiter, an XML declaration or a MySQL startup banner, remain raw.
 //! MySQL reports `query_time` and `lock_time` in seconds and `timestamp_unix` as epoch seconds.
 //! The `query` field includes any preceding `USE` statement and can span several lines.
+//!
+//! JSON integer literals outside the signed 64-bit range are emitted as decimal strings.
+//! This also applies inside nested objects and arrays.
 
 //!
 //! # Contract (#97)
@@ -197,7 +200,7 @@ fn event_with_context(
         None => {
             match line.text() {
                 Some(text) => out.insert("raw".into(), json!(text)),
-                None => out.insert("raw_hex".into(), json!(hex(&line.bytes))),
+                None => out.insert("raw_hex".into(), J::String(hex(&line.bytes))),
             };
             if let Some(t) = event.template {
                 out.insert("template".into(), json!(t));
@@ -274,7 +277,13 @@ fn normalized(
 }
 
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut encoded = String::with_capacity(bytes.len() * 2);
+    for &byte in bytes {
+        encoded.push(char::from(DIGITS[usize::from(byte >> 4)]));
+        encoded.push(char::from(DIGITS[usize::from(byte & 0x0f)]));
+    }
+    encoded
 }
 
 /// Counts of written events.

@@ -50,6 +50,20 @@ impl Encoding {
     pub(crate) fn is_utf16(self) -> bool {
         matches!(self, Self::Utf16Le | Self::Utf16Be)
     }
+
+    /// Byte offset of an LF code unit in an aligned slice of complete units.
+    fn utf16_newline(self, bytes: &[u8]) -> Option<usize> {
+        let newline = match self {
+            Self::Utf16Be => [0, b'\n'],
+            _ => [b'\n', 0],
+        };
+        bytes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .position(|&unit| unit == newline)
+            .map(|index| 2 * index)
+    }
 }
 
 /// One line of original bytes, without its line ending.
@@ -170,24 +184,41 @@ impl<R: BufRead> Lines<R> {
             let room = self.max_line_len.saturating_sub(bytes.len());
             let used = if self.encoding.is_utf16() {
                 // Code units may straddle buffer boundaries; a line always starts on one.
-                let mut used = buf.len();
-                for (i, &b) in buf.iter().enumerate() {
-                    let Some(a) = pending.take() else {
-                        pending = Some(b);
-                        continue;
-                    };
-                    let unit = self.encoding.unit([a, b]);
+                let mut start = 0;
+                if let Some(first) = pending.take() {
+                    start = 1;
+                    let pair = [first, buf[0]];
+                    let unit = self.encoding.unit(pair);
                     if unit == u16::from(b'\n') {
                         newline = true;
-                        used = i + 1;
-                        break;
-                    }
-                    last = Some(unit);
-                    if bytes.len() + 2 <= self.max_line_len {
-                        bytes.extend_from_slice(&[a, b]);
+                    } else {
+                        last = Some(unit);
+                        if room >= 2 {
+                            bytes.extend_from_slice(&pair);
+                        }
                     }
                 }
-                used
+                if newline {
+                    start
+                } else {
+                    let rest = &buf[start..];
+                    let complete = rest.len() & !1;
+                    let end = self.encoding.utf16_newline(&rest[..complete]);
+                    let content = &rest[..end.unwrap_or(complete)];
+                    if let Some(&pair) = content.last_chunk::<2>() {
+                        last = Some(self.encoding.unit(pair));
+                    }
+                    let room = self.max_line_len.saturating_sub(bytes.len()) & !1;
+                    bytes.extend_from_slice(&content[..content.len().min(room)]);
+                    newline = end.is_some();
+                    match end {
+                        Some(end) => start + end + 2,
+                        None => {
+                            pending = rest.get(complete).copied();
+                            buf.len()
+                        }
+                    }
+                }
             } else {
                 let (chunk, used) = match memchr::memchr(b'\n', buf) {
                     Some(i) => {
@@ -400,6 +431,25 @@ mod tests {
                 // Spans are in original bytes: BOM + 2 units, CRLF = 4 bytes.
                 let spans: Vec<_> = l.iter().map(|l| (l.span.offset, l.span.len)).collect();
                 assert_eq!(spans, [(0, 6), (10, 8), (20, 0), (22, 8)]);
+            }
+        }
+    }
+
+    #[test]
+    fn utf16_does_not_find_lf_across_adjacent_code_units() {
+        let text = "\u{0a41}\u{4100}\u{0a41}";
+        for encoding in [Encoding::Utf16Le, Encoding::Utf16Be] {
+            let input = utf16(&format!("{text}\r\nnext\n"), encoding);
+            for capacity in 1..=input.len() {
+                let lines = Lines::new(BufReader::with_capacity(capacity, &input[..]), 100)
+                    .with_encoding(encoding)
+                    .collect::<io::Result<Vec<_>>>()
+                    .unwrap();
+                assert_eq!(lines.len(), 2, "{encoding:?}, capacity {capacity}");
+                assert_eq!(lines[0].text(), Some(text));
+                assert_eq!(lines[0].span.len, 6);
+                assert_eq!(lines[1].text(), Some("next"));
+                assert_eq!(lines[1].span.offset, 10);
             }
         }
     }

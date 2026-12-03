@@ -219,12 +219,17 @@ fn vrl_programs() {
         let input = Input::from_reader("x", File::open(dir.join(name)).unwrap()).unwrap();
         discover(input).unwrap().0.schemas.remove(0)
     };
-    let json = export(&schema_of("jsonl.log"), Dialect::Vrl)
-        .unwrap()
-        .pattern;
+    let json = export(&schema_of("jsonl.log"), Dialect::Vrl).unwrap();
     assert!(
-        json.starts_with("parsed, err = parse_json(.message)\n"),
-        "{json}"
+        json.pattern
+            .contains("parsed, err = parse_json(.message)\n")
+    );
+    assert!(
+        json.limitations
+            .iter()
+            .any(|note| note.contains("exact decimal strings") && json.pattern.contains(note)),
+        "{}",
+        json.pattern
     );
     let logfmt = export(&schema_of("logfmt.log"), Dialect::Vrl)
         .unwrap()

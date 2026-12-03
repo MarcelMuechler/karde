@@ -232,7 +232,13 @@ pub fn export(schema: &Schema, dialect: Dialect) -> Result<Export, String> {
 /// VRL: JSON Lines and logfmt have parse functions; every other format is the exported regex.
 fn vrl(schema: &Schema) -> Result<Export, String> {
     let (call, mut limitations) = match schema.format {
-        Format::JsonLines => ("parse_json(.message)".to_string(), Vec::new()),
+        Format::JsonLines => (
+            "parse_json(.message)".to_string(),
+            vec![
+                "parse_json uses VRL numeric handling. loglens emits JSON integers outside the signed 64-bit range as exact decimal strings"
+                    .to_string(),
+            ],
+        ),
         Format::Logfmt => ("parse_logfmt(.message)".to_string(), Vec::new()),
         Format::Xml => (
             "parse_xml(.message)".to_string(),
