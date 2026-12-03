@@ -104,6 +104,7 @@ version = "0.2.0"
 dependencies = [
  "csv",
  "flate2",
+ "memchr",
  "quick-xml",
  "regex",
  "ruzstd",
