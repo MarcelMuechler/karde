@@ -25,12 +25,20 @@ loglens tail app.log                                     # Like parse, then foll
 loglens export schema.json --format regex|grok|vrl       # The parser for other tools
 ```
 
+Parameter extraction with `--params` reads a regular file twice. Both passes use the same open
+file. If its size or modification time changes during extraction, loglens reports an error and
+skips writing the schema.
+
 The schema document is also a profile: it holds a declarative description of the parser, so files
 of the same format can be parsed without discovery, or exported as a regex, a Grok pattern or a Vector (VRL) program
 (differences to loglens' own parsing are reported as notes).
 
 The output contract (event keys, schema document, versioning and compatibility) is documented in
 [`src/output.rs`](src/output.rs).
+
+For W3C and Zeek logs, each column declaration sets the layout for the following rows.
+Discovery derives a schema for the first declared layout. A profile containing several such
+schemas can match additional layouts.
 
 Detected fields can be corrected in the profile: change `name` or `type`, or say where a value
 comes from with `"source"` — another key (rename), a list of keys with `"join": " "` (merge), or a key

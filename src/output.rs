@@ -53,6 +53,9 @@
 //! delimiter, an XML declaration or a MySQL startup banner, remain raw.
 //! MySQL reports `query_time` and `lock_time` in seconds and `timestamp_unix` as epoch seconds.
 //! The `query` field includes any preceding `USE` statement and can span several lines.
+//!
+//! JSON integer literals outside the signed 64-bit range are emitted as decimal strings.
+//! This also applies inside nested objects and arrays.
 
 //!
 //! # Contract (#97)
