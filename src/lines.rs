@@ -206,8 +206,9 @@ impl<R: BufRead> Lines<R> {
             self.reader.consume(used);
             consumed += used as u64;
         }
-        // An odd trailing byte at the end of a UTF-16 source belongs to the last line.
+        // Keep an unmatched UTF-16 byte only when it immediately follows the retained prefix.
         if let Some(b) = pending
+            && bytes.len() as u64 + 1 == consumed
             && bytes.len() < self.max_line_len
         {
             bytes.push(b);
@@ -424,6 +425,23 @@ mod tests {
         assert_eq!(l[0].text(), Some("x"));
         assert_eq!((l[1].text(), &l[1].bytes[..]), (None, &[0x00, 0xd8][..]));
         assert_eq!((l[2].text(), &l[2].bytes[..]), (None, &b"y"[..]));
+    }
+
+    #[test]
+    fn odd_utf16_limit_cannot_append_a_byte_from_after_the_prefix() {
+        for encoding in [Encoding::Utf16Le, Encoding::Utf16Be] {
+            let mut data = utf16("ab", encoding);
+            data.push(b'Z');
+            let line = Lines::new(&data[..], 3)
+                .with_encoding(encoding)
+                .next()
+                .unwrap()
+                .unwrap();
+            assert_eq!(line.bytes, data[..2]);
+            assert_eq!(line.text(), Some("a"));
+            assert_eq!(line.span.len, 5);
+            assert!(line.truncated());
+        }
     }
 
     #[test]
