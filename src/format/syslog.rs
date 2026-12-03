@@ -74,27 +74,45 @@ impl FormatParser for Syslog5424 {
 
 /// Byte length of the STRUCTURED-DATA at the start of `s`: `-` or one or more
 /// `[id param="value" ...]` elements. `None` if malformed.
-fn structured_data(s: &str) -> Option<usize> {
-    if s == "-" || s.starts_with("- ") {
+fn structured_data(mut rest: &str) -> Option<usize> {
+    if rest == "-" || rest.starts_with("- ") {
         return Some(1);
     }
-    let bytes = s.as_bytes();
-    let mut i = 0;
-    while bytes.get(i) == Some(&b'[') {
-        let mut quoted = false;
-        i += 1;
-        loop {
-            match (bytes.get(i)?, quoted) {
-                (b'\\', true) => i += 1,
-                (b'"', _) => quoted = !quoted,
-                (b']', false) => break,
-                _ => {}
-            }
-            i += 1;
+    let len = rest.len();
+    while let Some(element) = rest.strip_prefix('[') {
+        rest = sd_name(element)?;
+        while let Some(param) = rest.strip_prefix(' ') {
+            let value = sd_name(param)?.strip_prefix("=\"")?;
+            rest = sd_value(value)?;
         }
-        i += 1;
+        rest = rest.strip_prefix(']')?;
     }
-    (i > 0).then_some(i)
+    (rest.len() != len).then_some(len - rest.len())
+}
+
+/// SD-IDs and parameter names share the same 1–32 printable ASCII grammar.
+fn sd_name(s: &str) -> Option<&str> {
+    let len = s
+        .bytes()
+        .take_while(|byte| byte.is_ascii_graphic() && !matches!(byte, b'=' | b'"' | b']'))
+        .count();
+    (1..=32).contains(&len).then(|| &s[len..])
+}
+
+/// The rest after the closing quote. Unknown escapes remain literal (§6.3.3).
+fn sd_value(s: &str) -> Option<&str> {
+    let mut bytes = s.bytes().enumerate().peekable();
+    while let Some((i, byte)) = bytes.next() {
+        match byte {
+            b'"' => return Some(&s[i + 1..]),
+            b']' => return None,
+            b'\\' if matches!(bytes.peek(), Some((_, b'"' | b'\\' | b']'))) => {
+                bytes.next();
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 impl FormatParser for Syslog3164 {
@@ -244,6 +262,32 @@ mod tests {
             "<34>Oct 11 22:14:15 host su: msg",                // RFC 3164
         ] {
             assert_eq!(p.parse(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn rfc5424_structured_data_keeps_literal_values() {
+        let data = r#"[meta a="café" a="\q" escaped="a\]b\"c\\d"][timeQuality]"#;
+        let line = format!("<13>1 - - - - - {data} message");
+        assert_eq!(
+            fields(&Syslog5424, &line),
+            pairs(&[
+                ("priority", "13"),
+                ("structured_data", data),
+                ("message", "message"),
+            ])
+        );
+        for data in [
+            "[]",
+            "[meta key=unquoted]",
+            r#"[meta a="unescaped]bracket"]"#,
+            r#"[meta ="empty name"]"#,
+            r#"[meta a="missing delimiter"b="yes"]"#,
+            "[123456789012345678901234567890123]",
+            "[é]",
+        ] {
+            let line = format!("<13>1 - - - - - {data} message");
+            assert_eq!(Syslog5424.parse(&line), None, "{data}");
         }
     }
 

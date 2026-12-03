@@ -24,7 +24,7 @@ pub struct Normalized {
 /// Information beyond the value that may complete a partial timestamp (#128).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Context {
-    /// Modification date (UTC) of the source file: year, month, day.
+    /// Modification date of the source file in the declared offset, or UTC by default.
     pub modified: Option<(i64, u32, u32)>,
     /// Declared offset of the source's local times, `Z` or `±HH:MM`.
     pub zone: Option<String>,
@@ -32,9 +32,25 @@ pub struct Context {
 
 impl Context {
     pub fn new(modified: Option<std::time::SystemTime>, zone: Option<&str>) -> Self {
-        let modified = modified
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| civil((d.as_secs() / 86_400) as i64));
+        let modified = modified.map(|t| {
+            let seconds = match t.duration_since(std::time::UNIX_EPOCH) {
+                Ok(duration) => i128::from(duration.as_secs()),
+                Err(error) => {
+                    let duration = error.duration();
+                    -i128::from(duration.as_secs()) - i128::from(duration.subsec_nanos() != 0)
+                }
+            };
+            let offset = zone
+                .and_then(offset_parts)
+                .and_then(|(sign, hours, minutes)| {
+                    let hours = hours.parse::<i128>().ok()?;
+                    let minutes = minutes.parse::<i128>().ok()?;
+                    let magnitude = hours * 3600 + minutes * 60;
+                    Some(if sign == "-" { -magnitude } else { magnitude })
+                })
+                .unwrap_or_default();
+            civil((seconds + offset).div_euclid(86_400) as i64)
+        });
         Self {
             modified,
             zone: zone.map(String::from),
@@ -237,8 +253,8 @@ pub fn normalize(ts: &str) -> Option<Normalized> {
 }
 
 /// [`normalize`], completing a missing year from the file date and a missing zone from the
-/// declared one (#128). The year is the file's, or the year before for a date after the file's
-/// date (a December line in a file last written in January).
+/// declared one (#128). Use the file's calendar date in the declared offset to choose its year,
+/// or the previous year for a month and day after that date.
 pub fn normalize_with(ts: &str, ctx: &Context) -> Option<Normalized> {
     let mut p = parse(ts)?;
     let mut supplemented = Vec::new();
@@ -455,6 +471,27 @@ mod tests {
         assert_eq!(civil(20_000), (2024, 10, 4));
         assert_eq!(parse_zone("+0530"), Some("+05:30".into()));
         assert_eq!(parse_zone("Europe/Berlin"), None);
+    }
+
+    #[test]
+    fn file_dates_follow_the_declared_offset_across_new_year() {
+        use std::time::{Duration, UNIX_EPOCH};
+
+        let half_hour = Duration::from_secs(30 * 60);
+        let east = Context::new(Some(UNIX_EPOCH - half_hour), Some("+01:00"));
+        let west = Context::new(Some(UNIX_EPOCH + half_hour), Some("-01:00"));
+        assert_eq!(east.modified, Some((1970, 1, 1)));
+        assert_eq!(west.modified, Some((1969, 12, 31)));
+        assert_eq!(
+            normalize_with("Jan 1 00:01:00", &east).unwrap().value,
+            "1970-01-01T00:01:00+01:00"
+        );
+        assert_eq!(
+            normalize_with("Dec 31 23:01:00", &west).unwrap().value,
+            "1969-12-31T23:01:00-01:00"
+        );
+        let utc = Context::new(Some(UNIX_EPOCH - Duration::from_millis(500)), None);
+        assert_eq!(utc.modified, Some((1969, 12, 31)));
     }
 
     #[test]

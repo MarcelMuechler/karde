@@ -104,6 +104,21 @@ fn grok_and_refused_formats() {
 }
 
 #[test]
+fn syslog_export_matches_structured_data_boundaries() {
+    let data = r#"[meta escaped="a\]b\"c\\d" unknown="\q"][timeQuality]"#;
+    let line = format!("<13>1 - - - - - {data} message");
+    let sample = format!("{line}\n{line}\n{line}\n");
+    let input = Input::from_reader("x", Cursor::new(sample.into_bytes())).unwrap();
+    let schema = discover(input).unwrap().0.schemas.remove(0);
+    let export = export(&schema, Dialect::Regex).unwrap();
+    let regex = Regex::new(&export.pattern).unwrap();
+    assert_eq!(&regex.captures(&line).unwrap()["structured_data"], data);
+    for data in ["[]", "[meta key=unquoted]", r#"[meta a="bad]bracket"]"#] {
+        assert!(!regex.is_match(&format!("<13>1 - - - - - {data} message")));
+    }
+}
+
+#[test]
 fn access_export_keeps_missing_appended_positions() {
     let line = r#"127.0.0.1 - user [10/Oct/2000:13:55:36 -0700] "GET /log HTTP/1.1" 200 3 "-" "agent" - [edge internal]"#;
     let data = format!("{line}\n{line}\n");

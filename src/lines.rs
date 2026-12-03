@@ -189,8 +189,7 @@ impl<R: BufRead> Lines<R> {
                 }
                 used
             } else {
-                // ponytail: linear scan; memchr crate if benchmarks (#60) demand it.
-                let (chunk, used) = match buf.iter().position(|&b| b == b'\n') {
+                let (chunk, used) = match memchr::memchr(b'\n', buf) {
                     Some(i) => {
                         newline = true;
                         (&buf[..i], i + 1)

@@ -125,6 +125,24 @@ pub fn event_with(
     event: &Event,
     miner: Option<&Drain>,
 ) -> J {
+    let ctx = timestamp_context(structure);
+    event_with_context(structure, lines, event, miner, &ctx)
+}
+
+fn timestamp_context(structure: &Structure) -> time::Context {
+    time::Context::new(
+        structure.source.modified,
+        structure.source.time_zone.as_deref(),
+    )
+}
+
+fn event_with_context(
+    structure: &Structure,
+    lines: &[RawLine],
+    event: &Event,
+    miner: Option<&Drain>,
+    ctx: &time::Context,
+) -> J {
     let line = &lines[0];
     let mut out = Map::new();
     out.insert("line".into(), json!(event.span.line));
@@ -156,11 +174,7 @@ pub fn event_with(
                     out.insert("pairs".into(), J::Object(pairs));
                 }
             }
-            let ctx = time::Context::new(
-                structure.source.modified,
-                structure.source.time_zone.as_deref(),
-            );
-            let normalized = normalized(fields, &event.values, &ctx);
+            let normalized = normalized(fields, &event.values, ctx);
             if !normalized.is_empty() {
                 out.insert("normalized".into(), J::Object(normalized));
             }
@@ -278,13 +292,17 @@ pub fn write_events(
     miner: Option<&Drain>,
 ) -> io::Result<Counts> {
     let mut counts = Counts::default();
+    let ctx = timestamp_context(structure);
     for item in events {
         let (lines, e) = item?;
         match e.schema {
             Some(_) => counts.structured += 1,
             None => counts.raw += 1,
         }
-        serde_json::to_writer(&mut *out, &event_with(structure, &lines, &e, miner))?;
+        serde_json::to_writer(
+            &mut *out,
+            &event_with_context(structure, &lines, &e, miner, &ctx),
+        )?;
         out.write_all(b"\n")?;
     }
     Ok(counts)
