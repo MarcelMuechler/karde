@@ -162,24 +162,15 @@ impl Csv {
     /// names and data (Exchange message tracking). The delimiter is the one that splits the data
     /// lines into as many cells as there are names (#185).
     fn from_directive(sample: &[&str]) -> Option<Self> {
-        let line = sample
+        let (line, body) = sample
             .iter()
-            .find(|l| l.starts_with("#Fields:") || l.starts_with("#fields\t"))?;
-        let rest = line.split_once([':', '\t'])?.1.trim();
-        let data: Vec<&str> = sample
-            .iter()
-            .copied()
-            .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
-            .collect();
+            .find_map(|&line| Some((line, directive(line)?)))?;
         ['\t', ',', ' '].into_iter().find_map(|delimiter| {
-            let mut names: Vec<String> = rest
-                .split(delimiter)
-                .map(|n| n.trim().to_string())
-                .collect();
-            if delimiter == ' ' || names.len() < 2 {
-                names = rest.split_whitespace().map(String::from).collect();
-            }
-            names.retain(|n| !n.is_empty());
+            let names = directive_names(body.columns, delimiter)
+                .into_iter()
+                .map(String::from)
+                .collect::<Vec<_>>();
+            let data = declared_records(sample, delimiter, &names, body);
             let fits = data
                 .iter()
                 .filter(|l| split_directive(l, delimiter).is_some_and(|c| c.len() == names.len()))
@@ -219,16 +210,77 @@ impl Csv {
 
     /// Lines of the sample that are records, i.e. without the header row.
     pub fn records<'a>(&self, sample: &[&'a str]) -> Vec<&'a str> {
-        if self.directive() {
-            return sample
-                .iter()
-                .filter(|l| !l.starts_with('#'))
-                .copied()
-                .collect();
+        if let Some(header) = self.header.as_deref().and_then(directive) {
+            return declared_records(sample, self.delimiter, &self.names, header);
         }
         let skip = usize::from(self.header.is_some());
         sample.iter().skip(skip).copied().collect()
     }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Directive<'a> {
+    marker: &'static str,
+    columns: &'a str,
+}
+
+pub(crate) fn directive(line: &str) -> Option<Directive<'_>> {
+    ["#Fields:", "#fields\t"].into_iter().find_map(|marker| {
+        Some(Directive {
+            marker,
+            columns: line.strip_prefix(marker)?.trim(),
+        })
+    })
+}
+
+fn directive_names(body: &str, delimiter: char) -> Vec<&str> {
+    let mut names: Vec<&str> = body.split(delimiter).map(str::trim).collect();
+    if delimiter == ' ' || names.len() < 2 {
+        names = body.split_whitespace().collect();
+    }
+    names.retain(|name| !name.is_empty());
+    names
+}
+
+pub(crate) fn matches_directive(spec: &ParserSpec, observed: Directive<'_>) -> bool {
+    let ParserSpec::Csv {
+        delimiter,
+        names,
+        header,
+    } = spec
+    else {
+        return true;
+    };
+    header
+        .as_deref()
+        .and_then(directive)
+        .is_none_or(|expected| {
+            expected.marker == observed.marker
+                && directive_names(observed.columns, *delimiter) == *names
+        })
+}
+
+/// Keep data belonging to this layout when the sample contains several declared sections.
+/// A profile or sample may begin partway into a section, so use the layout until a directive
+/// explicitly changes it.
+pub(crate) fn declared_records<'a>(
+    sample: &[&'a str],
+    delimiter: char,
+    names: &[String],
+    expected: Directive<'_>,
+) -> Vec<&'a str> {
+    let mut matches = true;
+    sample
+        .iter()
+        .copied()
+        .filter(|line| {
+            if let Some(observed) = directive(line) {
+                matches = expected.marker == observed.marker
+                    && directive_names(observed.columns, delimiter) == names;
+            }
+            matches && !line.starts_with('#') && !line.trim().is_empty()
+        })
+        .collect()
 }
 
 /// Most common column count, if it is at least [`MIN_COLUMNS`] and shared by nearly all lines.
