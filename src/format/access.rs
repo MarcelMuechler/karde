@@ -18,6 +18,18 @@ pub(crate) const COMBINED_PARTS: usize = 9;
 /// Combined and its optional appended positions.
 pub(crate) const MAX_PARTS: usize = 15;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Delimiters {
+    Plain,
+    Brackets,
+    Quotes,
+}
+
+struct Part {
+    value: String,
+    delimiters: Delimiters,
+}
+
 /// A quoted field with `\"` / `\\` escapes after its opening quote; the value and the rest.
 fn quoted(s: &str) -> Option<(String, &str)> {
     let mut value = String::new();
@@ -39,21 +51,22 @@ fn quoted(s: &str) -> Option<(String, &str)> {
 }
 
 /// The next space-separated part: plain, `[...]` or `"..."`.
-fn part(s: &str) -> Option<(String, &str)> {
-    let (value, rest) = if let Some(q) = s.strip_prefix('"') {
-        quoted(q)?
+fn part(s: &str) -> Option<(Part, &str)> {
+    let (value, delimiters, rest) = if let Some(q) = s.strip_prefix('"') {
+        let (value, rest) = quoted(q)?;
+        (value, Delimiters::Quotes, rest)
     } else if let Some(b) = s.strip_prefix('[') {
         let (v, rest) = b.split_once(']')?;
-        (v.to_string(), rest)
+        (v.to_string(), Delimiters::Brackets, rest)
     } else {
         let end = s.find(' ').unwrap_or(s.len());
-        (s[..end].to_string(), &s[end..])
+        (s[..end].to_string(), Delimiters::Plain, &s[end..])
     };
     let rest = match rest {
         "" => "",
         r => r.strip_prefix(' ')?,
     };
-    Some((value, rest))
+    Some((Part { value, delimiters }, rest))
 }
 
 impl FormatParser for AccessLog {
@@ -65,18 +78,28 @@ impl FormatParser for AccessLog {
         let mut parts = Vec::new();
         let mut rest = line;
         while !rest.is_empty() && parts.len() <= MAX_PARTS {
-            let (value, after) = part(rest)?;
-            parts.push(value);
+            let (field, after) = part(rest)?;
+            parts.push(field);
             rest = after;
         }
         if !rest.is_empty() || !(parts.len() == 7 || (9..=MAX_PARTS).contains(&parts.len())) {
             return None;
         }
-        // Shape checks, so that other space-separated text does not pass.
-        let bracketed = line.contains(" [") && line.contains("] \"");
-        let status_ok = parts[5].len() == 3 && parts[5].bytes().all(|b| b.is_ascii_digit());
-        let bytes_ok = parts[6] == "-" || parts[6].bytes().all(|b| b.is_ascii_digit());
-        if !(bracketed && status_ok && bytes_ok) {
+        let value = |i: usize| parts[i].value.as_str();
+        let shape = |i: usize| parts[i].delimiters;
+        let status_ok = shape(5) == Delimiters::Plain
+            && value(5).len() == 3
+            && value(5).bytes().all(|b| b.is_ascii_digit());
+        let bytes_ok = shape(6) == Delimiters::Plain
+            && !value(6).is_empty()
+            && (value(6) == "-" || value(6).bytes().all(|b| b.is_ascii_digit()));
+        if shape(3) != Delimiters::Brackets
+            || shape(4) != Delimiters::Quotes
+            || !status_ok
+            || !bytes_ok
+            || (parts.len() >= COMBINED_PARTS
+                && (shape(7) != Delimiters::Quotes || shape(8) != Delimiters::Quotes))
+        {
             return None;
         }
         let mut record = Record::new();
@@ -85,24 +108,24 @@ impl FormatParser for AccessLog {
                 record.push((key.to_string(), Value::Str(value.to_string())));
             }
         };
-        push("remote_host", &parts[0]);
-        push("ident", &parts[1]);
-        push("user", &parts[2]);
-        push("time", &parts[3]);
-        push("request", &parts[4]);
-        if let [method, path, protocol] = parts[4].split(' ').collect::<Vec<_>>()[..] {
+        push("remote_host", value(0));
+        push("ident", value(1));
+        push("user", value(2));
+        push("time", value(3));
+        push("request", value(4));
+        if let [method, path, protocol] = value(4).split(' ').collect::<Vec<_>>()[..] {
             push("method", method);
             push("path", path);
             push("protocol", protocol);
         }
-        push("status", &parts[5]);
-        push("bytes", &parts[6]);
+        push("status", value(5));
+        push("bytes", value(6));
         if parts.len() >= COMBINED_PARTS {
-            push("referer", &parts[7]);
-            push("user_agent", &parts[8]);
+            push("referer", value(7));
+            push("user_agent", value(8));
         }
-        for (i, value) in parts.iter().enumerate().skip(COMBINED_PARTS) {
-            push(&format!("field_{}", i + 1), value);
+        for i in COMBINED_PARTS..parts.len() {
+            push(&format!("field_{}", i + 1), value(i));
         }
         Some(record)
     }
@@ -179,6 +202,10 @@ mod tests {
             r#"1.2.3.4 - - [t] "GET / HTTP/1.1" 200 12 "extra""#, // between Common and Combined
             r#"1.2.3.4 - - [t] "GET / HTTP/1.1" OK 12"#, // status
             r#"1.2.3.4 - - [t] "GET / HTTP/1.1 200 12"#, // unclosed quote
+            r#"1.2.3.4 [ident] "user" t "GET / HTTP/1.1" 200 1"#,
+            r#"1.2.3.4 - - [t] "GET / HTTP/1.1" "200" 1"#,
+            r#"1.2.3.4 - - [t] "GET / HTTP/1.1" 200  "-" "agent""#,
+            r#"1.2.3.4 - - [t] "GET / HTTP/1.1" 200 1 referrer agent"#,
         ] {
             assert_eq!(AccessLog.parse(line), None, "{line}");
         }
