@@ -141,6 +141,10 @@ pub fn export(schema: &Schema, dialect: Dialect) -> Result<Export, String> {
         (_, Format::Syslog5424) => {
             b.note("nil values (-) are captured as \"-\" instead of being missing");
             b.note("a UTF-8 BOM before the message is part of the message");
+            // Printable ASCII excluding space, '"', '=' and ']'.
+            let name = r"[\x21\x23-\x3c\x3e-\x5c\x5e-\x7e]{1,32}";
+            let value = r#"[^"\\\]]|\\."#;
+            let data = format!(r#"-|(?:\[{name}(?: {name}="(?:{value})*")*\])+"#);
             format!(
                 r"^<{}>1 {} {} {} {} {} {}(?: {})?$",
                 b.group("priority", r"\d{1,3}"),
@@ -149,10 +153,7 @@ pub fn export(schema: &Schema, dialect: Dialect) -> Result<Export, String> {
                 b.group("app_name", r"\S+"),
                 b.group("procid", r"\S+"),
                 b.group("msgid", r"\S+"),
-                b.group(
-                    "structured_data",
-                    &format!(r#"-|(?:\[(?:[^\]"\\]|\\.|"{QUOTED_BODY}")*\])+"#)
-                ),
+                b.group("structured_data", &data),
                 b.group("message", ".*"),
             )
         }
