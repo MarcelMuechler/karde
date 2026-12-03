@@ -71,7 +71,21 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
     let owner = |t: &str| detections.iter().position(|d| d.parser.parse(t).is_some());
     let mut schemas = Vec::new();
     for (i, d) in detections.iter().enumerate() {
-        let own: Vec<&str> = texts
+        let spec = d.parser.spec();
+        let declared;
+        let candidates = if let ParserSpec::Csv {
+            delimiter,
+            names,
+            header: Some(header),
+        } = &spec
+            && let Some(directive) = format::csv::directive(header)
+        {
+            declared = format::csv::declared_records(&texts, *delimiter, names, directive);
+            &declared
+        } else {
+            &texts
+        };
+        let own: Vec<&str> = candidates
             .iter()
             .copied()
             .filter(|t| matches!(owner(t), Some(o) if o == i))
@@ -82,12 +96,12 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
             explanation.fields = format::evidence(&schema, &records);
         }
         // Checked on its own lines and those no schema parses.
-        let check: Vec<&str> = texts
+        let check: Vec<&str> = candidates
             .iter()
             .copied()
             .filter(|t| matches!(owner(t), Some(o) if o == i) || owner(t).is_none())
             .collect();
-        schema.parser = d.parser.spec();
+        schema.parser = spec;
         format::validate(&check, &mut schema);
         schema.message = match d.parser.message_field() {
             Some(m) => schema.fields.iter().position(|f| f.name == m),
@@ -116,6 +130,7 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
         grouper,
         initial_grouper: grouper,
         record: Vec::new(),
+        active_layouts: Vec::new(),
     };
     Ok((structure, events))
 }
@@ -204,6 +219,7 @@ fn profile_events(
         grouper,
         initial_grouper: grouper,
         record: Vec::new(),
+        active_layouts: Vec::new(),
     };
     Ok((structure, events))
 }
@@ -292,6 +308,9 @@ pub struct Events {
     lines: Box<dyn Iterator<Item = io::Result<RawLine>>>,
     /// Parser and schema per schema id; a line belongs to the first one it fits (#62).
     parsers: Vec<(Box<dyn FormatParser>, Schema)>,
+    /// CSV schemas that agree with the latest column declaration. An empty
+    /// vector means the stream has not declared a layout so far.
+    active_layouts: Vec<bool>,
     drain: Drain,
     /// Last structured event; continuation lines may still extend it.
     last: Option<(Vec<RawLine>, Event)>,
@@ -638,6 +657,14 @@ impl Iterator for Events {
                 return Some(Ok((vec![line], event)));
             }
             let text = line.text().filter(|_| !line.truncated());
+            if let Some(directive) = text.and_then(format::csv::directive) {
+                self.active_layouts.clear();
+                self.active_layouts.extend(
+                    self.parsers.iter().map(|(_, schema)| {
+                        format::csv::matches_directive(&schema.parser, directive)
+                    }),
+                );
+            }
             // A line that may continue the pending event is only tried against the first
             // schema, so that a further schema (#62) cannot split a stack trace.
             let continues =
@@ -645,6 +672,9 @@ impl Iterator for Events {
             let tries = if continues { 1 } else { self.parsers.len() };
             let mut event = line.raw_event();
             for (id, (parser, schema)) in self.parsers.iter().enumerate().take(tries) {
+                if self.active_layouts.get(id) == Some(&false) {
+                    continue;
+                }
                 let record = text
                     .and_then(|t| parser.parse(t))
                     .map(|r| format::correct(schema, r));
@@ -720,6 +750,65 @@ mod tests {
         for e in &events {
             assert_eq!(st.check(e), Ok(()));
         }
+    }
+
+    #[test]
+    fn declared_csv_layouts_do_not_relabel_changed_columns() {
+        let data = b"#Fields: source destination\nalpha beta\ngamma delta\n#Fields: destination source\n7 3\n8 4\n#Fields: source   destination\neta theta\n";
+        let (structure, events) = run(data);
+        assert_eq!(structure.schemas[0].format, Format::Csv);
+        assert!(
+            structure.schemas[0]
+                .fields
+                .iter()
+                .all(|field| field.data_type == DataType::String)
+        );
+        assert_eq!(
+            lines_of(&events),
+            [
+                (1, false),
+                (2, true),
+                (3, true),
+                (4, false),
+                (5, false),
+                (6, false),
+                (7, false),
+                (8, true),
+            ]
+        );
+        let input = Input::from_reader("t", &data[..]).unwrap();
+        let (_, replay) = with_schemas(input, structure.schemas).unwrap();
+        assert_eq!(
+            replay.map(|item| item.unwrap().1).collect::<Vec<_>>(),
+            events
+        );
+    }
+
+    #[test]
+    fn a_profile_can_supply_two_declared_csv_layouts() {
+        let left = b"#fields\tsource\tdestination\nalpha\tbeta\ngamma\tdelta\n";
+        let right = b"#fields\tdestination\tsource\ntheta\tepsilon\nomega\tsigma\n";
+        let mut schemas = run(left).0.schemas;
+        schemas.extend(run(right).0.schemas);
+        assert_eq!(schemas.len(), 2);
+        let data = [left.as_slice(), right.as_slice(), left.as_slice()].concat();
+        let input = Input::from_reader("t", io::Cursor::new(data)).unwrap();
+        let (_, events) = with_schemas(input, schemas).unwrap();
+        let ids: Vec<_> = events.map(|item| item.unwrap().1.schema).collect();
+        assert_eq!(
+            ids,
+            [
+                None,
+                Some(0),
+                Some(0),
+                None,
+                Some(1),
+                Some(1),
+                None,
+                Some(0),
+                Some(0)
+            ]
+        );
     }
 
     #[test]
