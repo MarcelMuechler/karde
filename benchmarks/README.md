@@ -87,6 +87,23 @@ pandas artifacts in the ground truth (`20883.0`, lost leading zeros); empty valu
 `baseline.tsv` holds the accepted results. When a change improves the numbers, run with `--save`
 and commit the new baseline together with the change.
 
+### Machine-readable quality results
+
+```sh
+cargo run --locked --release --example benchmark -- --check --json /tmp/loglens-quality.json
+```
+
+The JSON report keeps the console tables and adds unrounded scores, baseline values and deltas.
+It records the schema version, revision, dirty checkout flag, toolchain and Git blob IDs of the
+input files for completed tables. A missing baseline value or unavailable Git metadata is
+represented by `null`. If an input fails, the file includes completed tables and the error with
+`complete: false`. Use the usual `--check` exit status to gate regressions. The JSON file stays
+at the requested path and follows local retention.
+
+For a revision comparison, first compare the reports' `inputs` lists and object formats. Then
+compare `score` by `baseline_file`, `dataset` and `metric`. The `delta` in each file compares
+that score with the baseline read by the same run.
+
 ### Known deviations from the ground truth
 
 - **Proxifier FA ≈ 0.82 by design:** the ground truth treats `chrome.exe *64` as one program
