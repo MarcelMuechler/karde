@@ -621,7 +621,11 @@ impl Iterator for Events {
                 Some(Ok(InputItem::Parsed(line, event))) => (line, Some(event)),
                 Some(Ok(InputItem::Boundary)) => {
                     self.finish_segment();
-                    self.grouper = self.initial_grouper;
+                    self.pending_json_group = self
+                        .parsers
+                        .first()
+                        .is_some_and(|parser| parser.schema.format == Format::JsonLines);
+                    self.grouper = self.initial_grouper.filter(|_| !self.pending_json_group);
                     self.active_layouts.clear();
                     continue;
                 }
@@ -1369,17 +1373,34 @@ mod tests {
         assert!(events.grouper.is_some());
         let line = |result: io::Result<RawLine>| result.map(InputItem::Line);
         let incomplete = Lines::new(&b"{\n  \"id\": 3\n"[..], DEFAULT_MAX_LINE_LEN).map(line);
-        let boundary = std::iter::once(Ok(InputItem::Boundary));
-        let replacement = Lines::new(&b"{\n  \"id\": 4\n}\n"[..], DEFAULT_MAX_LINE_LEN).map(line);
-        events.lines = Box::new(incomplete.chain(boundary).chain(replacement));
+        let boundary = || std::iter::once(Ok(InputItem::Boundary));
+        let array = Lines::new(
+            &b"[\n  {\n    \"id\": 4\n  }\n]\n"[..],
+            DEFAULT_MAX_LINE_LEN,
+        )
+        .map(line);
+        let object = Lines::new(&b"{\n  \"id\": 5\n}\n"[..], DEFAULT_MAX_LINE_LEN).map(line);
+        events.lines = Box::new(
+            incomplete
+                .chain(boundary())
+                .chain(array)
+                .chain(boundary())
+                .chain(object),
+        );
         let results: Vec<_> = events.map(|event| event.unwrap()).collect();
-        assert_eq!(results.len(), 3);
+        assert_eq!(results.len(), 6);
         assert_eq!(results[0].0[0].text(), Some("{"));
         assert_eq!(results[1].0[0].text(), Some("  \"id\": 3"));
         assert_eq!(results[0].1.schema, None);
         assert_eq!(results[1].1.schema, None);
-        assert_eq!(results[2].1.values, [Some(Value::Int(4))]);
-        assert_eq!((results[2].1.span.line, results[2].1.span.offset), (1, 0));
+        assert_eq!(results[2].0[0].text(), Some("["));
+        assert_eq!(results[2].1.schema, None);
+        assert_eq!(results[3].1.values, [Some(Value::Int(4))]);
+        assert_eq!((results[3].1.span.line, results[3].1.span.offset), (2, 2));
+        assert_eq!(results[4].0[0].text(), Some("]"));
+        assert_eq!(results[4].1.schema, None);
+        assert_eq!(results[5].1.values, [Some(Value::Int(5))]);
+        assert_eq!((results[5].1.span.line, results[5].1.span.offset), (1, 0));
     }
 
     #[test]
@@ -1442,18 +1463,26 @@ mod tests {
     }
 
     #[test]
-    fn empty_profiled_tail_groups_the_first_json_record() {
+    fn profiled_tail_groups_the_first_json_record_when_completed_after_startup() {
+        use std::io::Write;
+
         let path =
             std::env::temp_dir().join(format!("loglens-empty-tail-{}.log", std::process::id()));
-        std::fs::write(&path, "").unwrap();
         let (st, _) = run(b"{\"id\":1}\n");
-        let (_, mut events) = follow(&path, Some(st.schemas)).unwrap();
-        std::fs::write(&path, "{\n  \"id\": 2\n}\n").unwrap();
-        let (_, event) = events.next().unwrap().unwrap();
-        drop(events);
+        for (prefix, rest) in [("", "{\n  \"id\": 2\n}\n"), ("{\n", "  \"id\": 2\n}\n")] {
+            std::fs::write(&path, prefix).unwrap();
+            let (_, mut events) = follow(&path, Some(st.schemas.clone())).unwrap();
+            std::fs::OpenOptions::new()
+                .append(true)
+                .open(&path)
+                .unwrap()
+                .write_all(rest.as_bytes())
+                .unwrap();
+            let (_, event) = events.next().unwrap().unwrap();
+            assert_eq!(event.schema, Some(0));
+            assert_eq!(event.values, [Some(Value::Int(2))]);
+        }
         std::fs::remove_file(path).unwrap();
-        assert_eq!(event.schema, Some(0));
-        assert_eq!(event.values, [Some(Value::Int(2))]);
     }
 
     #[test]
