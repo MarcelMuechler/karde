@@ -376,6 +376,52 @@ fn raw_bytes_stay_raw_and_inspect_summarizes() {
 }
 
 #[test]
+fn export_selects_a_schema_by_its_event_id() {
+    let read = |name| -> serde_json::Value {
+        serde_json::from_slice(&std::fs::read(golden(name)).unwrap()).unwrap()
+    };
+    let mut profile = read("access.schema.json");
+    profile["schemas"]
+        .as_array_mut()
+        .unwrap()
+        .push(read("syslog3164.schema.json")["schemas"][0].clone());
+    let path = std::env::temp_dir().join(format!("loglens-export-{}.json", std::process::id()));
+    std::fs::write(&path, serde_json::to_vec(&profile).unwrap()).unwrap();
+    let args = ["export", path.to_str().unwrap(), "--format", "regex"];
+    let run = |extra: &[&str]| loglens(&[args.as_slice(), extra].concat(), b"");
+    let first = run(&[]);
+    let second = run(&["--schema-id", "1"]);
+    assert!(first.status.success() && second.status.success());
+    assert_eq!(first.stdout, run(&["--schema-id", "0"]).stdout);
+    assert_eq!(
+        second.stdout,
+        loglens(
+            &[
+                "export",
+                golden("syslog3164.schema.json").to_str().unwrap(),
+                "--format",
+                "regex"
+            ],
+            b"",
+        )
+        .stdout
+    );
+    assert!(text(&second.stderr).contains("exports schema 1 of 2"));
+    let invalid = run(&["--schema-id", "2"]);
+    assert_eq!(invalid.status.code(), Some(1));
+    assert!(invalid.stdout.is_empty());
+    assert!(text(&invalid.stderr).contains("valid IDs are 0 through 1"));
+    for extra in [
+        &["--schema-id", "-1"][..],
+        &["--schema-id"],
+        &["--schema-id", "0", "--schema-id", "1"],
+    ] {
+        assert_eq!(run(extra).status.code(), Some(2));
+    }
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
 fn export_handles_a_closed_stdout() {
     let profile = golden("text.schema.json");
     let (reader, writer) = std::io::pipe().unwrap();

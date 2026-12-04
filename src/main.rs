@@ -22,7 +22,7 @@ usage: loglens inspect <file> [--profile <profile.json>] [--explain]
        loglens parse <file> [--schema <out.json>] [--profile <profile.json>] [--timezone ±HH:MM]
                     [--params]
        loglens tail <file> [--profile <profile.json>] [--timezone ±HH:MM]
-       loglens export <schema.json> --format regex|grok|vrl
+       loglens export <schema.json> --format regex|grok|vrl [--schema-id <id>]
 
 <file> may be `-` for stdin. Use `-- <file>` for a path starting with `--`.
 Prefix an option value starting with `--` with `./` when it is a relative path.
@@ -35,7 +35,8 @@ Prefix an option value starting with `--` with `./` when it is a relative path.
   --params   parameter values of each message in its final template; reads the file twice
   tail       like parse, then waits for lines appended to the file
   export     the schema's parser as a regex, Grok pattern or VRL program on stdout,
-             limitations on stderr";
+             limitations on stderr
+  --schema-id  zero-based schema index for export, defaults to 0";
 
 /// Parsed command line.
 struct Args<'a> {
@@ -44,6 +45,7 @@ struct Args<'a> {
     schema: Option<&'a Path>,
     profile: Option<&'a Path>,
     format: Option<&'a str>,
+    schema_id: Option<usize>,
     explain: bool,
     params: bool,
     timezone: Option<&'a str>,
@@ -55,6 +57,7 @@ fn args(args: &[OsString]) -> Option<Args<'_>> {
     let (mut file, mut schema, mut profile, mut format) = (None, None, None, None);
     let (mut explain, mut params) = (false, false);
     let mut timezone = None;
+    let mut schema_id = None;
     let is_option = |arg: &OsStr| arg.as_encoded_bytes().starts_with(b"--");
     let mut it = rest.iter().map(OsString::as_os_str);
     while let Some(arg) = it.next() {
@@ -71,6 +74,17 @@ fn args(args: &[OsString]) -> Option<Args<'_>> {
             Some("--format") if command == "export" => {
                 format
                     .replace(it.next().filter(|arg| !is_option(arg))?.to_str()?)
+                    .is_none()
+                    .then_some(())?;
+                continue;
+            }
+            Some("--schema-id") if command == "export" => {
+                let id = it.next()?.to_str()?;
+                if !id.bytes().all(|byte| byte.is_ascii_digit()) {
+                    return None;
+                }
+                schema_id
+                    .replace(id.parse().ok()?)
                     .is_none()
                     .then_some(())?;
                 continue;
@@ -111,6 +125,7 @@ fn args(args: &[OsString]) -> Option<Args<'_>> {
         schema,
         profile,
         format,
+        schema_id,
         explain,
         params,
         timezone,
@@ -181,14 +196,23 @@ fn export(args: &Args) -> io::Result<()> {
         }
     };
     let schemas = read_profile(args.file)?;
-    // ponytail: only the main schema; a pattern per schema if mixed files need full exports.
+    let id = args.schema_id.unwrap_or(0);
+    let schema = schemas.get(id).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!(
+                "--schema-id {id} is out of range; valid IDs are 0 through {}",
+                schemas.len() - 1
+            ),
+        )
+    })?;
     if schemas.len() > 1 {
         eprintln!(
-            "note: exports schema 0 of {}; lines of the other schemas do not match",
+            "note: exports schema {id} of {}; lines of the other schemas do not match",
             schemas.len()
         );
     }
-    let e = export::export(&schemas[0], dialect)
+    let e = export::export(schema, dialect)
         .map_err(|e| io::Error::new(io::ErrorKind::Unsupported, e))?;
     for note in &e.limitations {
         eprintln!("note: {note}");
