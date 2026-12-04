@@ -286,8 +286,8 @@ fn fixed_date(year: &str, month: u32, day: &str, day_width: usize) -> bool {
         .is_some_and(|day| valid_calendar_day(Some(i64::from(year)), month, day))
 }
 
-/// `2026-11-24`, `2026/11/24`, `2005.06.03`, `01.12.2026`, `10/Oct/2000` (Apache). Returns the rest after the
-/// date.
+/// `2026-11-24`, `2026/11/24`, `2005.06.03`, `10/Oct/2000` (Apache), day-first `4.12.2026`.
+/// Returns the rest after the date.
 pub(crate) const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
@@ -319,13 +319,11 @@ fn date(t: &str) -> Option<&str> {
             bounded_num(p[1], 2, 12).is_some_and(|month| fixed_date(p[0], month, p[2], 2))
         })
     };
-    // German and other day-first locales: `01.12.2026` (#333). Dotted dates are day first by
-    // convention; slashed `01/12/2026` stays ambiguous.
-    let dmy = parts(10, '.').is_some_and(|p| {
-        bounded_num(p[1], 2, 12).is_some_and(|month| fixed_date(p[2], month, p[0], 2))
-    });
-    if ymd('-') || ymd('/') || ymd('.') || dmy {
+    if ymd('-') || ymd('/') || ymd('.') {
         return Some(&t[10..]);
+    }
+    if let Some(len) = dotted_dmy(t) {
+        return Some(&t[len..]);
     }
     // Apache `10/Oct/2000`, Tomcat and PHP-FPM `02-Dec-2026` (#187).
     let named = |sep| {
@@ -337,6 +335,23 @@ fn date(t: &str) -> Option<&str> {
         })
     };
     (named('/') || named('-')).then(|| &t[11..])
+}
+
+/// Length of a day-first dotted date at the start of `t`: `01.12.2026`, also unpadded
+/// `4.12.2026` (#333, #340). Dotted dates are day first by convention.
+pub(crate) fn dotted_dmy(t: &str) -> Option<usize> {
+    let len = t
+        .bytes()
+        .position(|b| !(b.is_ascii_digit() || b == b'.'))
+        .unwrap_or(t.len());
+    let mut p = t[..len].split('.');
+    let (day, month, year) = (p.next()?, p.next()?, p.next()?);
+    let short = |s: &str| (1..=2).contains(&s.len());
+    let ok = p.next().is_none()
+        && short(day)
+        && short(month)
+        && bounded_num(month, month.len(), 12).is_some_and(|m| fixed_date(year, m, day, day.len()));
+    ok.then_some(len)
 }
 
 /// `20:01:01`, optionally with fraction (`.123`, `,123`). Returns the rest after the time.
@@ -527,6 +542,8 @@ mod tests {
                 "2005.06.03",
                 "01.12.2026",
                 "29.02.2024",
+                "4.12.2026",
+                "4.1.2026",
                 "20:01:01",
                 "20:01:01.999",
                 "10/Oct/2000:13:55:36",
@@ -622,7 +639,6 @@ mod tests {
                 "32.12.2026",
                 "01.13.2026",
                 "29.02.2025",
-                "1.12.2026",
                 "01/12/2026",
                 "25:00:00",
                 "20:01",
@@ -673,6 +689,7 @@ mod tests {
         assert_eq!(n("2005.06.03 10:00:00"), 2);
         assert_eq!(n("01.12.2026 09:47:07 <07> Info"), 2);
         assert_eq!(n("01.12.2026 09:47:07.123 x"), 2);
+        assert_eq!(n("4.12.2026 10:00:00 x"), 2);
         // Not compound: no date part, no time, single tokens, out of range.
         for s in [
             "15:16:01 x",
