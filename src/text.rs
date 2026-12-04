@@ -117,6 +117,12 @@ fn quote_end(b: &[u8], start: usize) -> Option<usize> {
 
 /// Splits the start of a line into header tokens. Stops after [`MAX_HEADER_TOKENS`].
 pub fn tokenize(line: &str) -> Vec<Token> {
+    tokenize_until(line, |_| false)
+}
+
+/// [`tokenize`], stopping once `done` holds for the tokens so far: parsing needs no tokens
+/// after the header boundary (#338). Tokens already returned are the same as in [`tokenize`].
+fn tokenize_until(line: &str, done: impl Fn(&[Token]) -> bool) -> Vec<Token> {
     // A compound timestamp needs up to 7 raw tokens; read a few more than kept.
     const LOOKAHEAD: usize = 6;
     let b = line.as_bytes();
@@ -167,11 +173,11 @@ pub fn tokenize(line: &str) -> Vec<Token> {
         raw.push(Token { kind, start, end });
         i = end;
     }
-    merge_timestamps(line, raw)
+    merge_timestamps(line, raw, done)
 }
 
 /// Merges runs of words that form one compound timestamp into a single word.
-fn merge_timestamps(line: &str, raw: Vec<Token>) -> Vec<Token> {
+fn merge_timestamps(line: &str, raw: Vec<Token>, done: impl Fn(&[Token]) -> bool) -> Vec<Token> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < raw.len() && out.len() < MAX_HEADER_TOKENS {
@@ -201,6 +207,9 @@ fn merge_timestamps(line: &str, raw: Vec<Token>) -> Vec<Token> {
         let n = n.max(1);
         out.push(token);
         i += n;
+        if done(&out) {
+            break;
+        }
     }
     out
 }
@@ -851,7 +860,7 @@ impl FormatParser for TextParser {
     }
 
     fn parse(&self, line: &str) -> Option<Record> {
-        let tokens = tokenize(line);
+        let tokens = tokenize_until(line, |t| self.boundary.find(t).is_some());
         let n = self.boundary.find(&tokens)?;
         let header = header_values(line, &tokens[..n], self.boundary);
         let shapes: Vec<Shape> = header.iter().map(|&t| shape(line, t)).collect();

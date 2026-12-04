@@ -32,7 +32,8 @@ pub fn classify(token: &str) -> DataType {
             false => DataType::String,
         };
     }
-    let checks: [(Check, DataType); 14] = [
+    // A constant: built and dropped per call it cost more than most checks (#338).
+    const CHECKS: [(Check, DataType); 14] = [
         (is_int, DataType::Int),
         (is_float, DataType::Float),
         (is_timestamp, DataType::Timestamp),
@@ -48,10 +49,10 @@ pub fn classify(token: &str) -> DataType {
         (is_email, DataType::Email),
         (is_path, DataType::Path),
     ];
-    checks
-        .into_iter()
+    CHECKS
+        .iter()
         .find(|(check, _)| check(token))
-        .map_or(DataType::String, |(_, ty)| ty)
+        .map_or(DataType::String, |(_, ty)| ty.clone())
 }
 
 fn digits(s: &str) -> bool {
@@ -314,10 +315,13 @@ fn date(t: &str) -> Option<&str> {
         let parts = [p.next()?, p.next()?, p.next()?];
         p.next().is_none().then_some(parts)
     };
+    let at = |i: usize, sep: char| t.as_bytes().get(i) == Some(&(sep as u8));
     let ymd = |sep| {
-        parts(10, sep).is_some_and(|p| {
-            bounded_num(p[1], 2, 12).is_some_and(|month| fixed_date(p[0], month, p[2], 2))
-        })
+        // The separator's position first: no split for most tokens (#338).
+        at(4, sep)
+            && parts(10, sep).is_some_and(|p| {
+                bounded_num(p[1], 2, 12).is_some_and(|month| fixed_date(p[0], month, p[2], 2))
+            })
     };
     if ymd('-') || ymd('/') || ymd('.') {
         return Some(&t[10..]);
@@ -327,12 +331,13 @@ fn date(t: &str) -> Option<&str> {
     }
     // Apache `10/Oct/2000`, Tomcat and PHP-FPM `02-Dec-2026` (#187).
     let named = |sep| {
-        parts(11, sep).is_some_and(|p| {
-            MONTHS
-                .iter()
-                .position(|m| *m == p[1])
-                .is_some_and(|month| fixed_date(p[2], month as u32 + 1, p[0], 2))
-        })
+        at(2, sep)
+            && parts(11, sep).is_some_and(|p| {
+                MONTHS
+                    .iter()
+                    .position(|m| *m == p[1])
+                    .is_some_and(|month| fixed_date(p[2], month as u32 + 1, p[0], 2))
+            })
     };
     (named('/') || named('-')).then(|| &t[11..])
 }
@@ -340,6 +345,9 @@ fn date(t: &str) -> Option<&str> {
 /// Length of a day-first dotted date at the start of `t`: `01.12.2026`, also unpadded
 /// `4.12.2026` (#333, #340). Dotted dates are day first by convention.
 pub(crate) fn dotted_dmy(t: &str) -> Option<usize> {
+    if !matches!(t.as_bytes(), [_, b'.', ..] | [_, _, b'.', ..]) {
+        return None;
+    }
     let len = t
         .bytes()
         .position(|b| !(b.is_ascii_digit() || b == b'.'))

@@ -277,18 +277,22 @@ pub fn normalize_with(ts: &str, ctx: &Context) -> Option<Normalized> {
         p.zone = Some(z);
         supplemented.push("option");
     }
-    let mut value = match (&p.year, p.date) {
-        (Some(y), Some((m, d))) => format!("{y}-{m:02}-{d:02}"),
-        (None, Some((m, d))) => format!("--{m:02}-{d:02}"),
-        _ => String::new(),
-    };
+    // Written in place: this runs for every event (#338).
+    use std::fmt::Write;
+    let mut value = String::with_capacity(40);
+    match (&p.year, p.date) {
+        (Some(y), Some((m, d))) => write!(value, "{y}-{m:02}-{d:02}").unwrap(),
+        (None, Some((m, d))) => write!(value, "--{m:02}-{d:02}").unwrap(),
+        _ => {}
+    }
     if let Some((hms, frac)) = &p.time {
         if !value.is_empty() {
             value.push('T');
         }
         value += hms;
         if !frac.is_empty() {
-            value = format!("{value}.{frac}");
+            value.push('.');
+            value += frac;
         }
     }
     if let Some(z) = &p.zone {

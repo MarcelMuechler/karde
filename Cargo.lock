@@ -116,6 +116,7 @@ dependencies = [
  "regex",
  "ruzstd",
  "same-file",
+ "serde_core",
  "serde_json",
 ]
 
