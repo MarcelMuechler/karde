@@ -1,13 +1,14 @@
 //! Input: files, pipes and stdin behind one interface.
 
-use std::fs::File;
+use std::fs::{File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
 
 use flate2::bufread::MultiGzDecoder;
 use ruzstd::decoding::errors::{FrameDecoderError, ReadFrameHeaderError};
 use ruzstd::decoding::{BlockDecodingStrategy, FrameDecoder};
+use same_file::Handle;
 
 use crate::lines::Encoding;
 use crate::model::{Capabilities, Compression, Source};
@@ -105,29 +106,133 @@ impl Input {
     }
 }
 
-/// A file whose end is not the end: reading at the end polls until it has grown.
-/// ponytail: polling and no rotation/truncation handling; inotify-like notification and reopening
-/// by name if `tail -F` behaviour is needed.
-struct Follow {
-    file: File,
-    stop: Receiver<()>,
+pub(crate) fn unsupported_follow_input() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::Unsupported,
+        "only uncompressed regular files can be followed",
+    )
 }
 
-pub(crate) fn follow_reader(file: File, stop: Receiver<()>) -> impl BufRead + Send {
-    BufReader::with_capacity(64 * 1024, Follow { file, stop })
+pub(crate) fn open_follow_file(path: &Path) -> io::Result<File> {
+    if path == Path::new("-") || !path.metadata()?.is_file() {
+        return Err(unsupported_follow_input());
+    }
+    let mut options = OpenOptions::new();
+    options.read(true);
+    // A name can be replaced by a FIFO after the metadata check.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NONBLOCK);
+    }
+    let file = options.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(unsupported_follow_input());
+    }
+    Ok(file)
+}
+
+/// Polls at EOF. A replacement ends the current generation before the reader switches files.
+pub(crate) struct Follow {
+    file: File,
+    stop: Receiver<()>,
+    named: Option<NamedFollow>,
+}
+
+struct NamedFollow {
+    path: PathBuf,
+    handle: Handle,
+    position: u64,
+    replacement: Option<(File, Handle)>,
+}
+
+pub(crate) fn follow_reader(
+    file: File,
+    stop: Receiver<()>,
+    path: Option<&Path>,
+) -> io::Result<BufReader<Follow>> {
+    let named = path
+        .map(|path| -> io::Result<NamedFollow> {
+            Ok(NamedFollow {
+                path: path.to_owned(),
+                handle: Handle::from_file(file.try_clone()?)?,
+                position: 0,
+                replacement: None,
+            })
+        })
+        .transpose()?;
+    Ok(BufReader::with_capacity(
+        64 * 1024,
+        Follow { file, stop, named },
+    ))
+}
+
+impl Follow {
+    /// Called only after the buffered line reader has drained the previous generation.
+    pub(crate) fn advance(&mut self) -> bool {
+        let Some(named) = &mut self.named else {
+            return false;
+        };
+        let Some((file, handle)) = named.replacement.take() else {
+            return false;
+        };
+        self.file = file;
+        named.handle = handle;
+        named.position = 0;
+        true
+    }
+}
+
+impl NamedFollow {
+    fn check(&mut self) -> io::Result<()> {
+        let candidate = match open_follow_file(&self.path) {
+            Ok(candidate) => candidate,
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::Unsupported
+                ) =>
+            {
+                return Ok(());
+            }
+            Err(error) => return Err(error),
+        };
+        let handle = Handle::from_file(candidate.try_clone()?)?;
+        if self.handle != handle || candidate.metadata()?.len() < self.position {
+            self.replacement = Some((candidate, handle));
+        }
+        Ok(())
+    }
 }
 
 const POLL: std::time::Duration = std::time::Duration::from_millis(200);
 
 impl Read for Follow {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if buf.is_empty()
+            || self
+                .named
+                .as_ref()
+                .is_some_and(|named| named.replacement.is_some())
+        {
+            return Ok(0);
+        }
         loop {
             if !matches!(self.stop.try_recv(), Err(TryRecvError::Empty)) {
                 return Ok(0);
             }
             let n = self.file.read(buf)?;
-            if n > 0 || buf.is_empty() {
+            if n > 0 {
+                if let Some(named) = &mut self.named {
+                    named.position += n as u64;
+                }
                 return Ok(n);
+            }
+            if let Some(named) = &mut self.named {
+                named.check()?;
+                if named.replacement.is_some() {
+                    return Ok(0);
+                }
             }
             if !matches!(self.stop.recv_timeout(POLL), Err(RecvTimeoutError::Timeout)) {
                 return Ok(0);
@@ -353,7 +458,7 @@ mod tests {
             std::env::temp_dir().join(format!("loglens-follow-cancel-{}.log", std::process::id()));
         std::fs::write(&path, b"incomplete line").unwrap();
         let (stop, cancelled) = channel();
-        let mut reader = follow_reader(File::open(&path).unwrap(), cancelled);
+        let mut reader = follow_reader(File::open(&path).unwrap(), cancelled, None).unwrap();
         let (pending, waiting) = channel();
         let (finished, result) = channel();
         let worker = std::thread::spawn(move || {

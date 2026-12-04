@@ -56,6 +56,9 @@
 //!
 //! JSON integer literals outside the signed 64-bit range are emitted as decimal strings.
 //! This also applies inside nested objects and arrays.
+//!
+//! Events from `tail --follow-name` have a zero-based `generation` field. A rotation
+//! or observed truncation starts a new generation with its own line numbers and byte offsets.
 
 //!
 //! # Contract (#97)
@@ -151,6 +154,9 @@ fn event_with_context(
     out.insert("line".into(), json!(event.span.line));
     out.insert("offset".into(), json!(event.span.offset));
     out.insert("len".into(), json!(event.span.len));
+    if let Some(generation) = line.generation() {
+        out.insert("generation".into(), json!(generation));
+    }
     match event.schema {
         Some(id) => {
             let fields = &structure.schemas[id].fields;

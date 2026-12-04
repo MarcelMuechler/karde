@@ -7,7 +7,6 @@
 //! covered by the event's span.
 
 use std::collections::VecDeque;
-use std::fs::File;
 use std::io::{self, Seek};
 use std::path::Path;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel, sync_channel};
@@ -15,7 +14,7 @@ use std::time::Duration;
 
 use crate::drain::Drain;
 use crate::format::{self, Detection, FieldEvidence, FormatParser, Record, mysql_slow};
-use crate::input::{Input, follow_reader};
+use crate::input::{Input, follow_reader, open_follow_file, unsupported_follow_input};
 use crate::lines::{DEFAULT_MAX_LINE_LEN, Lines, RawLine};
 use crate::model::{
     Compression, Confidence, Event, Format, ParserSpec, Schema, Structure, Template, Value,
@@ -120,7 +119,7 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
             .map(|d| d.parser)
             .zip(schemas)
             .collect(),
-        lines: Box::new(sampled.lines()),
+        lines: Box::new(sampled.lines().map(|line| line.map(InputItem::Line))),
         drain: Drain::default(),
         last: None,
         block: Vec::new(),
@@ -209,7 +208,11 @@ fn profile_events(
     };
     let events = Events {
         parsers,
-        lines: Box::new(head.into_iter().chain(lines)),
+        lines: Box::new(
+            head.into_iter()
+                .chain(lines)
+                .map(|line| line.map(InputItem::Line)),
+        ),
         drain: Drain::default(),
         last: None,
         block: Vec::new(),
@@ -238,19 +241,27 @@ const FOLLOW_QUEUE_LINES: usize = 16;
 /// waits for new lines instead of ending. Templates keep being mined. Dropping the iterator
 /// cancels its reader, including while it waits for an incomplete line.
 pub fn follow(path: &Path, profile: Option<Vec<Schema>>) -> io::Result<(Structure, Events)> {
-    let unsupported = || {
-        io::Error::new(
-            io::ErrorKind::Unsupported,
-            "only uncompressed regular files can be followed",
-        )
-    };
-    if path == Path::new("-") || !path.metadata()?.is_file() {
-        return Err(unsupported());
-    }
-    let mut file = File::open(path)?;
+    follow_file(path, profile, false)
+}
+
+/// Follows the path across observed rotations and truncations, retaining the original
+/// encoding and schemas. Each replacement begins a new generation of raw lines.
+pub fn follow_by_name(
+    path: &Path,
+    profile: Option<Vec<Schema>>,
+) -> io::Result<(Structure, Events)> {
+    follow_file(path, profile, true)
+}
+
+fn follow_file(
+    path: &Path,
+    profile: Option<Vec<Schema>>,
+    by_name: bool,
+) -> io::Result<(Structure, Events)> {
+    let mut file = open_follow_file(path)?;
     let input = Input::from_file(path, file.try_clone()?)?;
     if input.source.compression != Compression::None || !input.source.capabilities.rereadable {
-        return Err(unsupported());
+        return Err(unsupported_follow_input());
     }
     let encoding = input.encoding;
     let (mut structure, mut events) = match profile {
@@ -262,13 +273,24 @@ pub fn follow(path: &Path, profile: Option<Vec<Schema>>) -> io::Result<(Structur
     let (tx, rx) = sync_channel(FOLLOW_QUEUE_LINES);
     let (stop, cancelled) = channel();
     file.rewind()?;
-    let reader = follow_reader(file, cancelled);
+    let mut reader = follow_reader(file, cancelled, by_name.then_some(path))?;
     // A thread, so that waiting for data does not block the idle check.
     std::thread::spawn(move || {
-        for line in Lines::new(reader, DEFAULT_MAX_LINE_LEN).with_encoding(encoding) {
-            if tx.send(line).is_err() {
+        let mut generation = 0;
+        loop {
+            for line in Lines::new(&mut reader, DEFAULT_MAX_LINE_LEN).with_encoding(encoding) {
+                let line = line.map(|mut line| {
+                    line.generation = by_name.then_some(generation);
+                    InputItem::Line(line)
+                });
+                if tx.send(line).is_err() {
+                    return;
+                }
+            }
+            if !reader.get_mut().advance() || tx.send(Ok(InputItem::Boundary)).is_err() {
                 return;
             }
+            generation += 1;
         }
     });
     events.lines = Box::new(Followed {
@@ -278,15 +300,20 @@ pub fn follow(path: &Path, profile: Option<Vec<Schema>>) -> io::Result<(Structur
     Ok((structure, events))
 }
 
+enum InputItem {
+    Line(RawLine),
+    Boundary,
+}
+
 /// Lines of a followed file; `WouldBlock` when none arrived for [`IDLE`].
 struct Followed {
-    lines: Receiver<io::Result<RawLine>>,
+    lines: Receiver<io::Result<InputItem>>,
     // Disconnects the cancellation channel when the iterator is dropped.
     _stop: Sender<()>,
 }
 
 impl Iterator for Followed {
-    type Item = io::Result<RawLine>;
+    type Item = io::Result<InputItem>;
 
     fn next(&mut self) -> Option<Self::Item> {
         match self.lines.recv_timeout(IDLE) {
@@ -305,7 +332,7 @@ impl Iterator for Followed {
 /// continuation lines of a multiline event (always complete, valid UTF-8). The span covers all
 /// of them.
 pub struct Events {
-    lines: Box<dyn Iterator<Item = io::Result<RawLine>>>,
+    lines: Box<dyn Iterator<Item = io::Result<InputItem>>>,
     /// Parser and schema per schema id; a line belongs to the first one it fits (#62).
     parsers: Vec<(Box<dyn FormatParser>, Schema)>,
     /// CSV schemas that agree with the latest column declaration. An empty
@@ -475,6 +502,15 @@ fn evidence(line: &str) -> Evidence {
 }
 
 impl Events {
+    fn finish_segment(&mut self) {
+        self.flush();
+        if self.grouper.is_some_and(|g| g.finish_at_eof()) {
+            self.complete_record();
+        } else {
+            self.unfinished();
+        }
+    }
+
     /// Parse a replay of the source with the same schemas and initial record boundaries.
     /// The replay starts with an empty template miner and skips discovery.
     pub fn replay(&self, input: Input) -> io::Result<(Structure, Events)> {
@@ -614,7 +650,13 @@ impl Iterator for Events {
     fn next(&mut self) -> Option<Self::Item> {
         while self.ready.is_empty() {
             let line = match self.lines.next() {
-                Some(Ok(line)) => line,
+                Some(Ok(InputItem::Line(line))) => line,
+                Some(Ok(InputItem::Boundary)) => {
+                    self.finish_segment();
+                    self.grouper = self.initial_grouper;
+                    self.active_layouts.clear();
+                    continue;
+                }
                 // A followed file is idle: what is pending is complete for now.
                 Some(Err(e)) if e.kind() == io::ErrorKind::WouldBlock => {
                     self.flush();
@@ -634,12 +676,7 @@ impl Iterator for Events {
                 }
                 Some(Err(e)) => return Some(Err(e)),
                 None => {
-                    self.flush();
-                    if self.grouper.is_some_and(|g| g.finish_at_eof()) {
-                        self.complete_record();
-                    } else {
-                        self.unfinished();
-                    }
+                    self.finish_segment();
                     break;
                 }
             };
@@ -1362,6 +1399,26 @@ mod tests {
         assert!(text.is_some() && json.is_some() && text != json);
         assert!(ids[..40].iter().all(|&i| i == text));
         assert!(ids[40..].iter().all(|&i| i == json));
+    }
+
+    #[test]
+    fn rotation_boundary_releases_incomplete_grouped_records() {
+        let valid = b"{\n  \"id\": 1\n}\n{\n  \"id\": 2\n}\n";
+        let (_, mut events) = discover(Input::from_reader("t", &valid[..]).unwrap()).unwrap();
+        assert!(events.grouper.is_some());
+        let line = |result: io::Result<RawLine>| result.map(InputItem::Line);
+        let incomplete = Lines::new(&b"{\n  \"id\": 3\n"[..], DEFAULT_MAX_LINE_LEN).map(line);
+        let boundary = std::iter::once(Ok(InputItem::Boundary));
+        let replacement = Lines::new(&b"{\n  \"id\": 4\n}\n"[..], DEFAULT_MAX_LINE_LEN).map(line);
+        events.lines = Box::new(incomplete.chain(boundary).chain(replacement));
+        let results: Vec<_> = events.map(|event| event.unwrap()).collect();
+        assert_eq!(results.len(), 3);
+        assert_eq!(results[0].0[0].text(), Some("{"));
+        assert_eq!(results[1].0[0].text(), Some("  \"id\": 3"));
+        assert_eq!(results[0].1.schema, None);
+        assert_eq!(results[1].1.schema, None);
+        assert_eq!(results[2].1.values, [Some(Value::Int(4))]);
+        assert_eq!((results[2].1.span.line, results[2].1.span.offset), (1, 0));
     }
 
     #[test]

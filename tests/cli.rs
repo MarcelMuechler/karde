@@ -81,6 +81,7 @@ fn usage_errors_exit_2_and_io_errors_exit_1() {
         &["parse"],
         &["parse", "a", "b"],
         &["parse", "x", "--nope"],
+        &["parse", "x", "--follow-name"],
         &["parse", "-", "--schema", "--params"],
         &["parse", "-", "--profile", "--schema", "out.json"],
         &["parse", "-", "--timezone", "--params"],
@@ -135,6 +136,67 @@ fn tail_rejects_stdin_while_the_pipe_is_still_open() {
     let output = wait_for_test_child(child);
     assert_eq!(output.status.code(), Some(1));
     assert!(text(&output.stderr).contains("only uncompressed regular files"));
+}
+
+#[test]
+fn tail_by_name_marks_rotation_and_truncation() {
+    use std::io::{BufRead, BufReader};
+    use std::sync::mpsc::channel;
+
+    let dir = std::env::temp_dir().join(format!("loglens-tail-name-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("app.log");
+    let rotated = dir.join("app.log.1");
+    std::fs::write(&path, "first generation line\nunfinished old line").unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_loglens"))
+        .arg("tail")
+        .arg(&path)
+        .arg("--follow-name")
+        .arg("--profile")
+        .arg(golden("logfmt.schema.json"))
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let (send, receive) = channel();
+    let stdout = child.stdout.take().unwrap();
+    let worker = std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines() {
+            if send.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let changes = (|| -> Result<Vec<serde_json::Value>, Box<dyn std::error::Error>> {
+        let next = || -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+            let line = receive.recv_timeout(Duration::from_secs(8))??;
+            Ok(serde_json::from_str(&line)?)
+        };
+        let first = next()?;
+        std::fs::rename(&path, &rotated)?;
+        std::fs::File::create(&path)?;
+        let unfinished = next()?;
+        std::fs::write(&path, "replacement generation line\n")?;
+        let replacement = next()?;
+        std::fs::write(&path, "short\n")?;
+        Ok(vec![first, unfinished, replacement, next()?])
+    })();
+    let _ = child.kill();
+    child.wait().unwrap();
+    drop(receive);
+    worker.join().unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let events = changes.unwrap();
+    for (event, (generation, line, offset, raw)) in events.iter().zip([
+        (0, 1, 0, "first generation line"),
+        (0, 2, 22, "unfinished old line"),
+        (1, 1, 0, "replacement generation line"),
+        (2, 1, 0, "short"),
+    ]) {
+        assert_eq!(event["generation"], generation);
+        assert_eq!(event["line"], line);
+        assert_eq!(event["offset"], offset);
+        assert_eq!(event["raw"], raw);
+    }
 }
 
 #[test]
