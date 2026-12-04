@@ -162,12 +162,14 @@ impl Projection {
             } else {
                 rest.split_once(boundary)?.0
             };
-            let ambiguous = match self.format {
-                DataType::Path => value.contains(['/', '\\']),
-                _ => value.contains(['&', '#', '=']),
-            };
-            if ambiguous || typed(value).as_ref() != Some(&parameter.kind) {
-                return None;
+            if value != &self.sample[parameter.range.clone()] {
+                let ambiguous = match self.format {
+                    DataType::Path => value.contains(['/', '\\']),
+                    _ => value.contains(['&', '#', '=']),
+                };
+                if ambiguous || typed(value).as_ref() != Some(&parameter.kind) {
+                    return None;
+                }
             }
             let start = text.len() - rest.len();
             visit(i, parameter, start..start + value.len())?;
