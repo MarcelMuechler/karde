@@ -1,0 +1,103 @@
+//! Reader setup, rotation and cancellation for live event streams.
+
+use std::io::{self, Seek};
+use std::path::Path;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel, sync_channel};
+use std::time::Duration;
+
+use super::{Events, InputItem, discover, with_schemas};
+use crate::input::{Input, follow_reader, open_follow_file, unsupported_follow_input};
+use crate::lines::{DEFAULT_MAX_LINE_LEN, Lines};
+use crate::model::{Compression, Schema, Structure};
+
+/// After this long without a new line, a followed file is idle and the last event is complete.
+/// ponytail: continuation lines written later than this become raw events; adapt it if real
+/// writers pause mid stack trace.
+const IDLE: Duration = Duration::from_secs(1);
+
+// A slot holds up to DEFAULT_MAX_LINE_LEN raw bytes, plus any decoded text. Bound
+// read-ahead so a stalled event consumer cannot accumulate hundreds of large lines.
+const FOLLOW_QUEUE_LINES: usize = 16;
+
+/// Follows a growing regular file (#24): the structure is discovered from its current content
+/// (or taken from `profile`), then every line from the start is an event, and the iterator
+/// waits for new lines instead of ending. Templates keep being mined. Dropping the iterator
+/// cancels its reader, including while it waits for an incomplete line.
+pub fn follow(path: &Path, profile: Option<Vec<Schema>>) -> io::Result<(Structure, Events)> {
+    follow_file(path, profile, false)
+}
+
+/// Follows the path across observed rotations and truncations, retaining the original
+/// encoding and schemas. Each replacement begins a new generation of raw lines.
+pub fn follow_by_name(
+    path: &Path,
+    profile: Option<Vec<Schema>>,
+) -> io::Result<(Structure, Events)> {
+    follow_file(path, profile, true)
+}
+
+fn follow_file(
+    path: &Path,
+    profile: Option<Vec<Schema>>,
+    by_name: bool,
+) -> io::Result<(Structure, Events)> {
+    let mut file = open_follow_file(path)?;
+    let input = Input::from_file(path, file.try_clone()?)?;
+    if input.source.compression != Compression::None || !input.source.capabilities.rereadable {
+        return Err(unsupported_follow_input());
+    }
+    let encoding = input.encoding;
+    let (mut structure, mut events) = match profile {
+        Some(schemas) => with_schemas(input, schemas)?,
+        None => discover(input)?,
+    };
+    // The size grows; progress would only be misleading.
+    structure.source.capabilities.size = None;
+    let (tx, rx) = sync_channel(FOLLOW_QUEUE_LINES);
+    let (stop, cancelled) = channel();
+    file.rewind()?;
+    let mut reader = follow_reader(file, cancelled, by_name.then_some(path))?;
+    // A thread, so that waiting for data does not block the idle check.
+    std::thread::spawn(move || {
+        let mut generation = 0;
+        loop {
+            for line in Lines::new(&mut reader, DEFAULT_MAX_LINE_LEN).with_encoding(encoding) {
+                let line = line.map(|mut line| {
+                    line.generation = by_name.then_some(generation);
+                    InputItem::Line(line)
+                });
+                if tx.send(line).is_err() {
+                    return;
+                }
+            }
+            if !reader.get_mut().advance() || tx.send(Ok(InputItem::Boundary)).is_err() {
+                return;
+            }
+            generation += 1;
+        }
+    });
+    events.lines = Box::new(Followed {
+        lines: rx,
+        _stop: stop,
+    });
+    Ok((structure, events))
+}
+
+/// Lines of a followed file; `WouldBlock` when none arrived for [`IDLE`].
+struct Followed {
+    lines: Receiver<io::Result<InputItem>>,
+    // Disconnects the cancellation channel when the iterator is dropped.
+    _stop: Sender<()>,
+}
+
+impl Iterator for Followed {
+    type Item = io::Result<InputItem>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        match self.lines.recv_timeout(IDLE) {
+            Ok(line) => Some(line),
+            Err(RecvTimeoutError::Timeout) => Some(Err(io::ErrorKind::WouldBlock.into())),
+            Err(RecvTimeoutError::Disconnected) => None,
+        }
+    }
+}
