@@ -25,7 +25,7 @@ pub fn read(doc: &J) -> Result<Schema> {
     }
 }
 
-/// All schemas of a profile document, in schema id order (#62): at least one.
+/// All schemas of a profile document, in schema id order (#62). An empty list keeps events raw.
 pub fn read_all(doc: &J) -> Result<Vec<Schema>> {
     match doc.get("version").and_then(J::as_u64) {
         Some(CONTRACT_VERSION) => {}
@@ -40,9 +40,6 @@ pub fn read_all(doc: &J) -> Result<Vec<Schema>> {
         .get("schemas")
         .and_then(J::as_array)
         .ok_or("missing \"schemas\"")?;
-    if schemas.is_empty() {
-        return Err("a profile needs at least one schema, found 0".into());
-    }
     schemas.iter().map(schema).collect()
 }
 
@@ -322,7 +319,7 @@ mod tests {
                 json!({"version": 2, "schemas": [ok.clone()]}),
                 "unsupported profile version 2",
             ),
-            (json!({"version": 1, "schemas": []}), "at least one schema"),
+            (json!({"version": 1, "schemas": []}), "found 0"),
             (
                 doc(json!({"format": "evtx", "confidence": 1.0, "fields": []})),
                 "unknown format",

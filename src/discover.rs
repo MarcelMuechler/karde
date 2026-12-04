@@ -10,6 +10,7 @@ use std::collections::VecDeque;
 use std::io;
 
 mod follow;
+mod parse_ahead;
 
 pub use follow::{follow, follow_by_name};
 
@@ -17,7 +18,9 @@ use crate::drain::Drain;
 use crate::format::{self, Detection, FieldEvidence, FormatParser, Record, mysql_slow};
 use crate::input::Input;
 use crate::lines::{DEFAULT_MAX_LINE_LEN, Lines, RawLine};
-use crate::model::{Confidence, Event, Format, ParserSpec, Schema, Structure, Template, Value};
+use crate::model::{
+    Confidence, Event, Format, ParserSpec, Schema, Span, Structure, Template, Value,
+};
 use crate::records::{self, Grouper, MAX_RECORD_BYTES, MAX_RECORD_LINES, Step, Syntax};
 use crate::sample::Sampled;
 
@@ -67,7 +70,12 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
         excluded: sampled.excluded,
     };
     // Every line belongs to the first schema that parses it, as when streaming.
-    let owner = |t: &str| detections.iter().position(|d| d.parser.parse(t).is_some());
+    let owner = |text: &str| {
+        detections
+            .iter()
+            .enumerate()
+            .find_map(|(id, d)| d.parser.parse(text).map(|record| (id, record)))
+    };
     let mut schemas = Vec::new();
     for (i, d) in detections.iter().enumerate() {
         let spec = d.parser.spec();
@@ -84,26 +92,23 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
         } else {
             &texts
         };
-        let own: Vec<&str> = candidates
-            .iter()
-            .copied()
-            .filter(|t| matches!(owner(t), Some(o) if o == i))
-            .collect();
-        let records: Vec<Record> = own.iter().filter_map(|t| d.parser.parse(t)).collect();
+        let mut records: Vec<Record> = Vec::new();
+        let mut check = Vec::new();
+        // A mixed file excludes unclaimed lines: those measure coverage, not schema fit (#343).
+        for &text in candidates {
+            match owner(text) {
+                Some((id, record)) if id == i => {
+                    records.push(record);
+                    check.push(text);
+                }
+                None if !mixed => check.push(text),
+                _ => {}
+            }
+        }
         let mut schema = format::infer_schema(d.parser.format(), d.confidence, &records);
         if i == 0 {
             explanation.fields = format::evidence(&schema, &records);
         }
-        // Checked on its own lines and those no schema parses. In a mixed file those are other
-        // formats' lines, which would measure coverage instead of the schema (#343).
-        let check: Vec<&str> = candidates
-            .iter()
-            .copied()
-            .filter(|t| match owner(t) {
-                Some(o) => o == i,
-                None => !mixed,
-            })
-            .collect();
         schema.parser = spec;
         format::mark_thread(&mut schema);
         format::validate(&check, &mut schema);
@@ -124,6 +129,7 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
             .into_iter()
             .map(|d| d.parser)
             .zip(schemas)
+            .map(|(parser, schema)| EventParser::new(parser, schema))
             .collect(),
         lines: Box::new(sampled.lines().map(|line| line.map(InputItem::Line))),
         drain: Drain::default(),
@@ -134,6 +140,7 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
         explanation,
         grouper,
         initial_grouper: grouper,
+        pending_json_group: false,
         record: Vec::new(),
         active_layouts: Vec::new(),
     };
@@ -189,7 +196,7 @@ fn profile_events(
                 "the profile's parser description does not fit its format",
             )
         })?;
-        parsers.push((parser, schema.clone()));
+        parsers.push(EventParser::new(parser, schema.clone()));
     }
     let structure = Structure {
         source: input.source.clone(),
@@ -203,7 +210,7 @@ fn profile_events(
     let mut head = Vec::new();
     let grouper = match grouping {
         Grouping::Fixed(grouper) => grouper,
-        Grouping::Detect => match parsers.first().map(|(parser, _)| parser.format()) {
+        Grouping::Detect => match parsers.first().map(|p| p.parser.format()) {
             Some(Format::MysqlSlow) => Some(Grouper::mysql_slow()),
             Some(format @ (Format::JsonLines | Format::Xml)) => {
                 let (prefix, detected) = peek_group(lines.by_ref(), |line| line.as_ref().ok());
@@ -228,6 +235,7 @@ fn profile_events(
         explanation: Explanation::default(),
         grouper,
         initial_grouper: grouper,
+        pending_json_group: false,
         record: Vec::new(),
         active_layouts: Vec::new(),
     };
@@ -236,7 +244,32 @@ fn profile_events(
 
 enum InputItem {
     Line(RawLine),
+    Parsed(RawLine, Event),
     Boundary,
+}
+
+struct EventParser {
+    parser: Box<dyn FormatParser>,
+    schema: Schema,
+    field_index: format::FieldIndex,
+}
+
+impl EventParser {
+    fn new(parser: Box<dyn FormatParser>, schema: Schema) -> Self {
+        Self {
+            parser,
+            schema,
+            field_index: format::FieldIndex::new(),
+        }
+    }
+
+    fn parse_event(&self, text: &str, span: Span, id: usize) -> Event {
+        let record = self
+            .parser
+            .parse(text)
+            .map(|record| format::correct(&self.schema, record));
+        format::to_event_with_index(&self.schema, id, record, span, Some(&self.field_index))
+    }
 }
 
 /// Progress and cancellation (#47): an event's span end relative to
@@ -249,7 +282,7 @@ enum InputItem {
 pub struct Events {
     lines: Box<dyn Iterator<Item = io::Result<InputItem>>>,
     /// Parser and schema per schema id; a line belongs to the first one it fits (#62).
-    parsers: Vec<(Box<dyn FormatParser>, Schema)>,
+    parsers: Vec<EventParser>,
     /// CSV schemas that agree with the latest column declaration. An empty
     /// vector means the stream has not declared a layout so far.
     active_layouts: Vec<bool>,
@@ -264,6 +297,7 @@ pub struct Events {
     /// Joins pretty-printed JSON records (#182); `record` holds the lines of the open one.
     grouper: Option<Grouper>,
     initial_grouper: Option<Grouper>,
+    pending_json_group: bool,
     record: Vec<RawLine>,
 }
 
@@ -417,6 +451,24 @@ fn evidence(line: &str) -> Evidence {
 }
 
 impl Events {
+    /// Parse headers ahead of template mining for large, finite text files.
+    /// Pass the source's known byte size before consuming any events.
+    pub fn with_parse_ahead(mut self, bytes: Option<u64>) -> io::Result<Self> {
+        const MIN_FILE_BYTES: u64 = 8 * 1024 * 1024;
+        if bytes.is_some_and(|size| size >= MIN_FILE_BYTES)
+            && std::thread::available_parallelism().is_ok_and(|cores| cores.get() > 1)
+            && self.grouper.is_none()
+            && let [parser] = self.parsers.as_slice()
+            && parser.schema.format == Format::Text
+        {
+            self.lines = Box::new(parse_ahead::ParseAhead::start(
+                self.lines,
+                parser.schema.clone(),
+            )?);
+        }
+        Ok(self)
+    }
+
     fn finish_segment(&mut self) {
         self.flush();
         if self.grouper.is_some_and(|g| g.finish_at_eof()) {
@@ -429,11 +481,7 @@ impl Events {
     /// Parse a replay of the source with the same schemas and initial record boundaries.
     /// The replay starts with an empty template miner and skips discovery.
     pub fn replay(&self, input: Input) -> io::Result<(Structure, Events)> {
-        let schemas = self
-            .parsers
-            .iter()
-            .map(|(_, schema)| schema.clone())
-            .collect();
+        let schemas = self.parsers.iter().map(|p| p.schema.clone()).collect();
         profile_events(input, schemas, Grouping::Fixed(self.initial_grouper))
     }
 
@@ -509,14 +557,14 @@ impl Events {
         let text = Grouper::text(lines.iter().filter_map(RawLine::text));
         let mut span = first.span;
         span.len = last.span.offset + last.span.len - span.offset;
-        let event = self.structured(&text, span);
-        if event.schema.is_none() {
+        let Some(mut event) = self.select_schema(&text, span, self.parsers.len(), &[]) else {
             for line in lines {
                 let event = line.raw_event();
                 self.ready.push_back((vec![line], event));
             }
             return;
-        }
+        };
+        self.mine_message(&mut event);
         let first = lines.into_iter().next().unwrap();
         self.ready.push_back((vec![first], event));
     }
@@ -530,32 +578,36 @@ impl Events {
     }
 
     /// The event of a text under the first schema that fits it (exactly if possible, #91).
-    fn structured(&mut self, text: &str, span: crate::model::Span) -> Event {
-        let mut event = Event {
-            schema: None,
-            values: Vec::new(),
-            extra: Vec::new(),
-            span,
-            template: None,
-        };
-        for (id, (parser, schema)) in self.parsers.iter().enumerate() {
-            let record = parser.parse(text).map(|r| format::correct(schema, r));
-            let e = format::to_event(schema, id, record, span);
-            let exact = e.schema.is_some() && e.extra.is_empty();
-            if exact || (e.schema.is_some() && event.schema.is_none()) {
-                event = e;
+    fn select_schema(
+        &self,
+        text: &str,
+        span: Span,
+        tries: usize,
+        active_layouts: &[bool],
+    ) -> Option<Event> {
+        let mut fallback = None;
+        for (id, parser) in self.parsers.iter().enumerate().take(tries) {
+            if active_layouts.get(id) == Some(&false) {
+                continue;
             }
-            if exact {
-                break;
+            let event = parser.parse_event(text, span, id);
+            if event.schema.is_some() {
+                if event.extra.is_empty() {
+                    return Some(event);
+                }
+                fallback.get_or_insert(event);
             }
         }
+        fallback
+    }
+
+    fn mine_message(&mut self, event: &mut Event) {
         if let Some(id) = event.schema
-            && let Some(i) = self.parsers[id].1.message
+            && let Some(i) = self.parsers[id].schema.message
             && let Some(Value::Str(message)) = &event.values[i]
         {
             event.template = self.drain.add(message);
         }
-        event
     }
 }
 
@@ -564,8 +616,9 @@ impl Iterator for Events {
 
     fn next(&mut self) -> Option<Self::Item> {
         while self.ready.is_empty() {
-            let line = match self.lines.next() {
-                Some(Ok(InputItem::Line(line))) => line,
+            let (line, precomputed) = match self.lines.next() {
+                Some(Ok(InputItem::Line(line))) => (line, None),
+                Some(Ok(InputItem::Parsed(line, event))) => (line, Some(event)),
                 Some(Ok(InputItem::Boundary)) => {
                     self.finish_segment();
                     self.grouper = self.initial_grouper;
@@ -595,6 +648,15 @@ impl Iterator for Events {
                     break;
                 }
             };
+            if self.pending_json_group
+                && let Some((text, _)) = record_line(&line)
+                && !text.trim().is_empty()
+            {
+                self.pending_json_group = false;
+                self.grouper =
+                    Grouper::detect(&[text], |_| true).filter(|g| g.syntax == Syntax::Json);
+                self.initial_grouper = self.grouper;
+            }
             if self.grouper.is_some() {
                 self.group(line);
                 continue;
@@ -612,9 +674,9 @@ impl Iterator for Events {
             if let Some(directive) = text.and_then(format::csv::directive) {
                 self.active_layouts.clear();
                 self.active_layouts.extend(
-                    self.parsers.iter().map(|(_, schema)| {
-                        format::csv::matches_directive(&schema.parser, directive)
-                    }),
+                    self.parsers
+                        .iter()
+                        .map(|p| format::csv::matches_directive(&p.schema.parser, directive)),
                 );
             }
             // A line that may continue the pending event is only tried against the first
@@ -622,25 +684,13 @@ impl Iterator for Events {
             let continues =
                 self.last.is_some() && text.is_some_and(|t| evidence(t) != Evidence::None);
             let tries = if continues { 1 } else { self.parsers.len() };
-            let mut event = line.raw_event();
-            for (id, (parser, schema)) in self.parsers.iter().enumerate().take(tries) {
-                if self.active_layouts.get(id) == Some(&false) {
-                    continue;
+            let event = match precomputed {
+                Some(event) => event.schema.is_some().then_some(event),
+                None => {
+                    text.and_then(|t| self.select_schema(t, line.span, tries, &self.active_layouts))
                 }
-                let record = text
-                    .and_then(|t| parser.parse(t))
-                    .map(|r| format::correct(schema, r));
-                let e = format::to_event(schema, id, record, line.span);
-                // A schema that knows all keys wins over an earlier one that does not (#91).
-                let exact = e.schema.is_some() && e.extra.is_empty();
-                if exact || (e.schema.is_some() && event.schema.is_none()) {
-                    event = e;
-                }
-                if exact {
-                    break;
-                }
-            }
-            if event.schema.is_none() {
+            };
+            let Some(mut event) = event else {
                 // Cap the pending continuation buffer.
                 let room = self.block.len() < MAX_RECORD_LINES
                     && self.block_bytes + line.bytes.len() <= MAX_RECORD_BYTES;
@@ -652,16 +702,12 @@ impl Iterator for Events {
                     self.block.push(line);
                 } else {
                     self.flush();
+                    let event = line.raw_event();
                     self.ready.push_back((vec![line], event));
                 }
                 continue;
-            }
-            let schema = &self.parsers[event.schema.unwrap()].1;
-            if let Some(i) = schema.message
-                && let Some(Value::Str(message)) = &event.values[i]
-            {
-                event.template = self.drain.add(message);
-            }
+            };
+            self.mine_message(&mut event);
             self.flush();
             self.last = Some((vec![line], event));
         }
@@ -1337,6 +1383,35 @@ mod tests {
     }
 
     #[test]
+    fn read_ahead_preserves_text_events_and_templates_in_order() {
+        let mut data = String::new();
+        for i in 0..800 {
+            use std::fmt::Write;
+            writeln!(data, "[2026-12-04 10:00:00][INFO][app] job {i} completed").unwrap();
+            if i % 23 == 0 {
+                data.push_str("    at app.Job.run(Job.java:17)\n");
+            }
+        }
+        let run = |read_ahead, limit| {
+            let input = Input::from_reader("text", std::io::Cursor::new(data.clone())).unwrap();
+            let (structure, mut events) = discover(input).unwrap();
+            assert_eq!(structure.schemas[0].format, Format::Text);
+            if read_ahead {
+                events.lines = Box::new(
+                    parse_ahead::ParseAhead::start(events.lines, structure.schemas[0].clone())
+                        .unwrap(),
+                );
+            }
+            let mut out = Vec::new();
+            crate::output::write_events(&mut out, &structure, (&mut events).take(limit), None)
+                .unwrap();
+            (out, events.templates())
+        };
+        assert_eq!(run(false, 1), run(true, 1));
+        assert_eq!(run(false, usize::MAX), run(true, usize::MAX));
+    }
+
+    #[test]
     fn follows_a_growing_file() {
         use std::io::Write;
         let path = std::env::temp_dir().join(format!("loglens-follow-{}.log", std::process::id()));
@@ -1348,6 +1423,7 @@ mod tests {
         let (st, mut events) = follow(&path, None).unwrap();
         assert_eq!(st.schemas[0].format, Format::Logfmt);
         assert_eq!(st.source.capabilities.size, None);
+        assert_eq!(st.source.modified, None);
         // The last line is released by the idle timeout, not by a following line.
         for i in 0..10 {
             assert_eq!(events.next().unwrap().unwrap().1.span.line, i + 1);
@@ -1363,6 +1439,21 @@ mod tests {
         assert_eq!(lines[0].text(), Some("a=11 b=y"));
         drop(events);
         std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn empty_profiled_tail_groups_the_first_json_record() {
+        let path =
+            std::env::temp_dir().join(format!("loglens-empty-tail-{}.log", std::process::id()));
+        std::fs::write(&path, "").unwrap();
+        let (st, _) = run(b"{\"id\":1}\n");
+        let (_, mut events) = follow(&path, Some(st.schemas)).unwrap();
+        std::fs::write(&path, "{\n  \"id\": 2\n}\n").unwrap();
+        let (_, event) = events.next().unwrap().unwrap();
+        drop(events);
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(event.schema, Some(0));
+        assert_eq!(event.values, [Some(Value::Int(2))]);
     }
 
     #[test]

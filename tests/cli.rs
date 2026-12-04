@@ -396,6 +396,16 @@ fn schema_output_cannot_overwrite_the_input_log() {
         assert_eq!(std::fs::read(&input).unwrap(), data);
     }
 
+    let output = Command::new(env!("CARGO_BIN_EXE_loglens"))
+        .args(["parse", "-", "--schema"])
+        .arg(&input)
+        .stdin(std::fs::File::open(&input).unwrap())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(text(&output.stderr).contains("--schema points to the input log"));
+    assert_eq!(std::fs::read(&input).unwrap(), data);
+
     let schema = dir.join("schema.json");
     std::fs::write(&schema, "irrelevant old schema".repeat(1000)).unwrap();
     let output = loglens(
@@ -411,6 +421,45 @@ fn schema_output_cannot_overwrite_the_input_log() {
     let json: serde_json::Value = serde_json::from_slice(&std::fs::read(schema).unwrap()).unwrap();
     assert_eq!(json["version"], 1);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn raw_only_sidecar_round_trips_as_a_profile() {
+    let path =
+        std::env::temp_dir().join(format!("loglens-raw-profile-{}.json", std::process::id()));
+    let sidecar = path.to_str().unwrap();
+    let log = b"The sky is blue.\nHere is another sentence.\n";
+    let first = loglens(&["parse", "-", "--schema", sidecar], log);
+    let replay = loglens(&["parse", "-", "--profile", sidecar], log);
+    let export = loglens(&["export", sidecar, "--format", "regex"], b"");
+    let inspected = loglens(&["inspect", "-", "--profile", sidecar, "--explain"], b"");
+    std::fs::remove_file(path).unwrap();
+    assert!(first.status.success() && replay.status.success());
+    assert_eq!(first.stdout, replay.stdout);
+    assert_eq!(export.status.code(), Some(1));
+    assert!(text(&export.stderr).contains("no schema to export"));
+    assert!(text(&inspected.stdout).contains("taken from the profile"));
+}
+
+#[test]
+fn inspect_empty_input_explains_the_missing_sample() {
+    let out = loglens(&["inspect", "-", "--explain"], b"");
+    assert!(out.status.success());
+    let summary = text(&out.stdout);
+    assert!(summary.contains("no sample lines available for format scoring"));
+    assert!(!summary.contains("taken from the profile"));
+}
+
+#[test]
+fn adjacent_unrelated_timestamps_stay_separate() {
+    let out = loglens(
+        &["parse", "-"],
+        br#"{"birth_date":"1990-03-04","job_start":"08:15:00Z"}"#,
+    );
+    assert!(out.status.success());
+    let event: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(event["normalized"]["birth_date"]["value"], "1990-03-04");
+    assert_eq!(event["normalized"]["job_start"]["value"], "08:15:00Z");
 }
 
 #[test]

@@ -3,7 +3,7 @@
 //! Works on the first [`MAX_HEADER_TOKENS`] tokens of a line. Fields are delimited by structure
 //! (brackets, separators, a trailing `:`), not only by spaces.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::mem::{Discriminant, discriminant};
 
 use crate::format::{FormatParser, Record};
@@ -51,7 +51,7 @@ impl Token {
         match self.kind {
             Kind::Word | Kind::Sep(_) => text,
             // Padding is alignment, not value (`[    3.780077]`, #164).
-            Kind::Bracket => text[1..text.len() - 1].trim_matches(|c| blank(c as u8)),
+            Kind::Bracket => text[1..text.len() - 1].trim_matches([' ', '\t']),
             Kind::Angle => &text[1..text.len() - 1],
             Kind::Quoted => &text[1..text.len() - 1],
             Kind::Colon => &text[..text.len() - 1],
@@ -120,98 +120,109 @@ pub fn tokenize(line: &str) -> Vec<Token> {
     tokenize_until(line, |_| false)
 }
 
-/// [`tokenize`], stopping once `done` holds for the tokens so far: parsing needs no tokens
-/// after the header boundary (#338). Tokens already returned are the same as in [`tokenize`].
+/// [`tokenize`], stopping once `done` holds after resolving any compound timestamp lookahead.
+/// Tokens already returned are the same as in [`tokenize`].
 fn tokenize_until(line: &str, done: impl Fn(&[Token]) -> bool) -> Vec<Token> {
-    // A compound timestamp needs up to 7 raw tokens; read a few more than kept.
-    const LOOKAHEAD: usize = 6;
-    let b = line.as_bytes();
-    let mut raw = Vec::new();
-    let mut i = 0;
-    while i < b.len() && raw.len() < MAX_HEADER_TOKENS + LOOKAHEAD {
-        if blank(b[i]) {
-            i += 1;
-            continue;
-        }
-        let start = i;
-        let (kind, end) = match b[i] {
-            b'|' => (Kind::Sep(b'|'), i + 1),
-            b'[' if bracket_end(b, i).is_some() => (Kind::Bracket, bracket_end(b, i).unwrap()),
-            b'"' if quote_end(b, i).is_some() => (Kind::Quoted, quote_end(b, i).unwrap()),
-            b'<' if angle_end(b, i).is_some() => (Kind::Angle, angle_end(b, i).unwrap()),
-            _ => {
-                let mut end = b[i..]
-                    .iter()
-                    .position(|&c| blank(c) || c == b'|')
-                    .map_or(b.len(), |n| i + n);
-                // Python's default `LEVEL:logger:message` (#163): a leading level and the
-                // logger glued to it end at their colon.
-                let glued = raw.last().is_some_and(|t: &Token| t.end == start);
-                if let Some(n) = line[start..end].find(':')
-                    && start + n + 1 < end
-                {
-                    let head = &line[start..start + n];
-                    let logger = !head.is_empty()
-                        && head
-                            .bytes()
-                            .all(|c| c.is_ascii_alphanumeric() || b"._".contains(&c));
-                    if (raw.is_empty() && tokens::level(head).is_some()) || (glued && logger) {
-                        end = start + n + 1;
-                    }
-                }
-                let word = &line[start..end];
-                let kind = match word {
-                    "-" => Kind::Sep(b'-'),
-                    ":" => Kind::Colon,
-                    // `fe80::` is an address, not a field end.
-                    w if w.ends_with(':') && tokens::classify(w) != DataType::Ipv6 => Kind::Colon,
-                    _ => Kind::Word,
-                };
-                (kind, end)
-            }
-        };
-        raw.push(Token { kind, start, end });
-        i = end;
-    }
-    merge_timestamps(line, raw, done)
-}
-
-/// Merges runs of words that form one compound timestamp into a single word.
-fn merge_timestamps(line: &str, raw: Vec<Token>, done: impl Fn(&[Token]) -> bool) -> Vec<Token> {
+    const LOOKAHEAD: usize = tokens::MAX_COMPOUND_TOKENS - 1;
+    let mut raw = raw_tokens(line)
+        .take(MAX_HEADER_TOKENS + LOOKAHEAD)
+        .peekable();
+    let mut pending = VecDeque::with_capacity(tokens::MAX_COMPOUND_TOKENS);
     let mut out = Vec::new();
-    let mut i = 0;
-    while i < raw.len() && out.len() < MAX_HEADER_TOKENS {
-        // A comma after a timestamp is punctuation (`2026-12-02 08:00:00, Info`, #176).
-        let run: Vec<&str> = raw[i..]
-            .iter()
-            .take_while(|t| t.kind == Kind::Word)
-            .map(|t| {
-                line[t.start..t.end]
-                    .strip_suffix(',')
-                    .unwrap_or(&line[t.start..t.end])
-            })
-            .collect();
-        // Classifying is costly: only a word that lost a comma can newly be a timestamp.
-        let comma = run
-            .first()
-            .is_some_and(|w| w.len() < raw[i].end - raw[i].start);
-        let n = match tokens::compound_timestamp(&run) {
-            0 if comma && tokens::classify(run[0]) == DataType::Timestamp => 1,
-            n => n,
-        };
-        let mut token = raw[i];
-        token.end = match n {
-            0 => raw[i].end,
-            n => raw[i + n - 1].start + run[n - 1].len(),
-        };
-        let n = n.max(1);
+    let mut run = [""; tokens::MAX_COMPOUND_TOKENS];
+    let word = |t: Token| {
+        let text = &line[t.start..t.end];
+        text.strip_suffix(',').unwrap_or(text)
+    };
+    while out.len() < MAX_HEADER_TOKENS {
+        if pending.is_empty() {
+            let Some(token) = raw.next() else { break };
+            pending.push_back(token);
+        }
+        let mut token: Token = pending[0];
+        let mut used = 1;
+        if token.kind == Kind::Word {
+            let first = word(token);
+            if tokens::compound_start(first) {
+                while pending.len() < run.len() && raw.peek().is_some_and(|t| t.kind == Kind::Word)
+                {
+                    pending.push_back(raw.next().unwrap());
+                }
+                for (word_slot, &token) in run.iter_mut().zip(&pending) {
+                    *word_slot = word(token);
+                }
+                used = tokens::compound_timestamp(&run[..pending.len()]).max(1);
+            }
+            if used > 1 {
+                let last = pending[used - 1];
+                token.end = last.start + word(last).len();
+            } else if first.len() < token.end - token.start
+                && tokens::classify(first) == DataType::Timestamp
+            {
+                // A comma after a timestamp is punctuation (#176).
+                token.end = token.start + first.len();
+            }
+        }
+        pending.drain(..used);
         out.push(token);
-        i += n;
         if done(&out) {
             break;
         }
     }
     out
+}
+
+fn raw_tokens(line: &str) -> impl Iterator<Item = Token> + '_ {
+    let b = line.as_bytes();
+    let mut previous_end = 0;
+    let mut first = true;
+    std::iter::from_fn(move || {
+        let i = previous_end + b[previous_end..].iter().position(|&c| !blank(c))?;
+        let glued = !first && previous_end == i;
+        let (kind, end) = match b[i] {
+            b'|' => Some((Kind::Sep(b'|'), i + 1)),
+            b'[' => bracket_end(b, i).map(|end| (Kind::Bracket, end)),
+            b'"' => quote_end(b, i).map(|end| (Kind::Quoted, end)),
+            b'<' => angle_end(b, i).map(|end| (Kind::Angle, end)),
+            _ => None,
+        }
+        .unwrap_or_else(|| {
+            let mut end = b[i..]
+                .iter()
+                .position(|&c| blank(c) || c == b'|')
+                .map_or(b.len(), |n| i + n);
+            // Python's default `LEVEL:logger:message` (#163): a leading level and the
+            // logger glued to it end at their colon.
+            if let Some(n) = line[i..end].find(':')
+                && i + n + 1 < end
+            {
+                let head = &line[i..i + n];
+                let logger = !head.is_empty()
+                    && head
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || b"._".contains(&c));
+                if (first && tokens::level(head).is_some()) || (glued && logger) {
+                    end = i + n + 1;
+                }
+            }
+            let word = &line[i..end];
+            let kind = match word {
+                "-" => Kind::Sep(b'-'),
+                ":" => Kind::Colon,
+                // `fe80::` is an address, not a field end.
+                w if w.ends_with(':') && tokens::classify(w) != DataType::Ipv6 => Kind::Colon,
+                _ => Kind::Word,
+            };
+            (kind, end)
+        });
+        previous_end = end;
+        first = false;
+        Some(Token {
+            kind,
+            start: i,
+            end,
+        })
+    })
 }
 
 /// Where the header ends and the message begins.
@@ -863,16 +874,25 @@ impl FormatParser for TextParser {
         let tokens = tokenize_until(line, |t| self.boundary.find(t).is_some());
         let n = self.boundary.find(&tokens)?;
         let header = header_values(line, &tokens[..n], self.boundary);
-        let shapes: Vec<Shape> = header.iter().map(|&t| shape(line, t)).collect();
-        let values: Vec<&str> = header.iter().map(|t| t.value(line)).collect();
-        let targets = align_values(&self.layout.base, &shapes, &values, &self.layout.split)?;
-        let missing = |i: usize| !targets.contains(&Target::Base(i));
-        if (0..self.layout.base.len()).any(|i| missing(i) && !self.layout.optional[i]) {
-            return None;
-        }
+        // An equal-width header aligns by position, regardless of the token types.
+        let targets = if header.len() == self.layout.base.len() {
+            None
+        } else {
+            let shapes: Vec<Shape> = header.iter().map(|&t| shape(line, t)).collect();
+            let values: Vec<&str> = header.iter().map(|t| t.value(line)).collect();
+            let targets = align_values(&self.layout.base, &shapes, &values, &self.layout.split)?;
+            let missing = |i: usize| !targets.contains(&Target::Base(i));
+            if (0..self.layout.base.len()).any(|i| missing(i) && !self.layout.optional[i]) {
+                return None;
+            }
+            Some(targets)
+        };
         let field = |slot: usize, v: &str| (format!("field_{}", slot + 1), Value::Str(v.into()));
-        let mut record = Record::new();
-        for (target, token) in targets.into_iter().zip(&header) {
+        let mut record = Record::with_capacity(header.len() + 1);
+        for (i, token) in header.iter().enumerate() {
+            let target = targets
+                .as_ref()
+                .map_or(Target::Base(i), |targets| targets[i]);
             let value = token.value(line);
             let slot = self.layout.slot(target);
             match target {
@@ -1014,8 +1034,25 @@ mod tests {
         assert_eq!(toks(""), []);
         assert_eq!(toks("  \t "), []);
         assert_eq!(toks("ünï cödé:"), [(Word, "ünï"), (Colon, "cödé")]);
+        assert_eq!(toks("[ Ġĉ ]"), [(Bracket, "Ġĉ")]);
         let long = "a ".repeat(40);
         assert_eq!(tokenize(&long).len(), MAX_HEADER_TOKENS);
+    }
+
+    #[test]
+    fn bounded_tokenization_matches_full_prefix() {
+        for line in [
+            "Sun Dec 04 04:47:44 2005 UTC [app] started",
+            "2015-10-18 18:01:47,078 INFO | café",
+            "WARNING:logger:message",
+            "[a][b] <07> Info ready",
+            r#"svc "GET /a path HTTP/1.1"|200 done"#,
+        ] {
+            let all = tokenize(line);
+            for n in 1..=all.len() {
+                assert_eq!(tokenize_until(line, |tokens| tokens.len() == n), all[..n]);
+            }
+        }
     }
 
     /// Message of each line, as the parser for the discovered boundary sees it.

@@ -13,6 +13,8 @@ pub mod mysql_slow;
 pub mod syslog;
 pub mod xml;
 
+use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::mem::{Discriminant, discriminant};
 
@@ -366,7 +368,7 @@ pub fn validate(sample: &[&str], schema: &mut Schema) {
     let directive = match &schema.parser {
         ParserSpec::Csv {
             header: Some(h), ..
-        } if h.starts_with('#') => csv::Csv::from_spec(&schema.parser),
+        } if csv::directive(h).is_some() => csv::Csv::from_spec(&schema.parser),
         _ => None,
     };
     let lines: Vec<&str> = sample
@@ -831,6 +833,19 @@ fn self_describing(format: Format) -> bool {
 /// unknown to the schema go to [`Event::extra`] if the format names its fields and at least one
 /// key is known (#91); otherwise the event is raw, too.
 pub fn to_event(schema: &Schema, id: SchemaId, record: Option<Record>, span: Span) -> Event {
+    to_event_with_index(schema, id, record, span, None)
+}
+
+/// Reuse the field positions across wide records in a stream.
+pub(crate) type FieldIndex = OnceCell<HashMap<Cow<'static, str>, usize>>;
+
+pub(crate) fn to_event_with_index(
+    schema: &Schema,
+    id: SchemaId,
+    record: Option<Record>,
+    span: Span,
+    cached: Option<&FieldIndex>,
+) -> Event {
     let raw = Event {
         schema: None,
         values: Vec::new(),
@@ -843,12 +858,27 @@ pub fn to_event(schema: &Schema, id: SchemaId, record: Option<Record>, span: Spa
     };
     let mut values = vec![None; schema.fields.len()];
     let mut extra = Vec::new();
-    let index: Option<HashMap<&str, usize>> = (record.len() >= WIDE).then(|| {
+    let local;
+    let index = if record.len() < WIDE {
+        None
+    } else {
         let fields = schema.fields.iter().enumerate();
-        fields.map(|(i, f)| (f.name.as_str(), i)).collect()
-    });
+        Some(match cached {
+            Some(cached) => cached.get_or_init(|| {
+                fields
+                    .map(|(i, f)| (Cow::Owned(f.name.clone()), i))
+                    .collect()
+            }),
+            None => {
+                local = fields
+                    .map(|(i, f)| (Cow::Borrowed(f.name.as_str()), i))
+                    .collect();
+                &local
+            }
+        })
+    };
     for (key, value) in record {
-        let i = match &index {
+        let i = match index {
             Some(index) => index.get(key.as_str()).copied(),
             None => schema.fields.iter().position(|f| f.name == key),
         };
@@ -874,6 +904,33 @@ pub fn to_event(schema: &Schema, id: SchemaId, record: Option<Record>, span: Spa
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cached_wide_field_positions_keep_reordered_values_and_last_duplicate() {
+        let record: Record = (0..WIDE)
+            .map(|i| (format!("f{i}"), Value::Int(i as i64)))
+            .collect();
+        let schema = infer_schema(
+            Format::JsonLines,
+            Confidence::CERTAIN,
+            std::slice::from_ref(&record),
+        );
+        let index = FieldIndex::new();
+        let span = Span {
+            offset: 0,
+            len: 0,
+            line: 1,
+        };
+        let event = to_event_with_index(&schema, 0, Some(record.clone()), span, Some(&index));
+        assert_eq!(event.values[0], Some(Value::Int(0)));
+        let mut reordered: Record = record.into_iter().rev().collect();
+        reordered.push(("f0".into(), Value::Int(-1)));
+        let expected = to_event(&schema, 0, Some(reordered.clone()), span);
+        let event = to_event_with_index(&schema, 0, Some(reordered), span, Some(&index));
+        assert_eq!(event, expected);
+        assert_eq!(event.values[0], Some(Value::Int(-1)));
+        assert!(index.get().is_some());
+    }
 
     #[test]
     fn wide_corrections_keep_the_last_source_and_retain_entry_order() {

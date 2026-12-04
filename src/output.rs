@@ -19,7 +19,7 @@
 //! `fields` (#14): timestamps as `{"value": ISO 8601, "status": "complete" | "partial" |
 //! "supplemented"}` (see [`crate::time`]); a partial value contains only what the original has, a
 //! supplemented one names what completed it in `"from"`: `"file_mtime"` (year), `"option"`
-//! (declared zone), or the name of the time field that follows a date-only field (#167). Levels
+//! (declared zone), or `"time"` when that column follows a date-only `date` column (#167). Levels
 //! as one of
 //! `trace`, `debug`, `info`, `notice`, `warning`, `error`, `critical`, `alert`, `emergency` (#15).
 //!
@@ -282,8 +282,12 @@ fn normalized<'a>(
     ctx: &time::Context,
 ) -> Vec<(&'a str, Part<'a>)> {
     let mut out = Vec::new();
-    let text = |i: usize| match (fields.get(i), values.get(i)) {
-        (Some(f), Some(Some(Value::Str(s)))) if f.data_type == DataType::Timestamp => Some(s),
+    let time_column = |i: usize| match (fields.get(i), values.get(i)) {
+        (Some(f), Some(Some(Value::Str(s))))
+            if f.name == "time" && f.data_type == DataType::Timestamp =>
+        {
+            Some(s)
+        }
         _ => None,
     };
     for (i, (f, v)) in fields.iter().zip(values).enumerate() {
@@ -296,8 +300,9 @@ fn normalized<'a>(
             let time_only =
                 |t: &str| time::normalize(t).is_some_and(|n| n.value.get(2..3) == Some(":"));
             let mut from: Vec<&str> = Vec::new();
-            if !n.value.contains(':')
-                && let Some(t) = text(i + 1).filter(|t| time_only(t))
+            if f.name == "date"
+                && !n.value.contains(':')
+                && let Some(t) = time_column(i + 1).filter(|t| time_only(t))
                 && let Some(joined) = time::normalize_with(&format!("{s} {t}"), ctx)
             {
                 from.push(&fields[i + 1].name);
@@ -379,6 +384,7 @@ pub fn write_events_threaded(
     miner: Option<&Drain>,
 ) -> io::Result<Counts> {
     const BATCH: usize = 1024;
+    const BATCH_BYTES: u64 = 4 * 1024 * 1024;
     let ctx = timestamp_context(structure);
     std::thread::scope(|scope| {
         // Bounded towards the worker, so a slow writer holds back parsing; the way back needs
@@ -401,6 +407,7 @@ pub fn write_events_threaded(
         });
         let mut counts = Counts::default();
         let mut batch = Vec::with_capacity(BATCH);
+        let mut batch_bytes = 0u64;
         let (mut read, mut written) = (Ok(()), Ok(()));
         for item in events {
             let (lines, e) = match item {
@@ -411,20 +418,24 @@ pub fn write_events_threaded(
                     break;
                 }
             };
-            match e.schema {
-                Some(_) => counts.structured += 1,
-                None => counts.raw += 1,
-            }
-            batch.push((lines, e));
-            if batch.len() == BATCH {
+            if batch.len() == BATCH
+                || (!batch.is_empty() && batch_bytes.saturating_add(e.span.len) > BATCH_BYTES)
+            {
                 if jobs.send(std::mem::take(&mut batch)).is_err() {
                     break;
                 }
+                batch_bytes = 0;
                 written = done.try_iter().try_for_each(|buf| out.write_all(&buf));
                 if written.is_err() {
                     break;
                 }
             }
+            match e.schema {
+                Some(_) => counts.structured += 1,
+                None => counts.raw += 1,
+            }
+            batch_bytes = batch_bytes.saturating_add(e.span.len);
+            batch.push((lines, e));
         }
         if written.is_ok() && !batch.is_empty() {
             let _ = jobs.send(batch);

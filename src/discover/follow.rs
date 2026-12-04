@@ -8,7 +8,7 @@ use std::time::Duration;
 use super::{Events, InputItem, discover, with_schemas};
 use crate::input::{Input, follow_reader, open_follow_file, unsupported_follow_input};
 use crate::lines::{DEFAULT_MAX_LINE_LEN, Lines};
-use crate::model::{Compression, Schema, Structure};
+use crate::model::{Compression, Format, Schema, Structure};
 
 /// After this long without a new line, a followed file is idle and the last event is complete.
 /// ponytail: continuation lines written later than this become raw events; adapt it if real
@@ -47,12 +47,20 @@ fn follow_file(
         return Err(unsupported_follow_input());
     }
     let encoding = input.encoding;
+    let empty = input.source.capabilities.size == Some(0);
     let (mut structure, mut events) = match profile {
         Some(schemas) => with_schemas(input, schemas)?,
         None => discover(input)?,
     };
+    events.pending_json_group = empty
+        && structure
+            .schemas
+            .first()
+            .is_some_and(|s| s.format == Format::JsonLines);
     // The size grows; progress would only be misleading.
     structure.source.capabilities.size = None;
+    // The startup date cannot supply years for future events.
+    structure.source.modified = None;
     let (tx, rx) = sync_channel(FOLLOW_QUEUE_LINES);
     let (stop, cancelled) = channel();
     file.rewind()?;

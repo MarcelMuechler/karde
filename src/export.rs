@@ -9,6 +9,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::format::access::{COMBINED_PARTS, MAX_PARTS};
+use crate::format::csv::directive;
 use crate::model::{
     DataType, FieldSource, Format, ParserSpec, Schema, TextBoundary, TextColumn, TokenKind,
 };
@@ -297,7 +298,8 @@ fn vrl(schema: &Schema) -> Result<Export, String> {
 }
 
 fn csv(b: &mut Builder, delimiter: char, names: &[String], header: Option<&str>) -> String {
-    let whitespace = delimiter == ' ' && header.is_some_and(|h| h.starts_with('#'));
+    let declared = header.and_then(directive).is_some();
+    let whitespace = delimiter == ' ' && declared;
     let d = escape(delimiter);
     let cell = if whitespace {
         r#""(?:[^"]|"")*"|[^ \t"]+"#.to_string()
@@ -339,7 +341,7 @@ fn csv(b: &mut Builder, delimiter: char, names: &[String], header: Option<&str>)
     b.note("quoted values keep their quotes and doubled quotes");
     b.note("empty cells are captured as empty instead of being missing");
     match header {
-        Some(h) if h.starts_with('#') => {
+        Some(_) if declared => {
             b.note("the missing-value marker `-` is captured");
         }
         Some(_) => b.note("the header row matches too; skip the first line"),

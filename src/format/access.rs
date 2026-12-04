@@ -113,7 +113,13 @@ impl FormatParser for AccessLog {
         push("user", value(2));
         push("time", value(3));
         push("request", value(4));
-        if let [method, path, protocol] = value(4).split(' ').collect::<Vec<_>>()[..] {
+        let mut request = value(4).split(' ');
+        if let (Some(method), Some(path), Some(protocol), None) = (
+            request.next(),
+            request.next(),
+            request.next(),
+            request.next(),
+        ) {
             push("method", method);
             push("path", path);
             push("protocol", protocol);
@@ -182,6 +188,8 @@ mod tests {
         let odd = keys(r#"1.2.3.4 - - [10/Oct/2000:13:55:37 -0700] "\x16\x03" 400 0"#).unwrap();
         assert!(odd.iter().any(|(k, v)| k == "request" && v == r"\x16\x03"));
         assert!(!odd.iter().any(|(k, _)| k == "method"));
+        let long = keys(r#"1.2.3.4 - - [t] "GET / HTTP/1.1 extra" 400 0"#).unwrap();
+        assert!(!long.iter().any(|(k, _)| k == "method"));
         // Appended fields keep their position (#186).
         let timed =
             keys(r#"1.2.3.4 - - [t] "GET / HTTP/1.1" 200 12 "-" "ua" 0.042 "vhost a""#).unwrap();
