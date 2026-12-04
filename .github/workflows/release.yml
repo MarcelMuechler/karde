@@ -36,10 +36,13 @@ jobs:
         include:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-musl
+            arch: X64
           - os: macos-latest
             target: aarch64-apple-darwin
+            arch: ARM64
           - os: windows-latest
             target: x86_64-pc-windows-msvc
+            arch: X64
             ext: .exe
     runs-on: ${{ matrix.os }}
     permissions:
@@ -58,8 +61,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          pkgid=$(cargo pkgid --locked)
+          version=${pkgid##*#}
+          version=${version##*@}
+          test "$GITHUB_REF_NAME" = "v$version"
+          binary="target/${{ matrix.target }}/release/loglens${{ matrix.ext }}"
+          if [[ "$RUNNER_ARCH" = "${{ matrix.arch }}" ]]; then
+            test "$("$binary" --version | tr -d '\r')" = "loglens $version"
+            "$binary" --help >/dev/null
+          fi
           name="loglens-${GITHUB_REF_NAME}-${{ matrix.target }}${{ matrix.ext }}"
-          cp "target/${{ matrix.target }}/release/loglens${{ matrix.ext }}" "$name"
+          cp "$binary" "$name"
           test "$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
           gh release upload "$GITHUB_REF_NAME" "$name" --repo "$GITHUB_REPOSITORY" --clobber
 
@@ -69,6 +81,32 @@ jobs:
     permissions:
       contents: write
     steps:
-      - env:
+      - shell: bash
+        env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
+        run: |
+          prefix="loglens-$GITHUB_REF_NAME"
+          names=(
+            "$prefix-aarch64-apple-darwin"
+            "$prefix-x86_64-pc-windows-msvc.exe"
+            "$prefix-x86_64-unknown-linux-musl"
+          )
+          metadata=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft,assets)
+          jq -e --args '
+            .isDraft and
+            ([.assets[] | select(.name != "SHA256SUMS") | .name] | sort) ==
+            ($ARGS.positional | sort)
+          ' -- "${names[@]}" <<< "$metadata" >/dev/null
+
+          cd "$(mktemp -d)"
+          for name in "${names[@]}"; do
+            digest=$(jq -er --arg name "$name" '
+              .assets[] | select(.name == $name and .state == "uploaded" and .size > 0) |
+              .digest | select(type == "string" and test("^sha256:[a-f0-9]{64}$"))
+            ' <<< "$metadata")
+            gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern "$name"
+            printf '%s  %s\n' "${digest#sha256:}" "$name" >> SHA256SUMS
+          done
+          sha256sum --check --strict SHA256SUMS
+          gh release upload "$GITHUB_REF_NAME" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false

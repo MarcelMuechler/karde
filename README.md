@@ -62,6 +62,9 @@ Or download a binary for Linux, macOS or Windows from the
 [releases](https://github.com/MarcelMuechler/loglens/releases). As a library, depend on
 `loglens-rs` and `use loglens::…`.
 
+When a release includes `SHA256SUMS`, download it alongside the binaries and verify them
+with `sha256sum --check SHA256SUMS`.
+
 ## Scope
 
 | Part | Responsibility |
