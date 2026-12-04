@@ -241,9 +241,11 @@ fn has_evidence(d: &Detection, rest: &[&str]) -> bool {
 /// schema parses are grouped by [`layout`] and each group, largest first, is detected on its
 /// own with the same thresholds; a text schema also needs evidence besides the shape the group
 /// was selected by ([`has_evidence`], #153). A file in one format gets one
-/// schema as before.
-pub fn detect_all(sample: &[&str]) -> (Vec<Detection>, Vec<(Format, f32)>) {
+/// schema as before. The flag tells whether the schemas come from groups only, because no format
+/// fits the whole sample (#336).
+pub fn detect_all(sample: &[&str]) -> (Vec<Detection>, Vec<(Format, f32)>, bool) {
     let (first, scores) = detect_explained(sample);
+    let whole = first.is_some();
     let mut found: Vec<Detection> = first.into_iter().collect();
     let parsed = |found: &[Detection], l: &str| found.iter().any(|d| d.parser.parse(l).is_some());
     let rest = |found: &[Detection]| -> Vec<&str> {
@@ -279,7 +281,8 @@ pub fn detect_all(sample: &[&str]) -> (Vec<Detection>, Vec<(Format, f32)>) {
             found.push(d);
         }
     }
-    (found, scores)
+    let mixed = !whole && !found.is_empty();
+    (found, scores, mixed)
 }
 
 /// Why a field has its type (#48): how often it occurs in the sample, values that fit the
