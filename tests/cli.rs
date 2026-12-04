@@ -103,6 +103,59 @@ fn usage_errors_exit_2_and_io_errors_exit_1() {
 }
 
 #[test]
+fn malformed_profiles_report_the_path_before_emitting_events() {
+    let path = std::env::temp_dir().join(format!(
+        "loglens-invalid-profile-{}.json",
+        std::process::id()
+    ));
+    let log = golden("w3c.log");
+    let mut invalid: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(golden("w3c.schema.json")).unwrap()).unwrap();
+    invalid["schemas"][0]["parser"]["delimiter"] = serde_json::json!("||");
+    for (profile, diagnostic) in [
+        ("{".to_string(), "EOF while parsing an object"),
+        (invalid.to_string(), "delimiter"),
+    ] {
+        std::fs::write(&path, profile).unwrap();
+        let out = loglens(
+            &[
+                "parse",
+                log.to_str().unwrap(),
+                "--profile",
+                path.to_str().unwrap(),
+            ],
+            b"",
+        );
+        assert_eq!(out.status.code(), Some(1));
+        assert!(out.stdout.is_empty());
+        let message = text(&out.stderr);
+        assert!(message.contains(path.file_name().unwrap().to_str().unwrap()));
+        assert!(message.contains(diagnostic), "{message}");
+    }
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn corrupt_compressed_input_fails_without_emitting_events() {
+    let out = loglens(&["parse", "-"], &[0x1f, 0x8b, 8, 0, 1, 2]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert!(text(&out.stderr).starts_with("loglens: "));
+}
+
+#[test]
+fn unsupported_mysql_export_explains_the_multiline_limitation() {
+    let schema = golden("mysql-slow.schema.json");
+    let export = loglens(
+        &["export", schema.to_str().unwrap(), "--format", "regex"],
+        b"",
+    );
+    assert_eq!(export.status.code(), Some(1));
+    assert!(export.stdout.is_empty());
+    assert!(text(&export.stderr).contains("MySQL slow-query records span multiple lines"));
+}
+
+#[test]
 fn end_of_options_allows_a_dash_prefixed_input_path() {
     let dir = std::env::temp_dir().join(format!("loglens-dash-path-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
