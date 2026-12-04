@@ -17,6 +17,17 @@ The benchmark runs them first (no download needed) and compares with `corpus-bas
 | RA | Raw accuracy: EA and the raw/structured decision agrees |
 | XA | Exact accuracy: RA and, for structured events, every expected field value is among the detected header fields and the message equals |
 
+The benchmark compares strict exact accuracy (SXA) separately against `corpus-strict-baseline.tsv`.
+SXA requires exactly one event on the annotated line span, the correct raw decision, and the same
+message and ordered field values for structured events. Each present value is consumed once. A
+compound timestamp can match one annotation or a consecutive run of its parts. Extra fields,
+including non-text values and out-of-schema keys, fail the check. Missing optional fields occupy
+no position. The annotations cover normalized values and their order.
+
+Fixtures whose first `truth.jsonl` record declares `"fields_complete": false` participate in EA,
+RA and XA. The Log4j XML, Logcat and pretty-printed JSON annotations use this flag because they
+list a subset of the expected header values.
+
 `mixed` mixes two text layouts and JSON (#62). `prose`, `code` and
 `commas` are negative examples without log structure: every line must stay raw.
 

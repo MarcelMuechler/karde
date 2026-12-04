@@ -1,4 +1,4 @@
-{"description": "pretty-printed JSON: a top-level array of records over several lines, records containing brackets in strings (#182)"}
+{"description": "pretty-printed JSON: a top-level array of records over several lines, records containing brackets in strings (#182)", "fields_complete": false}
 {"lines": [1, 1], "raw": true}
 {"lines": [2, 2], "raw": false, "fields": ["2026-12-02T08:00:00Z"], "message": "slow query \"]\""}
 {"lines": [3, 11], "raw": false, "fields": ["2026-12-02T08:00:01Z"], "message": "upstream timeout {after 3 retries}"}
