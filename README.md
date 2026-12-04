@@ -32,6 +32,8 @@ skips writing the schema.
 The schema document is also a profile: it holds a declarative description of the parser, so files
 of the same format can be parsed without discovery, or exported as a regex, a Grok pattern or a Vector (VRL) program
 (differences to loglens' own parsing are reported as notes).
+For a profile with more than one schema, pass `--schema-id 1` to export the second schema.
+The zero-based index is the same `schema` ID used in JSONL events.
 
 The output contract (event keys, schema document, versioning and compatibility) is documented in
 [`src/output.rs`](src/output.rs).
