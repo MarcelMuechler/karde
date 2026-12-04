@@ -1,4 +1,4 @@
-{"description": "Android logcat -v threadtime: a 4-digit pid follows a year-less timestamp (#174)"}
+{"description": "Android logcat -v threadtime: a 4-digit pid follows a year-less timestamp (#174)", "fields_complete": false}
 {"lines": [1, 1], "raw": false, "fields": ["12-02 08:00:00.874", "1568", "9226"], "message": "Heartbeat from node-4"}
 {"lines": [2, 2], "raw": false, "fields": ["12-02 08:00:01.123", "8357", "3832"], "message": "Processing payment id=3158"}
 {"lines": [3, 3], "raw": false, "fields": ["12-02 08:00:02.433", "2283", "8133"], "message": "Loaded 2423 node entries"}
