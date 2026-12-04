@@ -137,3 +137,31 @@ compared with the previous one on the same machine (`target/perf-last.tsv`). Syn
 (`syn-*`, #109) cover what Loghub lacks: optional fields, wide records, random words, long lines;
 their bytes are generated from a fixed seed before timing and identified by a hash. Timings are not
 checked in CI because shared runners are too noisy.
+
+### Regular-file CLI scaling
+
+On Linux with Python 3 and GNU time, run the file benchmark from the checkout:
+
+```sh
+python3 benchmarks/perf-files.py --sizes-mib 1 --repetitions 1 > /tmp/loglens-smoke.json
+python3 benchmarks/perf-files.py --directory ./target > /tmp/loglens-files.json
+```
+
+The driver builds the locked release CLI. By default it measures 10 MiB, 100 MiB and 1 GiB
+three times. It keeps one temporary file at a time in the selected directory. Choose that
+directory on the filesystem you want to measure. File creation warms the OS cache, and the
+driver leaves cache management to the host. Input generation and the build happen outside the
+timed runs. `--timeout` caps each CLI invocation at 300 seconds by default. The largest
+accepted size is 4096 MiB, and the driver checks free space before generating the files.
+
+Each run launches a fresh process for `inspect`, `parse` or `parse --params`. The two
+workloads use one stable route or a distinct alphabetic route per line. The inspector reports
+how many templates the miner retained under its normal limits. The driver validates the
+inspector's event count and counts JSONL records through a bounded pipe.
+
+The JSON report includes the revision, toolchain, input hash, exact CLI arguments, repetition,
+CPU and wall time, input throughput and peak RSS from GNU time. The wall time includes
+streaming output to the line counter. The reported input throughput uses one file size per
+command, even for the two-pass replay in `parse --params`. Compare runs with matching input
+hashes and the same machine and storage settings. Use `--time-command` if GNU time is installed
+outside `/usr/bin/time`.
