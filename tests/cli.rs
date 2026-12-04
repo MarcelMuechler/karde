@@ -502,7 +502,11 @@ another free line\n{\"ts\":\"2026-12-01T09:47:11Z\",\"msg\":\"x\"}\n";
         summary.contains("format:  mixed, no format fits most lines"),
         "{summary}"
     );
-    assert!(summary.contains("schema 0: jsonl"), "{summary}");
+    // Each schema is checked on its own lines (#343), not on the other formats' lines.
+    assert!(
+        summary.contains("schema 0: jsonl (confidence 1.00)"),
+        "{summary}"
+    );
     assert!(!summary.contains("held-out"), "{summary}");
     // A file in one format keeps its summary.
     let out = loglens(&["inspect", golden("jsonl.log").to_str().unwrap()], b"");
