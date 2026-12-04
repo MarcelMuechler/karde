@@ -1,0 +1,21 @@
+Archiv geladen aus /var/übernahme/{{7102}}/schicht/{{982}}.json
+Archiv geladen aus /var/übernahme/{{80003}}/schicht/{{3156}}.json
+Archiv geladen aus /var/übernahme/{{992}}/schicht/{{20}}.json
+Abruf beendet https://storage.example/übernahme?offset={{91}}&limit=250&offset={{17}}&view=raw%2Ftext
+Abruf beendet https://storage.example/übernahme?offset={{17002}}&limit=250&offset={{5}}&view=raw%2Ftext
+Abruf beendet https://storage.example/übernahme?offset={{92}}&limit=250&offset={{701}}&view=raw%2Ftext
+Kopie gespeichert aus C:\Übernahme\abschnitt\{{4412}}.csv
+Kopie gespeichert aus C:\Übernahme\abschnitt\{{58}}.csv
+Kopie gespeichert aus C:\Übernahme\abschnitt\{{816}}.csv
+Identität geprüft person="{{Zoë \"van Dijk\"}}"; ohne Fehler
+Identität geprüft person="{{Łukasz Żółć}}"; ohne Fehler
+Identität geprüft person="{{李 小龍}}"; ohne Fehler
+Vorgang bestätigt queue[{{831}}] auf Spur session/{{1568}}
+Vorgang bestätigt queue[{{97}}] auf Spur session/{{702}}
+Vorgang bestätigt queue[{{45213}}] auf Spur session/{{13}}
+Sammlung abgelegt in "{{/var/übernahme/monat märz.csv}}" heute
+Sammlung abgelegt in "{{/var/übernahme/monat mai.csv}}" heute
+Sammlung abgelegt in "{{/var/übernahme/monat juni.csv}}" heute
+Feste Anzeige lautet mode(24) und label="immer gültig"
+Feste Anzeige lautet mode(24) und label="immer gültig"
+Feste Anzeige lautet mode(24) und label="immer gültig"

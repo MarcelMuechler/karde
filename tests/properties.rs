@@ -8,11 +8,12 @@
 //! - every event fits the structure (`Structure::check`);
 //! - the schema document is a profile that reproduces the same events (#13).
 
+use std::cell::Cell;
 use std::fs;
-use std::io::Cursor;
+use std::io::{self, Cursor, Write};
 use std::path::Path;
 
-use loglens::discover::{discover, with_schema};
+use loglens::discover::{discover, with_schemas};
 use loglens::input::Input;
 use loglens::model::Event;
 use loglens::{output, profile};
@@ -162,10 +163,10 @@ fn check(data: Vec<u8>) {
         assert_eq!(structure.check(event), Ok(()), "{event:?}");
     }
     let doc = output::schema(&structure);
-    if structure.schemas.len() == 1 {
-        let schema = profile::read(&doc).unwrap();
+    if structure.schemas.len() <= 1 {
+        let schemas = profile::read_all(&doc).unwrap();
         let input = Input::from_reader("prop", Cursor::new(data)).unwrap();
-        let (structure, events) = with_schema(input, schema).unwrap();
+        let (structure, events) = with_schemas(input, schemas).unwrap();
         let again: Vec<_> = events
             .map(|r| {
                 let (lines, e) = r.unwrap();
@@ -231,4 +232,29 @@ fn threaded_writer_matches_the_plain_one() {
         run(true, None).1.iter().filter(|&&b| b == b'\n').count(),
         3000
     );
+}
+
+#[test]
+fn large_events_reach_the_writer_before_the_entire_input_is_read() {
+    struct ClosedOutput;
+    impl Write for ClosedOutput {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::BrokenPipe.into())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    const LINES: usize = 64;
+    let data = ("x".repeat(512 * 1024 - 1) + "\n").repeat(LINES);
+    let input = Input::from_reader("large", Cursor::new(data.into_bytes())).unwrap();
+    let (structure, events) = with_schemas(input, Vec::new()).unwrap();
+    let consumed = Cell::new(0);
+    let events = events.inspect(|_| consumed.set(consumed.get() + 1));
+    let error =
+        output::write_events_threaded(&mut ClosedOutput, &structure, events, None).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
+    assert!(consumed.get() < LINES);
 }

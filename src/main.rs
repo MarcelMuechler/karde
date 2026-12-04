@@ -204,6 +204,12 @@ fn export(args: &Args) -> io::Result<()> {
         }
     };
     let schemas = read_profile(args.file)?;
+    if schemas.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "the profile has no schema to export",
+        ));
+    }
     let id = args.schema_id.unwrap_or(0);
     let schema = schemas.get(id).ok_or_else(|| {
         io::Error::new(
@@ -269,7 +275,13 @@ fn open_input(args: &Args, input_file: Option<File>) -> io::Result<(Input, Optio
         };
         (Input::from_file(path, file)?, source)
     } else {
-        (Input::open(path)?, None)
+        // Windows pipes may have no file identity.
+        let source = if args.schema.is_some() && path == Path::new("-") {
+            Handle::stdin().ok()
+        } else {
+            None
+        };
+        (Input::open(path)?, source)
     };
     Ok((input, source))
 }
@@ -351,7 +363,8 @@ fn parse(args: &Args) -> io::Result<()> {
         .transpose()?;
     let profile = args.profile.map(read_profile).transpose()?;
     let (first, mut structure, mut events, source) = if let Some(replay) = &mut replay {
-        let (_, mut first, _) = open(args, Some(replay.pass()?), profile)?;
+        let (Structure { source, .. }, first, _) = open(args, Some(replay.pass()?), profile)?;
+        let mut first = first.with_parse_ahead(source.capabilities.size)?;
         for item in &mut first {
             item?;
         }
@@ -373,6 +386,9 @@ fn parse(args: &Args) -> io::Result<()> {
             )
         })?;
         structure.source.time_zone = Some(zone);
+    }
+    if args.command == "parse" {
+        events = events.with_parse_ahead(structure.source.capabilities.size)?;
     }
     // A profile can parse a pipe immediately. Deliver those events, and followed
     // events, without waiting to fill the regular file output buffer.
@@ -492,32 +508,41 @@ fn inspect(args: &Args) -> io::Result<()> {
         writeln!(out, "  {note}")?;
     }
     if args.explain {
-        write!(out, "{}", explain(&structure, events.explanation()))?;
+        write!(
+            out,
+            "{}",
+            explain(&structure, events.explanation(), args.profile.is_some())
+        )?;
     }
     Ok(())
 }
 
-fn explain(st: &Structure, e: &Explanation) -> String {
+fn explain(st: &Structure, e: &Explanation, from_profile: bool) -> String {
     let mut s = String::from("\nwhy this format:\n");
-    if args_from_profile(e) {
+    if from_profile {
         return s + "  taken from the profile, not discovered\n";
     }
-    let scores: Vec<String> = e
-        .scores
-        .iter()
-        .map(|(f, sc)| format!("{} {sc:.2}", output::format_name(*f)))
-        .collect();
-    s += &format!(
-        "  share of sample lines each format parses: {}\n",
-        scores.join(", ")
-    );
-    s += "  a known format needs >= 0.90 and a lead of 0.10 over the next; otherwise the header\n";
-    s += "  structure of a text log is discovered; below 0.90 everything stays raw\n";
+    if !e.scores.is_empty() {
+        let scores: Vec<String> = e
+            .scores
+            .iter()
+            .map(|(f, sc)| format!("{} {sc:.2}", output::format_name(*f)))
+            .collect();
+        s += &format!(
+            "  share of sample lines each format parses: {}\n",
+            scores.join(", ")
+        );
+        s += "  a known format needs >= 0.90 and a lead of 0.10 over the next; otherwise the header\n";
+        s += "  structure of a text log is discovered; below 0.90 everything stays raw\n";
+    }
     if e.excluded > 0 {
         s += &format!(
             "  {} sample lines left out: invalid in the encoding or over the analysis limit (kept raw)\n",
             e.excluded
         );
+    }
+    if e.scores.is_empty() {
+        return s + "  no sample lines available for format scoring\n";
     }
     if let Some(v) = st.schemas.first().and_then(|sc| sc.validation) {
         s += &format!(
@@ -556,10 +581,6 @@ fn explain(st: &Structure, e: &Explanation) -> String {
         s += "\n";
     }
     s
-}
-
-fn args_from_profile(e: &Explanation) -> bool {
-    e.scores.is_empty() && e.fields.is_empty()
 }
 
 fn quoted(values: &[String]) -> String {

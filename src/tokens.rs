@@ -445,6 +445,16 @@ fn compact_date_time(t: &str) -> bool {
         && loose_time(time)
 }
 
+/// Maximum lookahead needed for a compound timestamp.
+pub(crate) const MAX_COMPOUND_TOKENS: usize = 7;
+
+/// Every compound timestamp starts with a digit, month or weekday.
+pub(crate) fn compound_start(first: &str) -> bool {
+    first.starts_with(|c: char| c.is_ascii_digit())
+        || month(first).is_some()
+        || WEEKDAYS.contains(&first)
+}
+
 /// Number of leading tokens that together form one timestamp, or 0 (#41).
 ///
 /// `[weekday] (month day | date) time [year] [zone]`, e.g. `Jun 14 15:16:01`,
@@ -457,10 +467,7 @@ pub fn compound_timestamp(tokens: &[&str]) -> usize {
     let Some(first) = tokens.first() else {
         return 0;
     };
-    if !first.starts_with(|c: char| c.is_ascii_digit())
-        && month(first).is_none()
-        && !WEEKDAYS.contains(first)
-    {
+    if !compound_start(first) {
         return 0;
     }
     let mut i = usize::from(tokens.first().is_some_and(|t| WEEKDAYS.contains(t)));

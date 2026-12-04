@@ -1,0 +1,484 @@
+diff --git a/src/drain.rs b/src/drain.rs
+index d98983e..f457c14 100644
+--- a/src/drain.rs
++++ b/src/drain.rs
+@@ -10,0 +11 @@
++mod lexical;
+@@ -13,0 +15 @@ mod quoted;
++use lexical::Candidates;
+@@ -145,0 +148 @@ struct Unit<'a> {
++    candidates: Candidates,
+@@ -225,0 +229,4 @@ fn units(message: &str) -> Vec<Unit<'_>> {
++                candidates: Candidates::whole(
++                    0..span(words[i], words[i + n - 1]).len(),
++                    DataType::Timestamp,
++                ),
+@@ -231 +238 @@ fn units(message: &str) -> Vec<Unit<'_>> {
+-        if quote_aware && quoted::complete(word).is_some() {
++        if quote_aware && let Some(range) = quoted::complete(word) {
+@@ -236,0 +244 @@ fn units(message: &str) -> Vec<Unit<'_>> {
++                candidates: Candidates::Quoted(range),
+@@ -254 +262 @@ fn units(message: &str) -> Vec<Unit<'_>> {
+-                ty: inner_ty,
++                ty: inner_ty.clone(),
+@@ -256,0 +265 @@ fn units(message: &str) -> Vec<Unit<'_>> {
++                candidates: Candidates::whole(value, inner_ty),
+@@ -274,0 +284,6 @@ fn units(message: &str) -> Vec<Unit<'_>> {
++        let candidates = match &slot {
++            Slot::Keyed(key) => Candidates::whole(key.len()..word.len(), ty.clone()),
++            Slot::Param => lexical::structured(word, &ty)
++                .unwrap_or_else(|| Candidates::whole(0..word.len(), ty.clone())),
++            _ => lexical::structured(word, &ty).unwrap_or_default(),
++        };
+@@ -279,0 +295 @@ fn units(message: &str) -> Vec<Unit<'_>> {
++            candidates,
+@@ -689 +705 @@ impl Drain {
+-                    if shape.observe(&units[*position].text) {
++                    if shape.observe(&units[*position].text, &units[*position].candidates) {
+@@ -741 +757 @@ impl Drain {
+-                        let shape = Projection::new(&unit.text, &unit.ty)?;
++                        let shape = Projection::new(&unit.text, &unit.candidates)?;
+@@ -795 +811 @@ impl Drain {
+-                shape.push_ranges(text, start, &mut out)?;
++                shape.push_ranges(text, &unit.candidates, start, &mut out)?;
+@@ -817 +833,10 @@ impl Drain {
+-                    let range = quoted::matching(text, pre, post)?;
++                    let Candidates::Quoted(range) = &unit.candidates else {
++                        return None;
++                    };
++                    if !text.starts_with(pre.as_str())
++                        || !text.ends_with(post.as_str())
++                        || range.start != pre.len()
++                        || range.end != text.len() - post.len()
++                    {
++                        return None;
++                    }
+@@ -825 +850,6 @@ impl Drain {
+-                    out.push(start + pre.len()..end - post.len());
++                    let expected = pre.len()..text.len() - post.len();
++                    let range = match &unit.candidates {
++                        Candidates::Single((range, _)) if *range == expected => range,
++                        _ => &expected,
++                    };
++                    out.push(start + range.start..start + range.end);
+diff --git a/src/drain/lexical.rs b/src/drain/lexical.rs
+new file mode 100644
+index 0000000..2e8ba68
+--- /dev/null
++++ b/src/drain/lexical.rs
+@@ -0,0 +1,130 @@
++//! Candidate spans inside an original unit. Gaps preserve literal fragments.
++
++use std::ops::Range;
++
++use super::is_label;
++use crate::model::DataType;
++use crate::tokens;
++
++#[derive(Debug, Clone, Default)]
++pub(super) enum Candidates {
++    #[default]
++    None,
++    Single(Parameter),
++    Quoted(Range<usize>),
++    Structured(Vec<Parameter>),
++}
++
++impl Candidates {
++    pub(super) fn whole(range: Range<usize>, kind: DataType) -> Self {
++        Self::Single((range, kind))
++    }
++}
++
++pub(super) fn structured(text: &str, format: &DataType) -> Option<Candidates> {
++    let parts = match format {
++        DataType::Path => path_parameters(text),
++        DataType::Url => query_parameters(text),
++        // A plain word: only `host[address]` has subspans.
++        DataType::String if text.ends_with([']', ',', ';', ':']) => host_address(text),
++        _ => None,
++    }?;
++    Some(Candidates::Structured(parts))
++}
++
++pub(super) type Parameter = (Range<usize>, DataType);
++pub(super) const MAX_PARAMETERS: usize = 16;
++
++fn typed(value: &str) -> Option<DataType> {
++    let kind = tokens::classify(value);
++    matches!(kind, DataType::Int | DataType::Timestamp | DataType::Uuid).then_some(kind)
++}
++
++pub(super) fn path_parameters(path: &str) -> Option<Vec<Parameter>> {
++    let root = if path.starts_with('/') && !path.contains('\\') {
++        1
++    } else if matches!(path.as_bytes(), [drive, b':', b'\\' | b'/', ..] if drive.is_ascii_alphabetic())
++    {
++        3
++    } else {
++        return None;
++    };
++    let separator = char::from(path.as_bytes()[root - 1]);
++    let other_separator = if separator == '/' { '\\' } else { '/' };
++    let rest = &path[root..];
++    if rest.contains(other_separator) {
++        return None;
++    }
++    let mut offset = root;
++    let mut anchor = false;
++    let mut parameters = Vec::new();
++    for component in rest.split(separator) {
++        if matches!(component, "" | "." | "..") {
++            return None;
++        }
++        let value = typed(component)
++            .map(|kind| (component.len(), kind))
++            .or_else(|| {
++                let (stem, extension) = component.rsplit_once('.')?;
++                if extension.is_empty() || !extension.bytes().all(|c| c.is_ascii_alphabetic()) {
++                    return None;
++                }
++                Some((stem.len(), typed(stem)?))
++            });
++        if let Some((len, kind)) = value {
++            if parameters.len() == MAX_PARAMETERS {
++                return None;
++            }
++            parameters.push((offset..offset + len, kind));
++        } else {
++            anchor = true;
++        }
++        offset += component.len() + 1;
++    }
++    // Require a shared path component beyond a slash, drive or extension.
++    (anchor
++        && parameters
++            .iter()
++            .any(|(span, _)| span.start > root || path[span.end..].starts_with(separator)))
++    .then_some(parameters)
++}
++
++fn query_parameters(url: &str) -> Option<Vec<Parameter>> {
++    let (base, query) = url.split_once('?')?;
++    if !base.contains("://") || url.contains('#') {
++        return None;
++    }
++    let mut offset = base.len() + 1;
++    let mut values = Vec::new();
++    for entry in query.split('&') {
++        let (key, value) = entry.split_once('=')?;
++        if !is_label(key) || value.is_empty() || value.contains('=') {
++            return None;
++        }
++        if let Some(kind) = typed(value) {
++            let start = offset + key.len() + 1;
++            values.push((start..start + value.len(), kind));
++            if values.len() > MAX_PARAMETERS {
++                return None;
++            }
++        }
++        offset += entry.len() + 1;
++    }
++    (!values.is_empty()).then_some(values)
++}
++
++/// Postfix's `host[address]` (#342): host name and address of a word like
++/// `mail.example.com[10.0.0.9]`, optionally followed by `,` / `;` / `:`.
++fn host_address(text: &str) -> Option<Vec<Parameter>> {
++    let body = text.trim_end_matches([',', ';', ':']);
++    let (host, address) = body.strip_suffix(']')?.split_once('[')?;
++    let kind = tokens::classify(address);
++    let host_ok = !host.is_empty() && !host.contains(['[', ']']);
++    (host_ok && matches!(kind, DataType::Ipv4 | DataType::Ipv6)).then(|| {
++        let start = host.len() + 1;
++        vec![
++            (0..host.len(), DataType::String),
++            (start..start + address.len(), kind),
++        ]
++    })
++}
+diff --git a/src/drain/projection.rs b/src/drain/projection.rs
+index 4fc6ad7..4aa4efc 100644
+--- a/src/drain/projection.rs
++++ b/src/drain/projection.rs
+@@ -6 +6 @@ use std::ops::Range;
+-use super::is_label;
++use super::lexical::{Candidates, MAX_PARAMETERS};
+@@ -8,98 +7,0 @@ use crate::model::{DataType, TemplateToken};
+-use crate::tokens;
+-
+-type Parameter = (Range<usize>, DataType);
+-const MAX_PARAMETERS: usize = 16;
+-
+-fn typed(value: &str) -> Option<DataType> {
+-    let kind = tokens::classify(value);
+-    matches!(kind, DataType::Int | DataType::Timestamp | DataType::Uuid).then_some(kind)
+-}
+-
+-fn path_parameters(path: &str) -> Option<Vec<Parameter>> {
+-    let root = if path.starts_with('/') && !path.contains('\\') {
+-        1
+-    } else if matches!(path.as_bytes(), [drive, b':', b'\\' | b'/', ..] if drive.is_ascii_alphabetic())
+-    {
+-        3
+-    } else {
+-        return None;
+-    };
+-    let separator = char::from(path.as_bytes()[root - 1]);
+-    let other_separator = if separator == '/' { '\\' } else { '/' };
+-    let rest = &path[root..];
+-    if rest.contains(other_separator) {
+-        return None;
+-    }
+-    let mut offset = root;
+-    let mut anchor = false;
+-    let mut parameters = Vec::new();
+-    for component in rest.split(separator) {
+-        if matches!(component, "" | "." | "..") {
+-            return None;
+-        }
+-        let value = typed(component)
+-            .map(|kind| (component.len(), kind))
+-            .or_else(|| {
+-                let (stem, extension) = component.rsplit_once('.')?;
+-                if extension.is_empty() || !extension.bytes().all(|c| c.is_ascii_alphabetic()) {
+-                    return None;
+-                }
+-                Some((stem.len(), typed(stem)?))
+-            });
+-        if let Some((len, kind)) = value {
+-            if parameters.len() == MAX_PARAMETERS {
+-                return None;
+-            }
+-            parameters.push((offset..offset + len, kind));
+-        } else {
+-            anchor = true;
+-        }
+-        offset += component.len() + 1;
+-    }
+-    // Require a shared path component beyond a slash, drive or extension.
+-    (anchor
+-        && parameters
+-            .iter()
+-            .any(|(span, _)| span.start > root || path[span.end..].starts_with(separator)))
+-    .then_some(parameters)
+-}
+-
+-fn query_parameters(url: &str) -> Option<Vec<Parameter>> {
+-    let (base, query) = url.split_once('?')?;
+-    if !base.contains("://") || url.contains('#') {
+-        return None;
+-    }
+-    let mut offset = base.len() + 1;
+-    let mut values = Vec::new();
+-    for entry in query.split('&') {
+-        let (key, value) = entry.split_once('=')?;
+-        if !is_label(key) || value.is_empty() || value.contains('=') {
+-            return None;
+-        }
+-        if let Some(kind) = typed(value) {
+-            let start = offset + key.len() + 1;
+-            values.push((start..start + value.len(), kind));
+-            if values.len() > MAX_PARAMETERS {
+-                return None;
+-            }
+-        }
+-        offset += entry.len() + 1;
+-    }
+-    (!values.is_empty()).then_some(values)
+-}
+-
+-/// Postfix's `host[address]` (#342): host name and address of a word like
+-/// `mail.example.com[10.0.0.9]`, optionally followed by `,` / `;` / `:`.
+-fn host_address(text: &str) -> Option<Vec<Parameter>> {
+-    let body = text.trim_end_matches([',', ';', ':']);
+-    let (host, address) = body.strip_suffix(']')?.split_once('[')?;
+-    let kind = tokens::classify(address);
+-    let host_ok = !host.is_empty() && !host.contains(['[', ']']);
+-    (host_ok && matches!(kind, DataType::Ipv4 | DataType::Ipv6)).then(|| {
+-        let start = host.len() + 1;
+-        vec![
+-            (0..host.len(), DataType::String),
+-            (start..start + address.len(), kind),
+-        ]
+-    })
+-}
+@@ -117 +18,0 @@ pub(super) struct Projection {
+-    format: DataType,
+@@ -122,3 +23,7 @@ impl Projection {
+-    pub(super) fn new(text: &str, format: &DataType) -> Option<Self> {
+-        let parameters = Self::candidates(text, format)?
+-            .into_iter()
++    pub(super) fn new(text: &str, candidates: &Candidates) -> Option<Self> {
++        let Candidates::Structured(parts) = candidates else {
++            return None;
++        };
++        let parameters = parts
++            .iter()
++            .cloned()
+@@ -133 +37,0 @@ impl Projection {
+-            format: format.clone(),
+@@ -138,10 +41,0 @@ impl Projection {
+-    fn candidates(text: &str, format: &DataType) -> Option<Vec<Parameter>> {
+-        match format {
+-            DataType::Path => path_parameters(text),
+-            DataType::Url => query_parameters(text),
+-            // A plain word: only `host[address]` has subspans.
+-            DataType::String if text.ends_with([']', ',', ';', ':']) => host_address(text),
+-            _ => None,
+-        }
+-    }
+-
+@@ -156,2 +49,0 @@ impl Projection {
+-    /// Reuse the observed literal boundaries. Each delimiter is outside the
+-    /// allowed value syntax, so the first match identifies the end of the value.
+@@ -160,0 +53 @@ impl Projection {
++        candidates: &Candidates,
+@@ -163,5 +56,5 @@ impl Projection {
+-        if text == self.sample {
+-            for (i, parameter) in self.parameters.iter().enumerate() {
+-                visit(i, parameter, parameter.range.clone())?;
+-            }
+-            return Some(());
++        let Candidates::Structured(parts) = candidates else {
++            return None;
++        };
++        if parts.len() != self.parameters.len() {
++            return None;
+@@ -169,29 +62,6 @@ impl Projection {
+-        let mut sample_offset = 0;
+-        let mut rest = text;
+-        for (i, parameter) in self.parameters.iter().enumerate() {
+-            rest = rest.strip_prefix(&self.sample[sample_offset..parameter.range.start])?;
+-            let next_start = self
+-                .parameters
+-                .get(i + 1)
+-                .map_or(self.sample.len(), |next| next.range.start);
+-            let boundary = &self.sample[parameter.range.end..next_start];
+-            let value = if boundary.is_empty() {
+-                rest
+-            } else {
+-                rest.split_once(boundary)?.0
+-            };
+-            if value != &self.sample[parameter.range.clone()] {
+-                let ambiguous = match self.format {
+-                    DataType::Path => value.contains(['/', '\\']),
+-                    DataType::String => value.is_empty() || value.contains(['[', ']', ' ']),
+-                    _ => value.contains(['&', '#', '=']),
+-                };
+-                let kind = match (&self.format, &parameter.kind) {
+-                    // Any host name; the address keeps its family.
+-                    (DataType::String, DataType::String) => Some(DataType::String),
+-                    (DataType::String, _) => Some(tokens::classify(value)),
+-                    _ => typed(value),
+-                };
+-                if ambiguous || kind.as_ref() != Some(&parameter.kind) {
+-                    return None;
+-                }
++        let (mut sample_end, mut end) = (0, 0);
++        for (i, (expected, (range, kind))) in self.parameters.iter().zip(parts).enumerate() {
++            if &expected.kind != kind
++                || self.sample[sample_end..expected.range.start] != text[end..range.start]
++            {
++                return None;
+@@ -199,4 +69,3 @@ impl Projection {
+-            let start = text.len() - rest.len();
+-            visit(i, parameter, start..start + value.len())?;
+-            rest = &rest[value.len()..];
+-            sample_offset = parameter.range.end;
++            visit(i, expected, range.clone())?;
++            sample_end = expected.range.end;
++            end = range.end;
+@@ -204 +73 @@ impl Projection {
+-        (rest == &self.sample[sample_offset..]).then_some(())
++        (self.sample[sample_end..] == text[end..]).then_some(())
+@@ -207 +76 @@ impl Projection {
+-    pub(super) fn observe(&mut self, text: &str) -> bool {
++    pub(super) fn observe(&mut self, text: &str, candidates: &Candidates) -> bool {
+@@ -213 +82 @@ impl Projection {
+-            .visit_ranges(text, |i, expected, found| {
++            .visit_ranges(text, candidates, |i, expected, found| {
+@@ -229,0 +99 @@ impl Projection {
++        candidates: &Candidates,
+@@ -233 +103 @@ impl Projection {
+-        self.visit_ranges(text, |_, parameter, range| {
++        self.visit_ranges(text, candidates, |_, parameter, range| {
+@@ -261,0 +132,18 @@ mod tests {
++    use crate::drain::lexical::{path_parameters, structured};
++
++    fn new(text: &str, ty: &DataType) -> Option<Projection> {
++        Projection::new(text, &structured(text, ty)?)
++    }
++
++    fn observe(projection: &mut Projection, text: &str, ty: &DataType) -> bool {
++        projection.observe(text, &structured(text, ty).unwrap_or_default())
++    }
++
++    fn ranges(
++        projection: &Projection,
++        text: &str,
++        ty: &DataType,
++        out: &mut Vec<Range<usize>>,
++    ) -> Option<()> {
++        projection.push_ranges(text, &structured(text, ty).unwrap_or_default(), 0, out)
++    }
+@@ -265,2 +153,6 @@ mod tests {
+-        let mut p = Projection::new("unknown[10.0.0.5]", &DataType::String).unwrap();
+-        assert!(p.observe("mail.example.com[10.0.0.9]"));
++        let mut p = new("unknown[10.0.0.5]", &DataType::String).unwrap();
++        assert!(observe(
++            &mut p,
++            "mail.example.com[10.0.0.9]",
++            &DataType::String
++        ));
+@@ -279 +171 @@ mod tests {
+-        p.push_ranges("a.b[10.1.2.3]", 0, &mut out).unwrap();
++        ranges(&p, "a.b[10.1.2.3]", &DataType::String, &mut out).unwrap();
+@@ -282,3 +174,3 @@ mod tests {
+-        assert!(!p.observe("x[abc]"));
+-        assert!(Projection::new("[10.0.0.5]", &DataType::String).is_none());
+-        assert!(Projection::new("unknown[x]", &DataType::String).is_none());
++        assert!(!observe(&mut p, "x[abc]", &DataType::String));
++        assert!(new("[10.0.0.5]", &DataType::String).is_none());
++        assert!(new("unknown[x]", &DataType::String).is_none());
+@@ -291,2 +183,2 @@ mod tests {
+-        let mut projection = Projection::new(a, &DataType::Url).unwrap();
+-        assert!(projection.observe(a));
++        let mut projection = new(a, &DataType::Url).unwrap();
++        assert!(observe(&mut projection, a, &DataType::Url));
+@@ -294 +186 @@ mod tests {
+-        assert!(projection.observe(b));
++        assert!(observe(&mut projection, b, &DataType::Url));
+@@ -297 +189 @@ mod tests {
+-        projection.push_ranges(b, 0, &mut values).unwrap();
++        ranges(&projection, b, &DataType::Url, &mut values).unwrap();
+@@ -306 +198,6 @@ mod tests {
+-            projection.push_ranges(&b.replace("limit=5", "limit=6"), 0, &mut Vec::new()),
++            ranges(
++                &projection,
++                &b.replace("limit=5", "limit=6"),
++                &DataType::Url,
++                &mut Vec::new()
++            ),
+@@ -309,2 +206,10 @@ mod tests {
+-        assert!(!projection.observe(&b.replace("raw%20text", "raw%2Ftext")));
+-        assert!(!projection.observe(&b.replace("21", "21&extra=42")));
++        assert!(!observe(
++            &mut projection,
++            &b.replace("raw%20text", "raw%2Ftext"),
++            &DataType::Url
++        ));
++        assert!(!observe(
++            &mut projection,
++            &b.replace("21", "21&extra=42"),
++            &DataType::Url
++        ));
+@@ -325,2 +230,6 @@ mod tests {
+-        let mut projection = Projection::new(path, &DataType::Path).unwrap();
+-        assert!(!projection.observe(r"C:\archive\v2\2026/03/15.log"));
++        let mut projection = new(path, &DataType::Path).unwrap();
++        assert!(!observe(
++            &mut projection,
++            r"C:\archive\v2\2026/03/15.log",
++            &DataType::Path
++        ));

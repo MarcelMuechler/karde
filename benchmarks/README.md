@@ -145,11 +145,12 @@ false.
 cargo run --release --example perf      # needs benchmarks/data (fetch-loghub.sh)
 ```
 
-Per Loghub-2.0 dataset, the 2k file repeated 25 times (≈ 50k lines) runs through the engine like
-`loglens parse` (JSON Lines into a sink): throughput (MB/s, thousand events/s), time until the
-first event (sampling + discovery), and order stability: the 2k file and a deterministically
-shuffled copy must give the same format and fields (`stable`); `tpl` is the share of template
-texts both runs have in common. Peak RSS is printed for the whole run (Linux). Each run is
+Per Loghub-2.0 dataset, the 2k file repeated 25 times (≈ 50k lines) runs through discovery,
+template mining and threaded JSON Lines output into a sink. The report shows throughput
+(MB/s, thousand events/s), time until the first event (sampling + discovery), and order stability.
+The 2k file and a deterministically shuffled copy must give the same format and fields
+(`stable`). The `tpl` column gives the share of template texts both runs have in common.
+Peak RSS is printed for the whole run (Linux). Each run is
 compared with the previous one on the same machine (`target/perf-last.tsv`). Synthetic workloads
 (`syn-*`, #109) cover what Loghub lacks: optional fields, wide records, random words, long lines;
 their bytes are generated from a fixed seed before timing and identified by a hash. Timings are not
@@ -182,3 +183,6 @@ streaming output to the line counter. The reported input throughput uses one fil
 command, even for the two-pass replay in `parse --params`. Compare runs with matching input
 hashes and the same machine and storage settings. Use `--time-command` if GNU time is installed
 outside `/usr/bin/time`.
+
+The regular-file benchmark includes header read-ahead for eligible text files. To compare on
+two Linux CPU cores, run the driver under `taskset -c 0,1`, using two available physical cores.

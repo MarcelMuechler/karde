@@ -190,6 +190,32 @@ fn w3c_export_matches_whitespace_delimited_records() {
 }
 
 #[test]
+fn ordinary_csv_header_can_start_with_hash() {
+    let data = b"#id,status,message\n1,-,connected\n2,200,closed\n3,404,missing\n";
+    let input = Input::from_reader("x", &data[..]).unwrap();
+    let (structure, mut events) = discover(input).unwrap();
+    assert_eq!(events.next().unwrap().unwrap().1.schema, None);
+    let (lines, event) = events.next().unwrap().unwrap();
+    assert_eq!(
+        loglens::output::event(&structure, &lines, &event)["fields"]["status"],
+        "-"
+    );
+    let exported = export(&structure.schemas[0], Dialect::Regex).unwrap();
+    assert!(
+        exported
+            .limitations
+            .iter()
+            .any(|note| note.contains("header row matches"))
+    );
+    assert!(
+        !exported
+            .limitations
+            .iter()
+            .any(|note| note.contains("missing-value marker"))
+    );
+}
+
+#[test]
 fn csv_capture_names_remain_unique_after_normalization() {
     let data = b"user-id,user_id,user_id_2\n1,2,3\n4,5,6\n";
     let input = Input::from_reader("x", &data[..]).unwrap();

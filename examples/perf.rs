@@ -5,8 +5,8 @@
 //! cargo run --release --example perf
 //! ```
 //!
-//! Per dataset the 2k file is repeated [`REPEAT`] times in memory and run through the engine
-//! exactly like `loglens parse` (discovery, template mining, JSON Lines into a sink):
+//! Per dataset the 2k file is repeated [`REPEAT`] times in memory and run through discovery,
+//! template mining and threaded JSON Lines output into a sink:
 //! - **MB/s**, **kEv/s**: input bytes and events per second
 //! - **first ms**: time until the first event is available (sampling and discovery)
 //! - **stable**: run on the 2k file and on a shuffled copy; `yes` if format and fields are
@@ -53,7 +53,7 @@ fn run(data: Vec<u8>) -> Timing {
         None,
     )
     .unwrap();
-    // As `loglens parse` writes a file (#338).
+    // The CLI uses the same writer. Header read-ahead for large text files needs a file size.
     let rest =
         output::write_events_threaded(&mut io::sink(), &structure, &mut events, None).unwrap();
     counts.structured += rest.structured;

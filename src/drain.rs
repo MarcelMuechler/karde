@@ -110,27 +110,55 @@ impl TypeCounts {
     }
 }
 
-/// One position of a template.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Slot {
-    Literal(String),
+/// One position of a template. Units borrow text until a template needs to retain it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Slot<T = String> {
+    Literal(T),
     Param,
     /// `key=<param>` or `key:<param>`: the key (with its separator) stays, the value varies
     /// (`uid=0`, `rhost=10.0.0.1`).
-    Keyed(String),
+    Keyed(T),
     /// `prefix<param>suffix`: a typed value in punctuation (`[<param>]`, `<param>,`).
-    Wrapped(String, String),
-    Quoted(String, String),
+    Wrapped(T, T),
+    Quoted(T, T),
 }
 
-impl Slot {
-    fn literal_bytes(&self) -> usize {
+impl<T: AsRef<str>> Slot<T> {
+    fn borrowed(&self) -> Slot<&str> {
         match self {
-            Self::Literal(text) | Self::Keyed(text) => text.len(),
-            Self::Wrapped(prefix, suffix) | Self::Quoted(prefix, suffix) => {
-                prefix.len() + suffix.len()
-            }
-            Self::Param => 0,
+            Self::Literal(text) => Slot::Literal(text.as_ref()),
+            Self::Param => Slot::Param,
+            Self::Keyed(key) => Slot::Keyed(key.as_ref()),
+            Self::Wrapped(pre, post) => Slot::Wrapped(pre.as_ref(), post.as_ref()),
+            Self::Quoted(pre, post) => Slot::Quoted(pre.as_ref(), post.as_ref()),
+        }
+    }
+
+    fn literal_bytes(&self) -> usize {
+        match self.borrowed() {
+            Slot::Literal(text) | Slot::Keyed(text) => text.len(),
+            Slot::Wrapped(pre, post) | Slot::Quoted(pre, post) => pre.len() + post.len(),
+            Slot::Param => 0,
+        }
+    }
+}
+
+impl<'a> Slot<&'a str> {
+    fn owned(self) -> Slot {
+        match self {
+            Self::Literal(text) => Slot::Literal(text.into()),
+            Self::Param => Slot::Param,
+            Self::Keyed(key) => Slot::Keyed(key.into()),
+            Self::Wrapped(pre, post) => Slot::Wrapped(pre.into(), post.into()),
+            Self::Quoted(pre, post) => Slot::Quoted(pre.into(), post.into()),
+        }
+    }
+
+    fn key(self) -> Option<&'a str> {
+        match self {
+            Self::Literal(text) => key_value(text).map(|(key, _)| key),
+            Self::Keyed(key) => Some(key),
+            _ => None,
         }
     }
 }
@@ -138,9 +166,9 @@ impl Slot {
 /// A message unit: usually one whitespace token, a compound timestamp is one unit.
 #[derive(Debug, Clone)]
 struct Unit<'a> {
-    text: std::borrow::Cow<'a, str>,
+    text: Cow<'a, str>,
     ty: DataType,
-    slot: Slot,
+    slot: Slot<&'a str>,
     /// Byte range in the message.
     span: Range<usize>,
 }
@@ -216,7 +244,8 @@ fn units(message: &str) -> Vec<Unit<'_>> {
     let mut out = Vec::with_capacity(words.len());
     let mut i = 0;
     while i < words.len() {
-        let n = tokens::compound_timestamp(&words[i..words.len().min(i + 7)]);
+        let n =
+            tokens::compound_timestamp(&words[i..words.len().min(i + tokens::MAX_COMPOUND_TOKENS)]);
         if n > 1 {
             out.push(Unit {
                 text: words[i..i + n].join(" ").into(),
@@ -232,7 +261,7 @@ fn units(message: &str) -> Vec<Unit<'_>> {
             out.push(Unit {
                 text: word.into(),
                 ty: DataType::String,
-                slot: Slot::Literal(word.into()),
+                slot: Slot::Literal(word),
                 span: span(word, word),
             });
             i += 1;
@@ -252,25 +281,23 @@ fn units(message: &str) -> Vec<Unit<'_>> {
             out.push(Unit {
                 text: word.into(),
                 ty: inner_ty,
-                slot: Slot::Wrapped(word[..value.start].into(), word[value.end..].into()),
+                slot: Slot::Wrapped(&word[..value.start], &word[value.end..]),
                 span: span(word, word),
             });
             i += 1;
             continue;
         }
-        let slot = match key_value(word) {
-            _ if ty != DataType::String => Slot::Param,
-            Some((key, value))
-                if tokens::classify(value) != DataType::String
-                    || value.bytes().any(|b| b.is_ascii_digit()) =>
-            {
-                Slot::Keyed(key.into())
+        let (slot, ty) = if ty != DataType::String {
+            (Slot::Param, ty)
+        } else if let Some((key, value)) = key_value(word) {
+            let ty = tokens::classify(value);
+            if ty != DataType::String || has_digit(value) {
+                (Slot::Keyed(key), ty)
+            } else {
+                (Slot::Literal(word), ty)
             }
-            _ => Slot::Literal(word.into()),
-        };
-        let ty = match (&slot, key_value(word)) {
-            (Slot::Keyed(_), Some((_, value))) => tokens::classify(value),
-            _ => ty,
+        } else {
+            (Slot::Literal(word), ty)
         };
         out.push(Unit {
             text: word.into(),
@@ -284,43 +311,41 @@ fn units(message: &str) -> Vec<Unit<'_>> {
 }
 
 /// Slot after a template slot meets a unit: equal stays, same key keeps the key, else parameter.
-fn merge(slot: &Slot, unit: &Unit) -> Slot {
-    let key = |s: &Slot, text: &str| match s {
-        Slot::Keyed(k) => Some(k.clone()),
-        Slot::Literal(_) => key_value(text).map(|(k, _)| k.to_string()),
-        Slot::Param | Slot::Wrapped(..) | Slot::Quoted(..) => None,
-    };
-    if slot == &unit.slot {
-        return slot.clone();
+fn merge<'a>(slot: Slot<&'a str>, unit: &'a Unit<'_>) -> Slot<&'a str> {
+    if slot == unit.slot {
+        return slot;
     }
-    if let (Slot::Literal(a), Slot::Literal(b)) = (slot, &unit.slot)
+    if let (Slot::Literal(a), Slot::Literal(b)) = (slot, unit.slot)
         && let Some((prefix, suffix)) = quoted::shared(a, b)
     {
-        return Slot::Quoted(prefix.into(), suffix.into());
+        return Slot::Quoted(prefix, suffix);
     }
-    match (slot, &unit.slot) {
+    if matches!(
+        (slot, unit.slot),
+        (Slot::Literal(_), _) | (Slot::Keyed(_), Slot::Literal(_))
+    ) && let Some(key) = slot.key()
+        && unit.slot.key() == Some(key)
+    {
+        return Slot::Keyed(key);
+    }
+    match (slot, unit.slot) {
         (Slot::Quoted(prefix, suffix), _)
             if quoted::matching(&unit.text, prefix, suffix).is_some() =>
         {
-            slot.clone()
-        }
-        (Slot::Literal(a), _) | (Slot::Keyed(_), Slot::Literal(a))
-            if key(slot, a).is_some() && key(slot, a) == key(&unit.slot, &unit.text) =>
-        {
-            Slot::Keyed(key(slot, a).unwrap())
+            slot
         }
         // Differing words in the same punctuation (`[ldap]`, `[nis]`): the punctuation stays
         // literal, as for typed values (#98).
         (Slot::Literal(a), Slot::Literal(b)) => match wrapper(a, b) {
-            Some((pre, post)) => Slot::Wrapped(pre.into(), post.into()),
+            Some((pre, post)) => Slot::Wrapped(pre, post),
             None => Slot::Param,
         },
         (Slot::Wrapped(pre, post), _)
             if unit.text.len() > pre.len() + post.len()
-                && unit.text.starts_with(pre.as_str())
-                && unit.text.ends_with(post.as_str()) =>
+                && unit.text.starts_with(pre)
+                && unit.text.ends_with(post) =>
         {
-            slot.clone()
+            slot
         }
         _ => Slot::Param,
     }
@@ -328,8 +353,8 @@ fn merge(slot: &Slot, unit: &Unit) -> Slot {
 
 /// `merge(slot, unit) == slot` for literals and keys, without allocating: it runs for every
 /// position of every template in a group (#151).
-fn keeps(slot: &Slot, unit: &Unit) -> bool {
-    match (slot, &unit.slot) {
+fn keeps(slot: Slot<&str>, unit: &Unit) -> bool {
+    match (slot, unit.slot) {
         (a, b) if a == b => true,
         (Slot::Keyed(k), Slot::Literal(_)) => {
             key_value(&unit.text).is_some_and(|(key, _)| key == k)
@@ -354,17 +379,14 @@ fn wrapper<'a>(a: &'a str, b: &str) -> Option<(&'a str, &'a str)> {
             return Some((prefix, ")"));
         }
     }
-    let punct = |c: char| "[](){},;:'\"".contains(c);
-    let common = |x: &str, y: &str| -> usize {
-        x.chars()
-            .zip(y.chars())
-            .take_while(|(c, d)| c == d && punct(*c))
-            .map(|(c, _)| c.len_utf8())
-            .sum()
-    };
-    let pre = common(a, b);
-    let rev = |s: &str| s.chars().rev().collect::<String>();
-    let post = common(&rev(&a[pre..]), &rev(&b[pre..]));
+    let same_punct = |(a, b): &(u8, u8)| a == b && b"[](){},;:'\"".contains(a);
+    let pre = a.bytes().zip(b.bytes()).take_while(same_punct).count();
+    let post = a[pre..]
+        .bytes()
+        .rev()
+        .zip(b[pre..].bytes().rev())
+        .take_while(same_punct)
+        .count();
     let (inner_a, inner_b) = (&a[pre..a.len() - post], &b[pre..b.len() - post]);
     (pre + post > 0 && !inner_a.is_empty() && !inner_b.is_empty() && inner_a != inner_b)
         .then(|| (&a[..pre], &a[a.len() - post..]))
@@ -465,26 +487,25 @@ impl Cluster {
     /// parameter count (Drain prefers the more general template on ties).
     /// With `strict`, templates whose literal words differ too much have similarity 0.
     fn similarity(&self, units: &[Unit], strict: bool) -> (f32, usize) {
-        let equal = self
-            .slots
-            .iter()
-            .zip(units)
-            .filter(|(s, u)| match s {
-                Slot::Param | Slot::Wrapped(..) | Slot::Quoted(..) => false,
-                _ => keeps(s, u),
-            })
-            .count();
-        let params = self.slots.iter().filter(|s| **s == Slot::Param).count();
-        let differ = |(s, u): &(&Slot, &Unit)| match (s, &u.slot) {
-            // Values of the same key are no differing words.
-            (Slot::Literal(a), Slot::Literal(b)) => {
-                let key = |w| key_value(w).map(|(k, _)| k);
-                a != b && !has_digit(a) && !has_digit(b) && (key(a).is_none() || key(a) != key(b))
+        let (mut equal, mut params, mut differing) = (0, 0, 0);
+        for (slot, unit) in self.slots.iter().zip(units) {
+            let slot = slot.borrowed();
+            match (slot, unit.slot) {
+                (Slot::Param, _) => params += 1,
+                (Slot::Wrapped(..) | Slot::Quoted(..), _) => {}
+                _ if keeps(slot, unit) => equal += 1,
+                (Slot::Literal(a), Slot::Literal(b)) if strict => {
+                    // Values of the same key are no differing words.
+                    differing += usize::from(
+                        !has_digit(a)
+                            && !has_digit(b)
+                            && slot.key().is_none_or(|key| unit.slot.key() != Some(key)),
+                    );
+                }
+                (Slot::Keyed(_), Slot::Keyed(_)) if strict => differing += 1,
+                _ => {}
             }
-            (Slot::Keyed(a), Slot::Keyed(b)) => a != b,
-            _ => false,
-        };
-        let differing = self.slots.iter().zip(units).filter(differ).count();
+        }
         if strict && (equal as f32) < LITERAL_SIMILARITY * (equal + differing) as f32 {
             return (0.0, params);
         }
@@ -502,7 +523,7 @@ impl Cluster {
                 .zip(units)
                 .zip(&self.types)
                 .all(|((s, u), t)| {
-                    *s == u.slot
+                    s.borrowed() == u.slot
                         && (!matches!(s, Slot::Param | Slot::Wrapped(..) | Slot::Quoted(..))
                             || discriminant(&t.get()) == discriminant(&u.ty))
                 })
@@ -529,7 +550,7 @@ fn posting(position: usize, keyed: bool, word: &str) -> u64 {
     h.finish()
 }
 
-fn slot_posting(position: usize, slot: &Slot) -> Option<u64> {
+fn slot_posting(position: usize, slot: Slot<&str>) -> Option<u64> {
     match slot {
         Slot::Literal(w) => Some(posting(position, false, w)),
         Slot::Keyed(k) => Some(posting(position, true, k)),
@@ -557,7 +578,8 @@ impl Group {
     }
 
     fn add_posting(&mut self, id: usize, position: usize, slot: &Slot) {
-        if let (Some(index), Some(key)) = (&mut self.index, slot_posting(position, slot)) {
+        if let (Some(index), Some(key)) = (&mut self.index, slot_posting(position, slot.borrowed()))
+        {
             index.entry(key).or_default().push(id as u32);
         }
     }
@@ -577,7 +599,7 @@ impl Group {
         let mut out = Vec::new();
         for (i, unit) in units.iter().enumerate().skip(PREFIX) {
             // Like `keeps`: an equal slot, or a key that stays for a literal `key=word`.
-            let equal = slot_posting(i, &unit.slot);
+            let equal = slot_posting(i, unit.slot);
             let key = match &unit.slot {
                 Slot::Literal(w) => key_value(w).map(|(k, _)| posting(i, true, k)),
                 _ => None,
@@ -619,10 +641,10 @@ fn key_token(unit: &Unit) -> String {
             &unit.text[range.end..]
         );
     }
-    match &unit.slot {
-        Slot::Literal(t) if !has_digit(t) => t.clone(),
+    match unit.slot {
+        Slot::Literal(t) if !has_digit(t) => t.into(),
         // A word before `:` may as well be a host name that varies (`wpad:80`).
-        Slot::Keyed(k) if k.ends_with('=') => k.clone(),
+        Slot::Keyed(k) if k.ends_with('=') => k.into(),
         _ => "<*>".into(),
     }
 }
@@ -657,9 +679,10 @@ impl Drain {
         );
         // Looked up, not inserted: only a new cluster creates a group, so keys of messages
         // rejected at the template limit do not accumulate (#76).
-        let candidates = self.groups.get(&key).map(|g| g.candidates(&units));
+        let existing = self.groups.get(&key);
+        let candidates = existing.map(|g| g.candidates(&units));
         let group = candidates.as_deref().unwrap_or_default();
-        let strict = self.groups.get(&key).is_none_or(|g| g.ids.len() < VARYING);
+        let strict = existing.is_none_or(|g| g.ids.len() < VARYING);
         let best = group
             .iter()
             .filter(|&&id| self.clusters[id].endpoint_families_fit(&units))
@@ -694,11 +717,12 @@ impl Drain {
                     }
                 });
                 for (i, (slot, unit)) in cluster.slots.iter_mut().zip(&units).enumerate() {
-                    let merged = merge(slot, unit);
-                    if merged != *slot {
+                    let current = slot.borrowed();
+                    let merged = merge(current, unit);
+                    if merged != current {
                         self.literal_bytes =
                             self.literal_bytes - slot.literal_bytes() + merged.literal_bytes();
-                        *slot = merged;
+                        *slot = merged.owned();
                         if i >= PREFIX {
                             group.add_posting(id, i, slot);
                         }
@@ -750,7 +774,7 @@ impl Drain {
                 self.slots += units.len();
                 self.literal_bytes += bytes;
                 self.clusters.push(Cluster {
-                    slots: units.iter().map(|u| u.slot.clone()).collect(),
+                    slots: units.iter().map(|u| u.slot.owned()).collect(),
                     types: vec![TypeCounts::default(); units.len()],
                     endpoints,
                     projections,
@@ -1093,6 +1117,7 @@ mod tests {
         assert_eq!(text(&d.templates()[0]), "lookup in <*> failed");
         assert_eq!(wrapper("(a)", "(b)"), Some(("(", ")")));
         assert_eq!(wrapper("(a)", "(b),"), Some(("(", "")));
+        assert_eq!(wrapper("[größer]", "[kürzer]"), Some(("[", "]")));
         assert_eq!(wrapper("[a]", "[a]"), None);
         assert_eq!(wrapper("[]", "[x]"), None);
         assert_eq!(wrapper("a", "b"), None);
@@ -1443,11 +1468,7 @@ mod tests {
         for a in &units {
             for b in &units {
                 if matches!(a.slot, Slot::Literal(_) | Slot::Keyed(_)) {
-                    assert_eq!(
-                        keeps(&a.slot, b),
-                        merge(&a.slot, b) == a.slot,
-                        "{a:?} {b:?}"
-                    );
+                    assert_eq!(keeps(a.slot, b), merge(a.slot, b) == a.slot, "{a:?} {b:?}");
                 }
             }
         }

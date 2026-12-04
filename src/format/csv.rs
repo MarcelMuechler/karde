@@ -17,7 +17,7 @@ pub struct Csv {
     delimiter: char,
     /// Column names: from the header row, else `field_1`, `field_2`, ….
     names: Vec<String>,
-    /// The header row itself; it is no event and stays raw. A directive header (`#…`) makes
+    /// The header row itself; it is no event and stays raw. A recognized directive header makes
     /// every `#` line a non-record and `-` an empty value.
     header: Option<String>,
 }
@@ -186,10 +186,6 @@ impl Csv {
         })
     }
 
-    fn directive(&self) -> bool {
-        self.header.as_deref().is_some_and(|h| h.starts_with('#'))
-    }
-
     pub fn from_spec(spec: &ParserSpec) -> Option<Self> {
         let ParserSpec::Csv {
             delimiter,
@@ -224,6 +220,12 @@ pub(crate) struct Directive<'a> {
     columns: &'a str,
 }
 
+impl Directive<'_> {
+    fn matches(self, observed: Directive<'_>, delimiter: char, names: &[String]) -> bool {
+        self.marker == observed.marker && directive_names(observed.columns, delimiter) == names
+    }
+}
+
 pub(crate) fn directive(line: &str) -> Option<Directive<'_>> {
     ["#Fields:", "#fields\t"].into_iter().find_map(|marker| {
         Some(Directive {
@@ -254,10 +256,7 @@ pub(crate) fn matches_directive(spec: &ParserSpec, observed: Directive<'_>) -> b
     header
         .as_deref()
         .and_then(directive)
-        .is_none_or(|expected| {
-            expected.marker == observed.marker
-                && directive_names(observed.columns, *delimiter) == *names
-        })
+        .is_none_or(|expected| expected.matches(observed, *delimiter, names))
 }
 
 /// Keep data belonging to this layout when the sample contains several declared sections.
@@ -275,8 +274,7 @@ pub(crate) fn declared_records<'a>(
         .copied()
         .filter(|line| {
             if let Some(observed) = directive(line) {
-                matches = expected.marker == observed.marker
-                    && directive_names(observed.columns, delimiter) == names;
+                matches = expected.matches(observed, delimiter, names);
             }
             matches && !line.starts_with('#') && !line.trim().is_empty()
         })
@@ -332,19 +330,18 @@ impl FormatParser for Csv {
 
     /// Empty cells are missing fields; all values are text, their type is inferred later.
     fn parse(&self, line: &str) -> Option<Record> {
-        if self.header.as_deref() == Some(line) || (self.directive() && line.starts_with('#')) {
+        let header = self.header.as_deref();
+        let directive = header.and_then(directive);
+        if header == Some(line) || (directive.is_some() && line.starts_with('#')) {
             return None;
         }
-        let directive = self.directive();
         let w3c = matches!(self.delimiter, ' ' | '\t')
-            && self
-                .header
-                .as_deref()
-                .is_some_and(|h| h.starts_with("#Fields:"));
+            && directive.is_some_and(|header| header.marker == "#Fields:");
         let present = |cell: &Cell| {
-            (w3c && cell.quoted) || (!cell.value.is_empty() && (!directive || cell.value != "-"))
+            (w3c && cell.quoted)
+                || (!cell.value.is_empty() && (directive.is_none() || cell.value != "-"))
         };
-        let cells = if directive {
+        let cells = if directive.is_some() {
             split_directive(line, self.delimiter)?
         } else {
             split(line, self.delimiter)?

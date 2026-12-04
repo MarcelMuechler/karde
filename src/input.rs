@@ -294,7 +294,17 @@ impl Read for Zstd {
                     .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
             }
             match d.read(buf)? {
-                0 => self.in_frame = false,
+                0 => {
+                    if let Some(expected) = d.get_checksum_from_data()
+                        && Some(expected) != d.get_calculated_checksum()
+                    {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            "Zstandard frame checksum mismatch",
+                        ));
+                    }
+                    self.in_frame = false;
+                }
                 n => return Ok(n),
             }
         }
@@ -525,6 +535,17 @@ mod tests {
         let input = Input::from_reader("x.zst", io::Cursor::new(data)).unwrap();
         assert_eq!(input.source.compression, Compression::Zstd);
         assert_eq!(read_all(input), "one\ntwo\n");
+    }
+
+    #[test]
+    fn zstd_rejects_a_bad_checksum_in_a_later_frame() {
+        use ruzstd::encoding::{CompressionLevel, compress_to_vec};
+        let frame = compress_to_vec(&b"one\n"[..], CompressionLevel::Fastest);
+        let mut data = frame.repeat(2);
+        *data.last_mut().unwrap() ^= 1;
+        let result = Input::from_reader("pipe", io::Cursor::new(data))
+            .and_then(|input| io::read_to_string(input.into_reader()));
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::InvalidData);
     }
 
     #[test]
