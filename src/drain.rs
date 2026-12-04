@@ -151,6 +151,13 @@ fn key_value(token: &str) -> Option<(&str, &str)> {
     (ok && !key.is_empty() && !value.is_empty()).then_some((&token[..=at], value))
 }
 
+fn is_label(label: &str) -> bool {
+    label.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+        && label
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+}
+
 /// One numeric argument in a labelled word such as `worker[7]` or `batch/10`.
 /// Keep the label and its delimiters in the template.
 fn labelled_number(word: &str) -> Option<(Range<usize>, DataType)> {
@@ -161,12 +168,7 @@ fn labelled_number(word: &str) -> Option<(Range<usize>, DataType)> {
         return None;
     }
     let delimiter = memchr::memchr2(b'[', b'/', word.as_bytes())?;
-    let label = &word[..delimiter];
-    if !label.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
-        || !label
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
-    {
+    if !is_label(&word[..delimiter]) {
         return None;
     }
     let start = delimiter + 1;
@@ -301,9 +303,22 @@ fn keeps(slot: &Slot, unit: &Unit) -> bool {
     }
 }
 
-/// Punctuation both words start and end with, around non-empty different inner parts; `None`
-/// without any. The punctuation is what [`units`] keeps literal around typed values.
+/// Delimiters shared by two different values. A labelled parenthesis stays
+/// literal until two numeric variants meet in an existing cluster.
 fn wrapper<'a>(a: &'a str, b: &str) -> Option<(&'a str, &'a str)> {
+    if let Some((label, inner)) = a.split_once('(')
+        && is_label(label)
+    {
+        let prefix = &a[..label.len() + 1];
+        let number = |inner: &str| {
+            inner
+                .strip_suffix(')')
+                .is_some_and(|s| s.parse::<i64>().is_ok())
+        };
+        if number(inner) && b.strip_prefix(prefix).is_some_and(number) {
+            return Some((prefix, ")"));
+        }
+    }
     let punct = |c: char| "[](){},;:'\"".contains(c);
     let common = |x: &str, y: &str| -> usize {
         x.chars()
@@ -1053,6 +1068,31 @@ mod tests {
                 TemplateToken::Param(DataType::Float),
             ]
         );
+    }
+
+    #[test]
+    fn parenthesized_numbers_keep_fixed_literals_and_preserve_varying_spans() {
+        let mut miner = Drain::default();
+        let fixed = "policy deny(1) on outbound requests";
+        let policy = miner.add(fixed).unwrap();
+        assert_eq!(miner.add(fixed), Some(policy));
+        assert_eq!(text(&miner.templates()[policy]), fixed);
+        assert!(miner.params(policy, fixed).unwrap().is_empty());
+
+        let first = "Accepted request(17001) into queue";
+        let request = miner.add(first).unwrap();
+        assert_eq!(text(&miner.templates()[request]), first);
+        assert_eq!(
+            miner.add("Accepted request(29004) into queue"),
+            Some(request)
+        );
+        assert_eq!(
+            text(&miner.templates()[request]),
+            "Accepted request(<*>) into queue"
+        );
+        let params = miner.params(request, first).unwrap();
+        assert_eq!(params.len(), 1);
+        assert_eq!(&first[params[0].clone()], "17001");
     }
 
     #[test]
