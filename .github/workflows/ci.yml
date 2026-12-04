@@ -44,7 +44,26 @@ jobs:
         with:
           toolchain: "1.88"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - run: cargo test --locked
+      - run: cargo test --locked --all-targets
+      - run: cargo test --locked --doc
+      - name: Test and install the packaged crate
+        shell: bash
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+        run: |
+          pkgid=$(cargo pkgid --locked)
+          version=${pkgid##*#}
+          version=${version##*@}
+          package="loglens-rs-$version"
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+
+          cargo package --locked
+          tar -xzf "$CARGO_TARGET_DIR/package/$package.crate" -C "$work"
+          cargo test --locked --lib --manifest-path "$work/$package/Cargo.toml"
+          cargo install --locked --debug --path "$work/$package" --root "$work/install"
+          test "$("$work/install/bin/loglens" --version)" = "loglens $version"
+          "$work/install/bin/loglens" --help
 
   benchmark:
     runs-on: ubuntu-latest
