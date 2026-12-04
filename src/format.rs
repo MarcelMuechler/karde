@@ -475,6 +475,39 @@ pub fn infer_schema(format: Format, confidence: Confidence, records: &[Record]) 
     }
 }
 
+/// Marks a text header's `<n>` column right before the level as the thread (#341), as Veeam
+/// writes it. Only a meaning: the name stays neutral, and a bare number column (a pid in
+/// OpenStack's `2931 INFO`) is not marked.
+pub fn mark_thread(schema: &mut Schema) {
+    let ParserSpec::Text { columns, .. } = &schema.parser else {
+        return;
+    };
+    let mut slot = 0;
+    let mut angle = None;
+    for c in columns {
+        slot += c.extras_before;
+        if c.token == crate::model::TokenKind::Angle && c.value == DataType::Int {
+            angle = Some(format!("field_{}", slot + 1));
+        }
+        slot += 1 + usize::from(c.split);
+    }
+    let Some(name) = angle else { return };
+    let Some(i) = schema.fields.iter().position(|f| f.name == name) else {
+        return;
+    };
+    let level_next = schema
+        .fields
+        .get(i + 1)
+        .is_some_and(|f| f.data_type == DataType::Level);
+    let field = &mut schema.fields[i];
+    if level_next && field.data_type == DataType::Int && field.semantic.is_none() {
+        field.semantic = Some(Semantic {
+            meaning: "thread".into(),
+            confidence: Confidence::new(0.9).unwrap(),
+        });
+    }
+}
+
 /// Message field of a format without a declared one (#86): the top-level text field named
 /// `message`, `msg` or `log` (any case, any namespace prefix) that every record has. Several such fields are
 /// ambiguous, so none is chosen; a profile can still name one explicitly.

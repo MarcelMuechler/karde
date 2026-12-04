@@ -401,6 +401,7 @@ pub fn token_kind_name(kind: TokenKind) -> &'static str {
     match kind {
         TokenKind::Word => "word",
         TokenKind::Bracket => "bracket",
+        TokenKind::Angle => "angle",
         TokenKind::Quoted => "quoted",
         TokenKind::Colon => "colon",
         TokenKind::Dash => "dash",

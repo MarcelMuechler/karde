@@ -101,6 +101,7 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
             .filter(|t| matches!(owner(t), Some(o) if o == i) || owner(t).is_none())
             .collect();
         schema.parser = spec;
+        format::mark_thread(&mut schema);
         format::validate(&check, &mut schema);
         schema.message = match d.parser.message_field() {
             Some(m) => schema.fields.iter().position(|f| f.name == m),
