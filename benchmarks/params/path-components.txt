@@ -1,0 +1,6 @@
+Loaded /srv/jobs/{{22}}/archive/4/batch/{{1234}}.log
+Loaded /srv/jobs/{{22}}/archive/4/batch/{{56789}}.log
+Loaded /srv/jobs/{{375}}/archive/4/batch/{{1234}}.log
+Cached C:\archive\2026\tenant\{{12}}\{{9001}}.json
+Cached C:\archive\2026\tenant\{{142}}\{{9001}}.json
+Cached C:\archive\2026\tenant\{{12}}\{{10542}}.json

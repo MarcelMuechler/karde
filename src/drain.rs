@@ -1176,7 +1176,43 @@ mod tests {
             Some(id)
         );
         assert_eq!(text(&miner.templates()[id]), "Loaded <*>");
-        assert!(projection::path_parameter("/var/2026/42/file").is_none());
+    }
+
+    #[test]
+    fn path_projects_independently_varying_components_in_any_observation_order() {
+        let first = "Loaded /srv/jobs/22/archive/4/batch/1234.log";
+        let second = "Loaded /srv/jobs/22/archive/4/batch/56789.log";
+        let third = "Loaded /srv/jobs/375/archive/4/batch/1234.log";
+        for messages in [[first, second, third], [third, first, second]] {
+            let mut miner = Drain::default();
+            let id = miner.add(messages[0]).unwrap();
+            assert_eq!(text(&miner.templates()[id]), "Loaded <*>");
+            assert_eq!(miner.add(messages[1]), Some(id));
+            assert_eq!(miner.add(messages[2]), Some(id));
+            assert_eq!(
+                text(&miner.templates()[id]),
+                "Loaded /srv/jobs/<*>/archive/4/batch/<*>.log"
+            );
+            for (message, values) in [
+                (first, ["22", "1234"]),
+                (second, ["22", "56789"]),
+                (third, ["375", "1234"]),
+            ] {
+                let spans = miner.params(id, message).unwrap();
+                assert_eq!(
+                    spans
+                        .into_iter()
+                        .map(|span| &message[span])
+                        .collect::<Vec<_>>(),
+                    values
+                );
+            }
+            assert!(
+                miner
+                    .params(id, "Loaded /srv/jobs/9/archive/5/batch/100.log")
+                    .is_none()
+            );
+        }
     }
 
     #[test]
