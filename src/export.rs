@@ -158,8 +158,19 @@ pub fn export(schema: &Schema, dialect: Dialect) -> Result<Export, String> {
             )
         }
         (_, Format::Syslog3164) => format!(
-            r"^<{}>{} (?:{} )?(?:{}(?:\[{}\])?: )?{}$",
-            b.group("priority", r"\d{1,3}"),
+            r"^{}{} (?:{} )?(?:{}(?:\[{}\])?: )?{}$",
+            // The file layout has no `<PRI>` (#335); a mixed sample has it optional.
+            match schema.fields.iter().find(|f| f.name == "priority") {
+                None => String::new(),
+                Some(f) => {
+                    let pri = format!("<{}>", b.group("priority", r"\d{1,3}"));
+                    if f.optional {
+                        format!("(?:{pri})?")
+                    } else {
+                        pri
+                    }
+                }
+            },
             b.group("timestamp", r"[A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2}|\S+"),
             b.group("hostname", r"[^ \[\]:]+"),
             b.group("app_name", r"[^ \[\]:]{1,48}"),

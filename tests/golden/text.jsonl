@@ -1,4 +1,4 @@
-{"line":1,"offset":0,"len":83,"schema":0,"fields":{"field_1":"Nov 24 20:01:01","field_2":"host","field_3":"sshd","field_4":"123","message":"Accepted publickey for bob from 10.0.0.7 port 51234"},"normalized":{"field_1":{"value":"--11-24T20:01:01","status":"partial"}},"template":0}
-{"line":2,"offset":84,"len":84,"schema":0,"fields":{"field_1":"Nov 24 20:01:02","field_2":"host","field_3":"sshd","field_4":"124","message":"Failed password for root from 203.0.113.9 port 40022"},"normalized":{"field_1":{"value":"--11-24T20:01:02","status":"partial"}},"template":1}
-{"line":3,"offset":169,"len":42,"schema":0,"fields":{"field_1":"Nov 24 20:01:03","field_2":"host","field_3":"kernel","message":"eth0: link up"},"normalized":{"field_1":{"value":"--11-24T20:01:03","status":"partial"}},"template":2}
-{"line":4,"offset":212,"len":0,"raw":""}
+{"line":1,"offset":0,"len":87,"schema":0,"fields":{"field_1":"2026-11-24 20:01:01","field_2":"host","field_3":"sshd","field_4":"123","message":"Accepted publickey for bob from 10.0.0.7 port 51234"},"normalized":{"field_1":{"value":"2026-11-24T20:01:01","status":"partial"}},"template":0}
+{"line":2,"offset":88,"len":88,"schema":0,"fields":{"field_1":"2026-11-24 20:01:02","field_2":"host","field_3":"sshd","field_4":"124","message":"Failed password for root from 203.0.113.9 port 40022"},"normalized":{"field_1":{"value":"2026-11-24T20:01:02","status":"partial"}},"template":1}
+{"line":3,"offset":177,"len":46,"schema":0,"fields":{"field_1":"2026-11-24 20:01:03","field_2":"host","field_3":"kernel","message":"eth0: link up"},"normalized":{"field_1":{"value":"2026-11-24T20:01:03","status":"partial"}},"template":2}
+{"line":4,"offset":224,"len":0,"raw":""}

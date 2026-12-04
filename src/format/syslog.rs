@@ -1,10 +1,11 @@
-//! Syslog wire formats, recognized by their `<PRI>` prefix.
+//! Syslog formats.
 //!
 //! - RFC 5424: `<PRI>1 TIMESTAMP HOSTNAME APP-NAME PROCID MSGID STRUCTURED-DATA [MSG]`
 //! - RFC 3164 (BSD): `<PRI>TIMESTAMP [HOSTNAME] [TAG[PID]:] MSG`
+//! - The file layout of `/var/log/syslog`, `/var/log/mail.log` (#335): BSD without `<PRI>`. Then
+//!   hostname and tag are required, `TIMESTAMP HOSTNAME TAG[PID]: MSG`, so that a text log with a
+//!   timestamp and a word before a colon is no syslog by chance.
 //!
-//! Lines without `<PRI>` (the traditional `/var/log/syslog` file layout) are left to the generic
-//! text discovery, which finds the same header columns without guessing their names.
 //! Both parsers use the same field names. Nil values (`-`) and absent parts are missing fields;
 //! structured data stays verbatim. All values are text; their type is inferred later.
 
@@ -125,13 +126,18 @@ impl FormatParser for Syslog3164 {
     }
 
     fn parse(&self, line: &str) -> Option<Record> {
-        let (priority, rest) = pri(line)?;
+        let (priority, rest) = match pri(line) {
+            Some((priority, rest)) => (Some(priority), rest),
+            None => (None, line),
+        };
         // RFC 5424 has its own parser.
-        if rest.starts_with("1 ") {
+        if priority.is_some() && rest.starts_with("1 ") {
             return None;
         }
         let mut record = Record::new();
-        push(&mut record, "priority", priority);
+        if let Some(priority) = priority {
+            push(&mut record, "priority", priority);
+        }
 
         // `Nov  4 20:01:01` (several tokens) or a single-token timestamp (RFC 3339).
         let words: Vec<&str> = rest.split(' ').filter(|w| !w.is_empty()).take(4).collect();
@@ -147,16 +153,23 @@ impl FormatParser for Syslog3164 {
         if n == 0 || !rest.starts_with(words[0]) {
             return None;
         }
+        // Without PRI only syslog's own timestamps: `Nov  4 20:01:01` or RFC 3339 with `T`; a
+        // `2026-11-24 20:01:01 INFO main:` application log is no syslog file.
+        let syslog_time = tokens::month(words[0]).is_some() || (n == 1 && words[0].contains('T'));
+        if priority.is_none() && !syslog_time {
+            return None;
+        }
         let end = words[n - 1].as_ptr() as usize - rest.as_ptr() as usize + words[n - 1].len();
         push(&mut record, "timestamp", &rest[..end]);
         let mut rest = rest[end..].strip_prefix(' ').unwrap_or(&rest[end..]);
         if rest.is_empty() {
-            return Some(record);
+            return priority.is_some().then_some(record);
         }
 
         // Hostname, unless the next word already is the tag.
         let (word, after) = rest.split_once(' ').unwrap_or((rest, ""));
-        if tag(word).is_none() && !word.contains(['[', ']', ':']) {
+        let level = priority.is_none() && tokens::column_level(word).is_some();
+        if tag(word).is_none() && !word.contains(['[', ']', ':']) && !level {
             push(&mut record, "hostname", word);
             rest = after;
         }
@@ -167,6 +180,10 @@ impl FormatParser for Syslog3164 {
                 push(&mut record, "procid", pid);
             }
             rest = after;
+        }
+        let has = |key: &str| record.iter().any(|(k, _)| k == key);
+        if priority.is_none() && !(has("hostname") && has("app_name")) {
+            return None;
         }
         if !rest.is_empty() {
             push(&mut record, "message", rest);
@@ -326,10 +343,50 @@ mod tests {
             ])
         );
         for bad in [
-            "Oct 11 22:14:15 mymachine su: msg", // no PRI
-            "<34>hello world",                   // no timestamp
-            "<34> Oct 11 22:14:15 host su: x",   // space before timestamp
-            "<34>1 - - - - - -",                 // RFC 5424
+            "<34>hello world",                 // no timestamp
+            "<34> Oct 11 22:14:15 host su: x", // space before timestamp
+            "<34>1 - - - - - -",               // RFC 5424
+        ] {
+            assert_eq!(p.parse(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn bsd_file_layout_without_pri() {
+        let p = &Syslog3164;
+        assert_eq!(
+            fields(
+                p,
+                "Dec  1 09:47:07 mx1 postfix/smtpd[1234]: connect from x[10.0.0.5]"
+            ),
+            pairs(&[
+                ("timestamp", "Dec  1 09:47:07"),
+                ("hostname", "mx1"),
+                ("app_name", "postfix/smtpd"),
+                ("procid", "1234"),
+                ("message", "connect from x[10.0.0.5]"),
+            ])
+        );
+        assert_eq!(
+            fields(
+                p,
+                "2026-12-01T09:47:10.5+01:00 mx1 dovecot: imap-login: Login"
+            ),
+            pairs(&[
+                ("timestamp", "2026-12-01T09:47:10.5+01:00"),
+                ("hostname", "mx1"),
+                ("app_name", "dovecot"),
+                ("message", "imap-login: Login"),
+            ])
+        );
+        // Without PRI, hostname and tag are both required.
+        for bad in [
+            "Oct 11 22:14:15 su: msg",
+            "Oct 11 22:14:15 host free text",
+            "Oct 11 22:14:15 host",
+            "2026-11-24 20:01:01 INFO main: started",
+            "2026-11-24T20:01:01Z INFO main: started",
+            "Sun Dec 04 04:47:44 2005 host app: x",
         ] {
             assert_eq!(p.parse(bad), None, "{bad}");
         }

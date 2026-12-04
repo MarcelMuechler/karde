@@ -1,4 +1,4 @@
-Nov 24 20:01:01 host sshd[123]: Accepted publickey for bob from 10.0.0.7 port 51234
-Nov 24 20:01:02 host sshd[124]: Failed password for root from 203.0.113.9 port 40022
-Nov 24 20:01:03 host kernel: eth0: link up
+2026-11-24 20:01:01 host sshd[123]: Accepted publickey for bob from 10.0.0.7 port 51234
+2026-11-24 20:01:02 host sshd[124]: Failed password for root from 203.0.113.9 port 40022
+2026-11-24 20:01:03 host kernel: eth0: link up
 

@@ -88,7 +88,7 @@ fn corrected_profile() {
     let mut time = base("time", "string", false);
     time["source"] = "field_1".into();
     time["split"] = " ".into();
-    time["part"] = 2.into();
+    time["part"] = 1.into();
     let mut origin = base("origin", "string", false);
     origin["source"] = serde_json::json!(["field_2", "field_3"]);
     origin["join"] = "/".into();
