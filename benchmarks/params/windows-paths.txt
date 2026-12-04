@@ -1,0 +1,6 @@
+Archived C:\log\v2\{{2026-03-15}}.log
+Read D:/service/v1/{{41}}/output.txt
+Archived C:\log\v2\{{2026-03-17}}.log
+Read D:/service/v1/{{4032}}/output.txt
+Archived C:\log\v2\{{2026-03-20}}.log
+Read D:/service/v1/{{84}}/output.txt

@@ -8,6 +8,10 @@
 //! then compared to the templates in that group; the most similar one above a threshold absorbs
 //! the message, positions that differ become parameters.
 
+mod projection;
+
+use projection::Projection;
+
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -335,69 +339,6 @@ fn wrapper<'a>(a: &'a str, b: &str) -> Option<(&'a str, &'a str)> {
         .then(|| (&a[..pre], &a[a.len() - post..]))
 }
 
-/// Find the sole typed component of an absolute path with a literal anchor.
-fn path_parameter(path: &str) -> Option<(Range<usize>, DataType)> {
-    let components = path.strip_prefix('/')?.split('/');
-    let mut offset = 1;
-    let mut anchor = false;
-    let mut parameter = None;
-    for component in components {
-        if matches!(component, "" | "." | "..") {
-            return None;
-        }
-        let typed = |text| {
-            let kind = tokens::classify(text);
-            matches!(kind, DataType::Int | DataType::Timestamp | DataType::Uuid)
-                .then_some((text.len(), kind))
-        };
-        let value = typed(component).or_else(|| {
-            let (stem, extension) = component.rsplit_once('.')?;
-            if extension.is_empty() || !extension.bytes().all(|c| c.is_ascii_alphabetic()) {
-                return None;
-            }
-            typed(stem)
-        });
-        if let Some((len, kind)) = value {
-            if parameter.replace((offset..offset + len, kind)).is_some() {
-                return None;
-            }
-        } else {
-            anchor = true;
-        }
-        offset += component.len() + 1;
-    }
-    anchor.then_some(parameter).flatten()
-}
-
-#[derive(Debug, Clone)]
-struct PathShape {
-    sample: String,
-    value: Range<usize>,
-    kind: DataType,
-    varies: bool,
-}
-
-impl PathShape {
-    fn prefix(&self) -> &str {
-        &self.sample[..self.value.start]
-    }
-
-    fn suffix(&self) -> &str {
-        &self.sample[self.value.end..]
-    }
-
-    fn range(&self, path: &str) -> Option<Range<usize>> {
-        if path == self.sample {
-            return Some(self.value.clone());
-        }
-        let (value, kind) = path_parameter(path)?;
-        (kind == self.kind
-            && &path[..value.start] == self.prefix()
-            && &path[value.end..] == self.suffix())
-        .then_some(value)
-    }
-}
-
 /// A typed address and port within one message token. These subspans affect rendering
 /// and parameter extraction. Drain still compares the original one-slot token.
 struct Endpoint<'a> {
@@ -471,7 +412,7 @@ struct Cluster {
     /// Types of the values at each position, for typed parameters (#19).
     types: Vec<TypeCounts>,
     endpoints: Vec<(usize, EndpointShape)>,
-    paths: Vec<(usize, PathShape)>,
+    projections: Vec<(usize, Projection)>,
     count: u64,
 }
 
@@ -706,13 +647,11 @@ impl Drain {
                     }
                     matched
                 });
-                cluster.paths.retain_mut(|(position, shape)| {
-                    let path = &units[*position].text;
-                    if shape.range(path).is_some() {
-                        shape.varies |= path != shape.sample.as_str();
+                cluster.projections.retain_mut(|(position, shape)| {
+                    if shape.observe(&units[*position].text) {
                         true
                     } else {
-                        self.literal_bytes -= shape.sample.len();
+                        self.literal_bytes -= shape.sample_bytes();
                         false
                     }
                 });
@@ -754,26 +693,16 @@ impl Drain {
                         Some((i, shape))
                     })
                     .collect();
-                let paths: Vec<_> = units
+                let projections: Vec<_> = units
                     .iter()
                     .enumerate()
-                    .filter(|(_, unit)| unit.ty == DataType::Path)
                     .filter_map(|(i, unit)| {
-                        let (value, kind) = path_parameter(&unit.text)?;
                         if self.literal_bytes + bytes + unit.text.len() > MAX_LITERAL_BYTES {
                             return None;
                         }
-                        let sample = unit.text.to_string();
-                        bytes += sample.len();
-                        Some((
-                            i,
-                            PathShape {
-                                sample,
-                                value,
-                                kind,
-                                varies: false,
-                            },
-                        ))
+                        let shape = Projection::new(&unit.text, &unit.ty)?;
+                        bytes += shape.sample_bytes();
+                        Some((i, shape))
                     })
                     .collect();
                 if self.literal_bytes + bytes > MAX_LITERAL_BYTES {
@@ -786,7 +715,7 @@ impl Drain {
                     slots: units.iter().map(|u| u.slot.clone()).collect(),
                     types: vec![TypeCounts::default(); units.len()],
                     endpoints,
-                    paths,
+                    projections,
                     count: 0,
                 });
                 let group = self.groups.entry(key).or_default();
@@ -817,16 +746,15 @@ impl Drain {
         }
         let mut out = Vec::new();
         let mut endpoints = cluster.endpoints.iter().peekable();
-        let mut paths = cluster.paths.iter().peekable();
+        let mut projections = cluster.projections.iter().peekable();
         for (position, (slot, unit)) in cluster.slots.iter().zip(&units).enumerate() {
             let Range { start, end } = unit.span.clone();
             let text = &message[unit.span.clone()];
             let endpoint = endpoints.next_if(|(i, _)| *i == position);
-            if let Some((_, shape)) = paths.next_if(|(i, _)| *i == position)
-                && shape.varies
+            if let Some((_, shape)) = projections.next_if(|(i, _)| *i == position)
+                && shape.varies()
             {
-                let value = shape.range(text)?;
-                out.push(start + value.start..start + value.end);
+                shape.push_ranges(text, start, &mut out)?;
                 continue;
             }
             if let Some((_, shape)) = endpoint
@@ -869,19 +797,16 @@ impl Drain {
                 let mut tokens = Vec::new();
                 let mut literal = String::new();
                 let mut endpoints = c.endpoints.iter().peekable();
-                let mut paths = c.paths.iter().peekable();
+                let mut projections = c.projections.iter().peekable();
                 for (i, (slot, types)) in c.slots.iter().zip(&c.types).enumerate() {
                     if i > 0 {
                         literal.push(' ');
                     }
                     let endpoint = endpoints.next_if(|(position, _)| *position == i);
-                    if let Some((_, shape)) = paths.next_if(|(position, _)| *position == i)
-                        && shape.varies
+                    if let Some((_, shape)) = projections.next_if(|(position, _)| *position == i)
+                        && shape.varies()
                     {
-                        literal.push_str(shape.prefix());
-                        tokens.push(TemplateToken::Literal(std::mem::take(&mut literal)));
-                        tokens.push(TemplateToken::Param(shape.kind.clone()));
-                        literal.push_str(shape.suffix());
+                        shape.render(&mut literal, &mut tokens);
                         continue;
                     }
                     if let Some((_, shape)) = endpoint
@@ -1209,7 +1134,7 @@ mod tests {
             Some(id)
         );
         assert_eq!(text(&miner.templates()[id]), "Loaded <*>");
-        assert!(path_parameter("/var/2026/42/file").is_none());
+        assert!(projection::path_parameter("/var/2026/42/file").is_none());
     }
 
     #[test]
