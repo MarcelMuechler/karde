@@ -37,6 +37,9 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+#[path = "benchmark/report_json.rs"]
+mod report_json;
+
 use loglens::discover::discover;
 use loglens::drain;
 use loglens::input::Input;
@@ -511,7 +514,7 @@ type Dataset = (Vec<String>, Vec<Truth>, Vec<Option<&'static str>>);
 
 fn load(dir: &Path) -> Result<Dataset, String> {
     let name = dir.file_name().unwrap().to_string_lossy();
-    let log = dir.join(format!("{name}_2k.log"));
+    let [log, csv] = loghub_inputs(dir);
     let file = File::open(&log).map_err(|e| format!("{}: {e}", log.display()))?;
     let mut lines = Vec::new();
     for line in Lines::new(BufReader::new(file), DEFAULT_MAX_LINE_LEN) {
@@ -519,7 +522,6 @@ fn load(dir: &Path) -> Result<Dataset, String> {
         lines.push(String::from_utf8_lossy(&line.bytes).into_owned());
     }
 
-    let csv = dir.join(format!("{name}_2k.log_structured_corrected.csv"));
     let mut reader = csv::Reader::from_path(&csv).map_err(|e| format!("{}: {e}", csv.display()))?;
     let headers = reader.headers().map_err(|e| e.to_string())?.clone();
     let col = |h: &str| {
@@ -562,6 +564,14 @@ fn load(dir: &Path) -> Result<Dataset, String> {
         ));
     }
     Ok((lines, truth, expected))
+}
+
+fn loghub_inputs(dir: &Path) -> [PathBuf; 2] {
+    let name = dir.file_name().unwrap().to_string_lossy();
+    [
+        dir.join(format!("{name}_2k.log")),
+        dir.join(format!("{name}_2k.log_structured_corrected.csv")),
+    ]
 }
 
 /// Metrics of the hard corpus (`benchmarks/corpus`), per ground-truth event:
@@ -759,6 +769,7 @@ fn report(
     mut results: Vec<(String, Vec<f64>)>,
     baseline_path: &Path,
     save: bool,
+    json: &mut Option<report_json::Report>,
 ) -> bool {
     let mut avg = vec![0.0; metrics.len()];
     for (_, r) in &results {
@@ -767,14 +778,15 @@ fn report(
         }
     }
     results.push(("Average".into(), avg));
+    let raw = json.as_ref().map(|_| results.clone());
     for (_, r) in &mut results {
         r.iter_mut().for_each(|v| *v = round4(*v));
     }
 
-    let mut regressed = false;
+    let mut problems = Vec::new();
     let mut problem = |msg: String| {
         eprintln!("{}: {msg}", baseline_path.display());
-        regressed = true;
+        problems.push(msg);
     };
     let baseline = fs::read_to_string(baseline_path)
         .map_err(|e| e.to_string())
@@ -798,6 +810,7 @@ fn report(
             problem(format!("dataset {name}: score outside 0..=1 {r:?}"));
         }
     }
+    let mut regressed = !problems.is_empty();
     print!("{:<12}", "Dataset");
     for m in metrics {
         print!("{m:>18}");
@@ -827,6 +840,16 @@ fn report(
     }
     if regressed {
         eprintln!("Regression against {}", baseline_path.display());
+    }
+    if let Some((json, raw)) = json.as_mut().zip(raw) {
+        json.table(
+            baseline_path,
+            metrics,
+            &results,
+            &raw,
+            &baseline,
+            (problems, regressed),
+        );
     }
     regressed
 }
@@ -995,28 +1018,20 @@ fn parameter_results(dir: &Path) -> Result<Vec<(String, Vec<f64>)>, String> {
         .collect()
 }
 
-fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let (save, check, diagnose_rare) = (
-        args.iter().any(|a| a == "--save"),
-        args.iter().any(|a| a == "--check"),
-        args.iter().any(|a| a == "--diagnose"),
-    );
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("benchmarks");
-
+fn run_benchmark(
+    root: &Path,
+    save: bool,
+    diagnose_rare: bool,
+    json: &mut Option<report_json::Report>,
+) -> Result<bool, String> {
     println!("Hard corpus (benchmarks/corpus)");
-    let corpus = match corpus_results(&root.join("corpus")) {
-        Ok(r) => r,
-        Err(e) => {
-            eprintln!("{e}");
-            return ExitCode::FAILURE;
-        }
-    };
+    let corpus = corpus_results(&root.join("corpus"))?;
     let mut regressed = report(
         &CORPUS_METRICS,
         corpus.legacy,
         &root.join("corpus-baseline.tsv"),
         save,
+        json,
     );
     println!("\nHard corpus with complete field annotations");
     regressed |= report(
@@ -1024,50 +1039,37 @@ fn main() -> ExitCode {
         corpus.strict,
         &root.join("corpus-strict-baseline.tsv"),
         save,
+        json,
     );
 
     println!("\nParameter spans (benchmarks/params)");
-    let parameter_results = match parameter_results(&root.join("params")) {
-        Ok(results) => results,
-        Err(error) => {
-            eprintln!("{error}");
-            return ExitCode::FAILURE;
-        }
-    };
+    let parameter_results = parameter_results(&root.join("params"))?;
     regressed |= report(
         &PARAMETER_METRICS,
         parameter_results,
         &root.join("params-baseline.tsv"),
         save,
+        json,
     );
 
     let data = root.join("data/loghub-2k");
-    let mut dirs: Vec<PathBuf> = match fs::read_dir(&data) {
-        Ok(rd) => rd
-            .filter_map(|e| Some(e.ok()?.path()))
-            .filter(|p| p.is_dir())
-            .collect(),
-        Err(e) => {
-            eprintln!(
+    let mut dirs: Vec<PathBuf> = fs::read_dir(&data)
+        .map_err(|e| {
+            format!(
                 "{}: {e}\nRun benchmarks/fetch-loghub.sh first.",
                 data.display()
-            );
-            return ExitCode::FAILURE;
-        }
-    };
+            )
+        })?
+        .filter_map(|e| Some(e.ok()?.path()))
+        .filter(|p| p.is_dir())
+        .collect();
     dirs.sort();
 
     let mut results = Vec::new();
     let mut rare = Vec::new();
     let mut no_header = Vec::new();
     for dir in &dirs {
-        let (lines, truth, expected) = match load(dir) {
-            Ok(x) => x,
-            Err(e) => {
-                eprintln!("{e}");
-                return ExitCode::FAILURE;
-            }
-        };
+        let (lines, truth, expected) = load(dir)?;
         let name = dir.file_name().unwrap().to_string_lossy().into_owned();
         let pred = predict(&lines);
         let [ma, ga, fga, pa, fta, cga, cfga] = evaluate(&pred, &truth);
@@ -1084,22 +1086,58 @@ fn main() -> ExitCode {
         ));
     }
     println!("\nLoghub-2.0");
-    regressed |= report(&METRICS, results, &root.join("baseline.tsv"), save);
+    regressed |= report(&METRICS, results, &root.join("baseline.tsv"), save, json);
     println!("\nLoghub-2.0 messages without header");
     regressed |= report(
         &HEADERLESS_METRICS,
         no_header,
         &root.join("headerless-baseline.tsv"),
         save,
+        json,
     );
     if diagnose_rare {
         diagnose(&rare);
     }
 
-    if check && regressed {
+    Ok(regressed)
+}
+
+fn main() -> ExitCode {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let (save, check, diagnose_rare) = (
+        args.iter().any(|a| a == "--save"),
+        args.iter().any(|a| a == "--check"),
+        args.iter().any(|a| a == "--diagnose"),
+    );
+    let json_path = match args.iter().position(|a| a == "--json") {
+        Some(i) => match args
+            .get(i + 1)
+            .filter(|path| !path.to_string_lossy().starts_with('-'))
+        {
+            Some(path) => Some(Path::new(path)),
+            None => {
+                eprintln!("--json requires an output path");
+                return ExitCode::FAILURE;
+            }
+        },
+        None => None,
+    };
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("benchmarks");
+    let mut json = json_path.map(|_| report_json::Report::default());
+    let result = run_benchmark(&root, save, diagnose_rare, &mut json);
+    if let Err(error) = &result {
+        eprintln!("{error}");
+    }
+    if let Some((path, json)) = json_path.zip(json)
+        && let Err(error) = json.write(path, &root, &result, check)
+    {
+        eprintln!("{}: {error}", path.display());
         return ExitCode::FAILURE;
     }
-    ExitCode::SUCCESS
+    match result {
+        Ok(regressed) if !check || !regressed => ExitCode::SUCCESS,
+        _ => ExitCode::FAILURE,
+    }
 }
 
 #[cfg(test)]
