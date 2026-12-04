@@ -91,9 +91,16 @@ fn number(s: &str, len: std::ops::RangeInclusive<usize>, max: u32) -> Option<u32
     ok.then(|| s.parse().ok()).flatten().filter(|&v| v <= max)
 }
 
-/// `YYYY-MM-DD` (also `/`, `.`) at the start; returns year, month, day and the rest.
+/// `YYYY-MM-DD` (also `/`, `.`) or day-first `DD.MM.YYYY` (#333) at the start; returns year,
+/// month, day and the rest.
 fn ymd(t: &str) -> Option<(String, u32, u32, &str)> {
     let d = t.get(..10)?;
+    if let [day, m, y] = d.split('.').collect::<Vec<_>>()[..]
+        && number(y, 4..=4, 9999).is_some()
+    {
+        let (m, day) = (number(m, 2..=2, 12)?, number(day, 2..=2, 31)?);
+        return Some((y.into(), m, day, &t[10..]));
+    }
     let sep = d.as_bytes()[4] as char;
     let p: Vec<&str> = d.split(sep).collect();
     if !"-/.".contains(sep) || p.len() != 3 {
@@ -330,6 +337,13 @@ mod tests {
             ok("2015-07-29T17:41:44.747", false)
         );
         assert_eq!(n("2026/11/24 20:01:01"), ok("2026-11-24T20:01:01", false));
+        // Day-first dotted dates (#333).
+        assert_eq!(n("01.12.2026 09:47:07"), ok("2026-12-01T09:47:07", false));
+        assert_eq!(
+            n("01.12.2026 09:47:07,123 +0100"),
+            ok("2026-12-01T09:47:07.123+01:00", true)
+        );
+        assert_eq!(n("31.02.2026 09:47:07"), None);
         assert_eq!(
             n("24 Nov 2026 00:00:07.635"),
             ok("2026-11-24T00:00:07.635", false)

@@ -261,7 +261,7 @@ fn fixed_date(year: &str, month: u32, day: &str, day_width: usize) -> bool {
         .is_some_and(|day| valid_calendar_day(Some(i64::from(year)), month, day))
 }
 
-/// `2026-11-24`, `2026/11/24`, `2005.06.03`, `10/Oct/2000` (Apache). Returns the rest after the
+/// `2026-11-24`, `2026/11/24`, `2005.06.03`, `01.12.2026`, `10/Oct/2000` (Apache). Returns the rest after the
 /// date.
 pub(crate) const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -292,7 +292,12 @@ fn date(t: &str) -> Option<&str> {
             bounded_num(p[1], 2, 12).is_some_and(|month| fixed_date(p[0], month, p[2], 2))
         })
     };
-    if ymd('-') || ymd('/') || ymd('.') {
+    // German and other day-first locales: `01.12.2026` (#333). Dotted dates are day first by
+    // convention; slashed `01/12/2026` stays ambiguous.
+    let dmy = parts(10, '.').is_some_and(|p| {
+        bounded_num(p[1], 2, 12).is_some_and(|month| fixed_date(p[2], month, p[0], 2))
+    });
+    if ymd('-') || ymd('/') || ymd('.') || dmy {
         return Some(&t[10..]);
     }
     // Apache `10/Oct/2000`, Tomcat and PHP-FPM `02-Dec-2026` (#187).
@@ -472,6 +477,8 @@ mod tests {
                 "2026-11-24",
                 "2026/11/24",
                 "2005.06.03",
+                "01.12.2026",
+                "29.02.2024",
                 "20:01:01",
                 "20:01:01.999",
                 "10/Oct/2000:13:55:36",
@@ -564,6 +571,11 @@ mod tests {
                 "01.2.3.4",
                 "256.1.1.1",
                 "2026-13-01",
+                "32.12.2026",
+                "01.13.2026",
+                "29.02.2025",
+                "1.12.2026",
+                "01/12/2026",
                 "25:00:00",
                 "20:01",
                 "2026-11-24T",
@@ -611,6 +623,8 @@ mod tests {
         assert_eq!(n("24 Nov 2026 00:00:07.635 * Ready"), 4);
         assert_eq!(n("11-24 00:00:07.177 122 840 E"), 2);
         assert_eq!(n("2005.06.03 10:00:00"), 2);
+        assert_eq!(n("01.12.2026 09:47:07 <07> Info"), 2);
+        assert_eq!(n("01.12.2026 09:47:07.123 x"), 2);
         // Not compound: no date part, no time, single tokens, out of range.
         for s in [
             "15:16:01 x",
