@@ -38,6 +38,8 @@ matched one-to-one. Empty predicted and expected span sets score 1.0 together.
 
 Cases cover single-word controls, IPv4 and IPv6 endpoints in isolation and together, embedded
 punctuation, paths, query strings, quoted multiword values and fixed numeric literals.
+Path cases include varying filenames and Windows drive paths. Query cases include repeated keys,
+fixed numeric values and an unchanged percent-encoded literal.
 The corpus is a development benchmark for parameter extraction, separate from the Loghub
 template and grouping scores.
 
