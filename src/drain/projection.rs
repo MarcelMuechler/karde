@@ -8,14 +8,14 @@ use crate::model::{DataType, TemplateToken};
 use crate::tokens;
 
 type Parameter = (Range<usize>, DataType);
-const MAX_QUERY_PARAMETERS: usize = 16;
+const MAX_PARAMETERS: usize = 16;
 
 fn typed(value: &str) -> Option<DataType> {
     let kind = tokens::classify(value);
     matches!(kind, DataType::Int | DataType::Timestamp | DataType::Uuid).then_some(kind)
 }
 
-pub(super) fn path_parameter(path: &str) -> Option<Parameter> {
+fn path_parameters(path: &str) -> Option<Vec<Parameter>> {
     let root = if path.starts_with('/') && !path.contains('\\') {
         1
     } else if matches!(path.as_bytes(), [drive, b':', b'\\' | b'/', ..] if drive.is_ascii_alphabetic())
@@ -32,7 +32,7 @@ pub(super) fn path_parameter(path: &str) -> Option<Parameter> {
     }
     let mut offset = root;
     let mut anchor = false;
-    let mut parameter = None;
+    let mut parameters = Vec::new();
     for component in rest.split(separator) {
         if matches!(component, "" | "." | "..") {
             return None;
@@ -47,18 +47,21 @@ pub(super) fn path_parameter(path: &str) -> Option<Parameter> {
                 Some((stem.len(), typed(stem)?))
             });
         if let Some((len, kind)) = value {
-            if parameter.replace((offset..offset + len, kind)).is_some() {
+            if parameters.len() == MAX_PARAMETERS {
                 return None;
             }
+            parameters.push((offset..offset + len, kind));
         } else {
             anchor = true;
         }
         offset += component.len() + 1;
     }
-    let (span, kind) = parameter?;
     // Require a shared path component beyond a slash, drive or extension.
-    (anchor && (span.start > root || path[span.end..].starts_with(separator)))
-        .then_some((span, kind))
+    (anchor
+        && parameters
+            .iter()
+            .any(|(span, _)| span.start > root || path[span.end..].starts_with(separator)))
+    .then_some(parameters)
 }
 
 fn query_parameters(url: &str) -> Option<Vec<Parameter>> {
@@ -76,7 +79,7 @@ fn query_parameters(url: &str) -> Option<Vec<Parameter>> {
         if let Some(kind) = typed(value) {
             let start = offset + key.len() + 1;
             values.push((start..start + value.len(), kind));
-            if values.len() > MAX_QUERY_PARAMETERS {
+            if values.len() > MAX_PARAMETERS {
                 return None;
             }
         }
@@ -118,7 +121,7 @@ impl Projection {
 
     fn candidates(text: &str, format: &DataType) -> Option<Vec<Parameter>> {
         match format {
-            DataType::Path => Some(vec![path_parameter(text)?]),
+            DataType::Path => path_parameters(text),
             DataType::Url => query_parameters(text),
             _ => None,
         }
@@ -178,7 +181,7 @@ impl Projection {
         if text == self.sample {
             return true;
         }
-        let mut changed = [false; MAX_QUERY_PARAMETERS];
+        let mut changed = [false; MAX_PARAMETERS];
         if self
             .visit_ranges(text, |i, expected, found| {
                 changed[i] = self.sample[expected.range.clone()] != text[found];
@@ -259,12 +262,15 @@ mod tests {
     #[test]
     fn path_keeps_drive_and_abstains_on_ambiguous_separators() {
         let path = r"C:\archive\v2\2026-03-15.log";
-        let (range, kind) = path_parameter(path).unwrap();
-        assert_eq!(&path[range], "2026-03-15");
-        assert_eq!(kind, DataType::Timestamp);
-        assert!(path_parameter(r"C:\archive/123/data.log").is_none());
-        assert!(path_parameter(r"/tmp/prefix\/123/data.log").is_none());
-        assert!(path_parameter(r"C:\\archive\123").is_none());
+        let parameters = path_parameters(path).unwrap();
+        assert_eq!(parameters, [(14..24, DataType::Timestamp)]);
+        assert_eq!(&path[parameters[0].0.clone()], "2026-03-15");
+        assert!(path_parameters(r"C:\archive/123/data.log").is_none());
+        assert!(path_parameters(r"/tmp/prefix\/123/data.log").is_none());
+        assert!(path_parameters(r"C:\\archive\123").is_none());
+        assert!(path_parameters("/42/123/9001.log").is_none());
+        let over_limit = format!("/archive/{}", ["10"; MAX_PARAMETERS + 1].join("/"));
+        assert!(path_parameters(&over_limit).is_none());
         let mut projection = Projection::new(path, &DataType::Path).unwrap();
         assert!(!projection.observe(r"C:\archive\v2\2026/03/15.log"));
     }
