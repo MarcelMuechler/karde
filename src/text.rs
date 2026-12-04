@@ -26,6 +26,8 @@ pub enum Kind {
     Word,
     /// `[...]` group, may contain spaces and nested brackets.
     Bracket,
+    /// `<digits>` standing alone (#341): the number is the value.
+    Angle,
     /// `"..."` string, may contain spaces and `\"`.
     Quoted,
     /// Token ending with `:` (`sshd[42]:`, `dfs.DataNode:`), or a lone `:`.
@@ -50,6 +52,7 @@ impl Token {
             Kind::Word | Kind::Sep(_) => text,
             // Padding is alignment, not value (`[    3.780077]`, #164).
             Kind::Bracket => text[1..text.len() - 1].trim_matches(|c| blank(c as u8)),
+            Kind::Angle => &text[1..text.len() - 1],
             Kind::Quoted => &text[1..text.len() - 1],
             Kind::Colon => &text[..text.len() - 1],
         }
@@ -82,6 +85,19 @@ fn bracket_end(b: &[u8], start: usize) -> Option<usize> {
     None
 }
 
+/// End of a `<digits>` token starting at `start`, if it stands alone (#341).
+fn angle_end(b: &[u8], start: usize) -> Option<usize> {
+    let n = b[start + 1..]
+        .iter()
+        .take_while(|c| c.is_ascii_digit())
+        .count();
+    let end = start + 1 + n + 1;
+    ((1..=10).contains(&n)
+        && b.get(end - 1) == Some(&b'>')
+        && b.get(end).is_none_or(|&c| blank(c) || c == b'|'))
+    .then_some(end)
+}
+
 /// End of a `"..."` string starting at `start`, if it is closed and stands alone.
 fn quote_end(b: &[u8], start: usize) -> Option<usize> {
     let mut escaped = false;
@@ -101,6 +117,12 @@ fn quote_end(b: &[u8], start: usize) -> Option<usize> {
 
 /// Splits the start of a line into header tokens. Stops after [`MAX_HEADER_TOKENS`].
 pub fn tokenize(line: &str) -> Vec<Token> {
+    tokenize_until(line, |_| false)
+}
+
+/// [`tokenize`], stopping once `done` holds for the tokens so far: parsing needs no tokens
+/// after the header boundary (#338). Tokens already returned are the same as in [`tokenize`].
+fn tokenize_until(line: &str, done: impl Fn(&[Token]) -> bool) -> Vec<Token> {
     // A compound timestamp needs up to 7 raw tokens; read a few more than kept.
     const LOOKAHEAD: usize = 6;
     let b = line.as_bytes();
@@ -116,6 +138,7 @@ pub fn tokenize(line: &str) -> Vec<Token> {
             b'|' => (Kind::Sep(b'|'), i + 1),
             b'[' if bracket_end(b, i).is_some() => (Kind::Bracket, bracket_end(b, i).unwrap()),
             b'"' if quote_end(b, i).is_some() => (Kind::Quoted, quote_end(b, i).unwrap()),
+            b'<' if angle_end(b, i).is_some() => (Kind::Angle, angle_end(b, i).unwrap()),
             _ => {
                 let mut end = b[i..]
                     .iter()
@@ -150,11 +173,11 @@ pub fn tokenize(line: &str) -> Vec<Token> {
         raw.push(Token { kind, start, end });
         i = end;
     }
-    merge_timestamps(line, raw)
+    merge_timestamps(line, raw, done)
 }
 
 /// Merges runs of words that form one compound timestamp into a single word.
-fn merge_timestamps(line: &str, raw: Vec<Token>) -> Vec<Token> {
+fn merge_timestamps(line: &str, raw: Vec<Token>, done: impl Fn(&[Token]) -> bool) -> Vec<Token> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < raw.len() && out.len() < MAX_HEADER_TOKENS {
@@ -184,6 +207,9 @@ fn merge_timestamps(line: &str, raw: Vec<Token>) -> Vec<Token> {
         let n = n.max(1);
         out.push(token);
         i += n;
+        if done(&out) {
+            break;
+        }
     }
     out
 }
@@ -326,7 +352,7 @@ fn wrapped(lines: &[(&str, Vec<Token>)], boundary: Boundary) -> Boundary {
                 boundary
                     .find(t)
                     .and_then(|end| t.get(end + at))
-                    .is_some_and(|t| t.kind == Kind::Word && is(t.value(l)))
+                    .is_some_and(|t| matches!(t.kind, Kind::Word | Kind::Angle) && is(t.value(l)))
             })
             .count();
         share(n, lines.len()) >= MIN_SHARE
@@ -709,6 +735,7 @@ impl Kind {
         match self {
             Kind::Word => TokenKind::Word,
             Kind::Bracket => TokenKind::Bracket,
+            Kind::Angle => TokenKind::Angle,
             Kind::Quoted => TokenKind::Quoted,
             Kind::Colon => TokenKind::Colon,
             Kind::Sep(b'-') => TokenKind::Dash,
@@ -720,6 +747,7 @@ impl Kind {
         match kind {
             TokenKind::Word => Kind::Word,
             TokenKind::Bracket => Kind::Bracket,
+            TokenKind::Angle => Kind::Angle,
             TokenKind::Quoted => Kind::Quoted,
             TokenKind::Colon => Kind::Colon,
             TokenKind::Dash => Kind::Sep(b'-'),
@@ -832,7 +860,7 @@ impl FormatParser for TextParser {
     }
 
     fn parse(&self, line: &str) -> Option<Record> {
-        let tokens = tokenize(line);
+        let tokens = tokenize_until(line, |t| self.boundary.find(t).is_some());
         let n = self.boundary.find(&tokens)?;
         let header = header_values(line, &tokens[..n], self.boundary);
         let shapes: Vec<Shape> = header.iter().map(|&t| shape(line, t)).collect();
@@ -1071,6 +1099,15 @@ mod tests {
         assert_eq!(
             messages(&veeam)[1].as_deref(),
             Some("Retry 2 of 5 for disk 'a.vmdk'")
+        );
+        // The thread is a number without its brackets (#341).
+        assert_eq!(
+            fields(&veeam)[0].as_ref().unwrap()[1],
+            ("field_2".into(), "07".into())
+        );
+        assert_eq!(
+            toks("<07> <x> <1>|")[..2],
+            [(Kind::Angle, "07"), (Kind::Word, "<x>")]
         );
         let level_only = ["[t1] Info Started", "[t2] Error Failed hard"];
         assert_eq!(messages(&level_only)[1].as_deref(), Some("Failed hard"));

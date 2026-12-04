@@ -25,6 +25,8 @@ memchr = "2"
 quick-xml = "0.42.0"
 ruzstd = "0.9"
 same-file = "1.0.6"
+# Serialize impls for event lines (#338); serde_json depends on it already.
+serde_core = "1.0"
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 
 [target.'cfg(unix)'.dependencies]

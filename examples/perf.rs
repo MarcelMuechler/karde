@@ -53,7 +53,9 @@ fn run(data: Vec<u8>) -> Timing {
         None,
     )
     .unwrap();
-    let rest = output::write_events(&mut io::sink(), &structure, &mut events, None).unwrap();
+    // As `loglens parse` writes a file (#338).
+    let rest =
+        output::write_events_threaded(&mut io::sink(), &structure, &mut events, None).unwrap();
     counts.structured += rest.structured;
     counts.raw += rest.raw;
     Timing {

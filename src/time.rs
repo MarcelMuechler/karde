@@ -94,13 +94,12 @@ fn number(s: &str, len: std::ops::RangeInclusive<usize>, max: u32) -> Option<u32
 /// `YYYY-MM-DD` (also `/`, `.`) or day-first `DD.MM.YYYY` (#333) at the start; returns year,
 /// month, day and the rest.
 fn ymd(t: &str) -> Option<(String, u32, u32, &str)> {
-    let d = t.get(..10)?;
-    if let [day, m, y] = d.split('.').collect::<Vec<_>>()[..]
-        && number(y, 4..=4, 9999).is_some()
-    {
-        let (m, day) = (number(m, 2..=2, 12)?, number(day, 2..=2, 31)?);
-        return Some((y.into(), m, day, &t[10..]));
+    if let Some(len) = crate::tokens::dotted_dmy(t) {
+        let mut p = t[..len].split('.');
+        let (day, m, y) = (p.next()?, p.next()?, p.next()?);
+        return Some((y.into(), m.parse().ok()?, day.parse().ok()?, &t[len..]));
     }
+    let d = t.get(..10)?;
     let sep = d.as_bytes()[4] as char;
     let p: Vec<&str> = d.split(sep).collect();
     if !"-/.".contains(sep) || p.len() != 3 {
@@ -278,18 +277,22 @@ pub fn normalize_with(ts: &str, ctx: &Context) -> Option<Normalized> {
         p.zone = Some(z);
         supplemented.push("option");
     }
-    let mut value = match (&p.year, p.date) {
-        (Some(y), Some((m, d))) => format!("{y}-{m:02}-{d:02}"),
-        (None, Some((m, d))) => format!("--{m:02}-{d:02}"),
-        _ => String::new(),
-    };
+    // Written in place: this runs for every event (#338).
+    use std::fmt::Write;
+    let mut value = String::with_capacity(40);
+    match (&p.year, p.date) {
+        (Some(y), Some((m, d))) => write!(value, "{y}-{m:02}-{d:02}").unwrap(),
+        (None, Some((m, d))) => write!(value, "--{m:02}-{d:02}").unwrap(),
+        _ => {}
+    }
     if let Some((hms, frac)) = &p.time {
         if !value.is_empty() {
             value.push('T');
         }
         value += hms;
         if !frac.is_empty() {
-            value = format!("{value}.{frac}");
+            value.push('.');
+            value += frac;
         }
     }
     if let Some(z) = &p.zone {
@@ -344,6 +347,7 @@ mod tests {
             ok("2026-12-01T09:47:07.123+01:00", true)
         );
         assert_eq!(n("31.02.2026 09:47:07"), None);
+        assert_eq!(n("4.12.2026 10:00:00"), ok("2026-12-04T10:00:00", false));
         assert_eq!(
             n("24 Nov 2026 00:00:07.635"),
             ok("2026-11-24T00:00:07.635", false)

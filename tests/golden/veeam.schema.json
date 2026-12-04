@@ -1,0 +1,156 @@
+{
+  "version": 1,
+  "source": {
+    "name": "veeam.log",
+    "encoding": "UTF-8"
+  },
+  "schemas": [
+    {
+      "format": "text",
+      "confidence": 1.0,
+      "validation": {
+        "lines": 2,
+        "fit": 1.0
+      },
+      "message": "message",
+      "fields": [
+        {
+          "name": "field_1",
+          "type": "timestamp",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0,
+          "semantic": {
+            "meaning": "timestamp",
+            "confidence": 1.0
+          }
+        },
+        {
+          "name": "field_2",
+          "type": "int",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0,
+          "semantic": {
+            "meaning": "thread",
+            "confidence": 0.9
+          }
+        },
+        {
+          "name": "field_3",
+          "type": "level",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0,
+          "semantic": {
+            "meaning": "level",
+            "confidence": 1.0
+          }
+        },
+        {
+          "name": "message",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        }
+      ],
+      "parser": {
+        "boundary": {
+          "after": "bracket",
+          "k": 1,
+          "then": 2
+        },
+        "columns": [
+          {
+            "token": "bracket",
+            "type": "timestamp",
+            "optional": false,
+            "split": false,
+            "extras_before": 0,
+            "separators": [],
+            "words": 2
+          },
+          {
+            "token": "angle",
+            "type": "int",
+            "optional": false,
+            "split": false,
+            "extras_before": 0,
+            "separators": [],
+            "words": 1
+          },
+          {
+            "token": "word",
+            "type": "string",
+            "optional": false,
+            "split": false,
+            "extras_before": 0,
+            "separators": [],
+            "words": 1
+          }
+        ],
+        "extras_after": 0,
+        "trailing": []
+      }
+    }
+  ],
+  "templates": [
+    {
+      "id": 0,
+      "template": "Starting job session 'Backup Job <*>'",
+      "params": [
+        "int"
+      ],
+      "names": [
+        "Job"
+      ],
+      "events": 1,
+      "fingerprint": "c8182f3dc798e70e",
+      "structure_fingerprint": "21c4af4bf6fc9617"
+    },
+    {
+      "id": 1,
+      "template": "Processing VM '<*>' with <*> disks",
+      "params": [
+        "string",
+        "int"
+      ],
+      "names": [
+        "VM",
+        null
+      ],
+      "events": 2,
+      "fingerprint": "c77f6faf6fa0514f",
+      "structure_fingerprint": "f4df0037afc35fa5"
+    },
+    {
+      "id": 2,
+      "template": "Retry <*> of <*> for disk 'srv-dc01_1.vmdk'",
+      "params": [
+        "int",
+        "int"
+      ],
+      "names": [
+        "Retry",
+        null
+      ],
+      "events": 1,
+      "fingerprint": "b5939e55ff6be8de",
+      "structure_fingerprint": "4f1c3fc339dbc962"
+    },
+    {
+      "id": 3,
+      "template": "Failed to connect to host '<*>'",
+      "params": [
+        "ipv4"
+      ],
+      "names": [
+        "host"
+      ],
+      "events": 1,
+      "fingerprint": "63eec3afe26434d9",
+      "structure_fingerprint": "6d5610b53f53ac4a"
+    }
+  ]
+}

@@ -94,13 +94,18 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
         if i == 0 {
             explanation.fields = format::evidence(&schema, &records);
         }
-        // Checked on its own lines and those no schema parses.
+        // Checked on its own lines and those no schema parses. In a mixed file those are other
+        // formats' lines, which would measure coverage instead of the schema (#343).
         let check: Vec<&str> = candidates
             .iter()
             .copied()
-            .filter(|t| matches!(owner(t), Some(o) if o == i) || owner(t).is_none())
+            .filter(|t| match owner(t) {
+                Some(o) => o == i,
+                None => !mixed,
+            })
             .collect();
         schema.parser = spec;
+        format::mark_thread(&mut schema);
         format::validate(&check, &mut schema);
         schema.message = match d.parser.message_field() {
             Some(m) => schema.fields.iter().position(|f| f.name == m),

@@ -191,3 +191,44 @@ fn generated_inputs_keep_the_invariants() {
         }
     }
 }
+
+/// The threaded writer (#338) writes the same bytes as the plain one, over several batches,
+/// and still writes the events before a read error.
+#[test]
+fn threaded_writer_matches_the_plain_one() {
+    let data: String = (0..3000)
+        .map(|i| {
+            format!(
+                "2026-12-04 10:00:{:02} INFO worker {i} took {} ms\n",
+                i % 60,
+                i * 7
+            )
+        })
+        .collect();
+    let run = |threaded: bool, fail_at: Option<usize>| {
+        let input = Input::from_reader("t", Cursor::new(data.clone().into_bytes())).unwrap();
+        let (structure, events) = discover(input).unwrap();
+        let events = events.enumerate().map(|(i, e)| match fail_at {
+            Some(n) if i == n => Err(std::io::Error::other("read failed")),
+            _ => e,
+        });
+        let mut out = Vec::new();
+        let result = match threaded {
+            true => output::write_events_threaded(&mut out, &structure, events, None),
+            false => output::write_events(&mut out, &structure, events, None),
+        };
+        (result.map_err(|e| e.to_string()), out)
+    };
+    for fail_at in [None, Some(1500)] {
+        let (plain, threaded) = (run(false, fail_at), run(true, fail_at));
+        assert_eq!(plain.0, threaded.0);
+        assert!(
+            plain.1 == threaded.1,
+            "outputs differ (fail_at {fail_at:?})"
+        );
+    }
+    assert_eq!(
+        run(true, None).1.iter().filter(|&&b| b == b'\n').count(),
+        3000
+    );
+}

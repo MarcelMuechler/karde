@@ -1,4 +1,4 @@
-//! Optional typed subspans of a whole path or URL slot. Clustering still uses
+//! Optional typed subspans of a whole path, URL or `host[address]` slot. Clustering still uses
 //! the original slot, and only values that vary within the cluster are rendered.
 
 use std::ops::Range;
@@ -88,6 +88,22 @@ fn query_parameters(url: &str) -> Option<Vec<Parameter>> {
     (!values.is_empty()).then_some(values)
 }
 
+/// Postfix's `host[address]` (#342): host name and address of a word like
+/// `mail.example.com[10.0.0.9]`, optionally followed by `,` / `;` / `:`.
+fn host_address(text: &str) -> Option<Vec<Parameter>> {
+    let body = text.trim_end_matches([',', ';', ':']);
+    let (host, address) = body.strip_suffix(']')?.split_once('[')?;
+    let kind = tokens::classify(address);
+    let host_ok = !host.is_empty() && !host.contains(['[', ']']);
+    (host_ok && matches!(kind, DataType::Ipv4 | DataType::Ipv6)).then(|| {
+        let start = host.len() + 1;
+        vec![
+            (0..host.len(), DataType::String),
+            (start..start + address.len(), kind),
+        ]
+    })
+}
+
 #[derive(Debug, Clone)]
 struct SampleParameter {
     range: Range<usize>,
@@ -123,6 +139,8 @@ impl Projection {
         match format {
             DataType::Path => path_parameters(text),
             DataType::Url => query_parameters(text),
+            // A plain word: only `host[address]` has subspans.
+            DataType::String if text.ends_with([']', ',', ';', ':']) => host_address(text),
             _ => None,
         }
     }
@@ -165,9 +183,16 @@ impl Projection {
             if value != &self.sample[parameter.range.clone()] {
                 let ambiguous = match self.format {
                     DataType::Path => value.contains(['/', '\\']),
+                    DataType::String => value.is_empty() || value.contains(['[', ']', ' ']),
                     _ => value.contains(['&', '#', '=']),
                 };
-                if ambiguous || typed(value).as_ref() != Some(&parameter.kind) {
+                let kind = match (&self.format, &parameter.kind) {
+                    // Any host name; the address keeps its family.
+                    (DataType::String, DataType::String) => Some(DataType::String),
+                    (DataType::String, _) => Some(tokens::classify(value)),
+                    _ => typed(value),
+                };
+                if ambiguous || kind.as_ref() != Some(&parameter.kind) {
                     return None;
                 }
             }
@@ -234,6 +259,30 @@ impl Projection {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn host_and_address_vary_separately() {
+        let mut p = Projection::new("unknown[10.0.0.5]", &DataType::String).unwrap();
+        assert!(p.observe("mail.example.com[10.0.0.9]"));
+        let (mut literal, mut tokens) = (String::new(), Vec::new());
+        p.render(&mut literal, &mut tokens);
+        assert_eq!(
+            tokens,
+            [
+                TemplateToken::Param(DataType::String),
+                TemplateToken::Literal("[".into()),
+                TemplateToken::Param(DataType::Ipv4)
+            ]
+        );
+        assert_eq!(literal, "]");
+        let mut out = Vec::new();
+        p.push_ranges("a.b[10.1.2.3]", 0, &mut out).unwrap();
+        assert_eq!(out, [0..3, 4..12]);
+        // Not an address, or another shape: the projection does not apply.
+        assert!(!p.observe("x[abc]"));
+        assert!(Projection::new("[10.0.0.5]", &DataType::String).is_none());
+        assert!(Projection::new("unknown[x]", &DataType::String).is_none());
+    }
 
     #[test]
     fn query_keeps_repeated_keys_and_fixed_numeric_values() {

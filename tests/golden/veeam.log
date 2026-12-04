@@ -1,0 +1,5 @@
+[01.12.2026 09:47:07] <07> Info     Starting job session 'Backup Job 1'
+[01.12.2026 09:47:08] <07> Info     Processing VM 'srv-dc01' with 3 disks
+[01.12.2026 09:47:09] <12> Warning  Retry 2 of 5 for disk 'srv-dc01_1.vmdk'
+[1.12.2026 09:47:10] <07> Info     Processing VM 'srv-file02' with 2 disks
+[01.12.2026 09:47:11] <12> Error    Failed to connect to host '10.0.0.5'

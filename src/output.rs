@@ -82,7 +82,9 @@
 //! - **Raw events** keep the original bytes as described above; nothing is dropped.
 
 use std::io::{self, Write};
+use std::sync::mpsc;
 
+use serde_core::{Serialize, Serializer};
 use serde_json::{Map, Value as J, json};
 
 use crate::drain::{self, Drain};
@@ -103,21 +105,6 @@ fn confidence(c: Confidence) -> J {
     json!((c.get() as f64 * 1e4).round() / 1e4)
 }
 
-fn value(v: &Value) -> J {
-    match v {
-        Value::Null => J::Null,
-        Value::Bool(b) => J::Bool(*b),
-        Value::Int(i) => json!(i),
-        // Non-finite floats cannot occur in JSON input; `null` would be the only option anyway.
-        Value::Float(f) => serde_json::Number::from_f64(*f).map_or(J::Null, J::Number),
-        Value::Str(s) => J::String(s.clone()),
-        Value::Array(items) => J::Array(items.iter().map(value).collect()),
-        Value::Object(entries) => {
-            J::Object(entries.iter().map(|(k, v)| (k.clone(), value(v))).collect())
-        }
-    }
-}
-
 /// One event as a JSON object; `lines` are the event's lines (first line, then continuation).
 pub fn event(structure: &Structure, lines: &[RawLine], event: &Event) -> J {
     event_with(structure, lines, event, None)
@@ -132,7 +119,67 @@ pub fn event_with(
     miner: Option<&Drain>,
 ) -> J {
     let ctx = timestamp_context(structure);
-    event_with_context(structure, lines, event, miner, &ctx)
+    serde_json::to_value(event_with_context(structure, lines, event, miner, &ctx))
+        .expect("events serialize")
+}
+
+/// A model value serialized as is, without building a `serde_json::Value` (#338).
+struct V<'a>(&'a Value);
+
+impl Serialize for V<'_> {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self.0 {
+            Value::Null => s.serialize_unit(),
+            Value::Bool(b) => s.serialize_bool(*b),
+            Value::Int(i) => s.serialize_i64(*i),
+            // Non-finite floats cannot occur in JSON input; `null` would be the only option.
+            Value::Float(f) if f.is_finite() => s.serialize_f64(*f),
+            Value::Float(_) => s.serialize_unit(),
+            Value::Str(t) => s.serialize_str(t),
+            Value::Array(items) => s.collect_seq(items.iter().map(V)),
+            // A repeated key keeps its last value at its first position, as a JSON map would.
+            Value::Object(entries) => s.collect_map(last_wins(entries)),
+        }
+    }
+}
+
+/// Entries without the ones a later duplicate key overrides, in first-occurrence order.
+fn last_wins(entries: &[(String, Value)]) -> Vec<(&str, V<'_>)> {
+    let mut out: Vec<(&str, V<'_>)> = Vec::with_capacity(entries.len());
+    for (k, v) in entries {
+        match out.iter_mut().find(|(seen, _)| *seen == k) {
+            Some(slot) => slot.1 = V(v),
+            None => out.push((k, V(v))),
+        }
+    }
+    out
+}
+
+/// A part of an event line: built JSON, or model values borrowed from the event.
+enum Part<'a> {
+    J(J),
+    Str(&'a str),
+    Fields(&'a [FieldDef], &'a [Option<Value>]),
+    Entries(&'a [(String, Value)]),
+    Ordered(Vec<(&'a str, Part<'a>)>),
+}
+
+impl Serialize for Part<'_> {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Part::J(j) => j.serialize(s),
+            Part::Str(t) => s.serialize_str(t),
+            // Schema field names are unique.
+            Part::Fields(fields, values) => s.collect_map(
+                fields
+                    .iter()
+                    .zip(*values)
+                    .filter_map(|(f, v)| Some((f.name.as_str(), V(v.as_ref()?)))),
+            ),
+            Part::Entries(entries) => s.collect_map(last_wins(entries)),
+            Part::Ordered(entries) => s.collect_map(entries.iter().map(|(k, v)| (*k, v))),
+        }
+    }
 }
 
 fn timestamp_context(structure: &Structure) -> time::Context {
@@ -142,34 +189,28 @@ fn timestamp_context(structure: &Structure) -> time::Context {
     )
 }
 
-fn event_with_context(
-    structure: &Structure,
-    lines: &[RawLine],
-    event: &Event,
+fn event_with_context<'a>(
+    structure: &'a Structure,
+    lines: &'a [RawLine],
+    event: &'a Event,
     miner: Option<&Drain>,
     ctx: &time::Context,
-) -> J {
+) -> Part<'a> {
     let line = &lines[0];
-    let mut out = Map::new();
-    out.insert("line".into(), json!(event.span.line));
-    out.insert("offset".into(), json!(event.span.offset));
-    out.insert("len".into(), json!(event.span.len));
+    let mut out: Vec<(&str, Part)> = Vec::with_capacity(8);
+    out.push(("line", Part::J(json!(event.span.line))));
+    out.push(("offset", Part::J(json!(event.span.offset))));
+    out.push(("len", Part::J(json!(event.span.len))));
     if let Some(generation) = line.generation() {
-        out.insert("generation".into(), json!(generation));
+        out.push(("generation", Part::J(json!(generation))));
     }
     match event.schema {
         Some(id) => {
             let fields = &structure.schemas[id].fields;
-            let values = fields
-                .iter()
-                .zip(&event.values)
-                .filter_map(|(f, v)| Some((f.name.clone(), value(v.as_ref()?))))
-                .collect();
-            out.insert("schema".into(), json!(id));
-            out.insert("fields".into(), J::Object(values));
+            out.push(("schema", Part::J(json!(id))));
+            out.push(("fields", Part::Fields(fields, &event.values)));
             if !event.extra.is_empty() {
-                let extra = event.extra.iter().map(|(k, v)| (k.clone(), value(v)));
-                out.insert("extra".into(), extra.collect());
+                out.push(("extra", Part::Entries(&event.extra)));
             }
             let message = structure.schemas[id]
                 .message
@@ -180,15 +221,15 @@ fn event_with_context(
                     .map(|(k, v)| (k, J::String(v)))
                     .collect();
                 if !pairs.is_empty() {
-                    out.insert("pairs".into(), J::Object(pairs));
+                    out.push(("pairs", Part::J(J::Object(pairs))));
                 }
             }
             let normalized = normalized(fields, &event.values, ctx);
             if !normalized.is_empty() {
-                out.insert("normalized".into(), J::Object(normalized));
+                out.push(("normalized", Part::Ordered(normalized)));
             }
             if let Some(t) = event.template {
-                out.insert("template".into(), json!(t));
+                out.push(("template", Part::J(json!(t))));
                 if let (Some(miner), Some(Value::Str(m))) = (miner, message) {
                     params(&mut out, miner, t, m);
                 }
@@ -200,46 +241,47 @@ fn event_with_context(
                     l.text()
                         .map_or_else(|| json!({"hex": hex(&l.bytes)}), |t| json!(t))
                 };
-                out.insert("continuation".into(), lines[1..].iter().map(text).collect());
+                let continuation = lines[1..].iter().map(text).collect();
+                out.push(("continuation", Part::J(continuation)));
             }
         }
         None => {
             match line.text() {
-                Some(text) => out.insert("raw".into(), json!(text)),
-                None => out.insert("raw_hex".into(), J::String(hex(&line.bytes))),
+                Some(text) => out.push(("raw", Part::Str(text))),
+                None => out.push(("raw_hex", Part::J(J::String(hex(&line.bytes))))),
             };
             if let Some(t) = event.template {
-                out.insert("template".into(), json!(t));
+                out.push(("template", Part::J(json!(t))));
                 if let (Some(miner), Some(text)) = (miner, line.text()) {
                     params(&mut out, miner, t, text);
                 }
             }
             if line.truncated() {
-                out.insert("truncated".into(), J::Bool(true));
+                out.push(("truncated", Part::J(J::Bool(true))));
             }
         }
     }
-    J::Object(out)
+    Part::Ordered(out)
 }
 
 /// Parameter values of `text` in template `t` (#87), if it has the template's shape.
-fn params(out: &mut Map<String, J>, miner: &Drain, t: usize, text: &str) {
+fn params(out: &mut Vec<(&str, Part)>, miner: &Drain, t: usize, text: &str) {
     if let Some(ranges) = miner.params(t, text) {
         let params = ranges
             .into_iter()
             .map(|r| json!({"value": &text[r.clone()], "offset": r.start, "len": r.len()}))
             .collect();
-        out.insert("params".into(), J::Array(params));
+        out.push(("params", Part::J(J::Array(params))));
     }
 }
 
 /// Normalized forms of top-level field values (#14); the original values stay in `fields`.
-fn normalized(
-    fields: &[FieldDef],
+fn normalized<'a>(
+    fields: &'a [FieldDef],
     values: &[Option<Value>],
     ctx: &time::Context,
-) -> Map<String, J> {
-    let mut out = Map::new();
+) -> Vec<(&'a str, Part<'a>)> {
+    let mut out = Vec::new();
     let text = |i: usize| match (fields.get(i), values.get(i)) {
         (Some(f), Some(Some(Value::Str(s)))) if f.data_type == DataType::Timestamp => Some(s),
         _ => None,
@@ -267,16 +309,19 @@ fn normalized(
                 (false, true) => "partial",
                 (false, false) => "supplemented",
             };
-            let mut v = json!({"value": n.value, "status": status});
+            let mut v = vec![
+                ("value", Part::J(J::String(n.value))),
+                ("status", Part::Str(status)),
+            ];
             if !from.is_empty() {
-                v["from"] = json!(from);
+                v.push(("from", Part::J(json!(from))));
             }
-            out.insert(f.name.clone(), v);
+            out.push((f.name.as_str(), Part::Ordered(v)));
         }
         if f.data_type == DataType::Level
             && let Some(level) = tokens::column_level(s.trim())
         {
-            out.insert(f.name.clone(), json!(level));
+            out.push((f.name.as_str(), Part::Str(level)));
         }
     }
     out
@@ -321,6 +366,77 @@ pub fn write_events(
         out.write_all(b"\n")?;
     }
     Ok(counts)
+}
+
+/// [`write_events`] with the events serialized on a second thread (#338): parsing and
+/// template mining stay on this one, so the order, ids and bytes are the same. Events are
+/// handed over in batches, so a line appears only once its batch is full: for files, not for
+/// following a live input.
+pub fn write_events_threaded(
+    out: &mut impl Write,
+    structure: &Structure,
+    events: impl Iterator<Item = io::Result<(Vec<RawLine>, Event)>>,
+    miner: Option<&Drain>,
+) -> io::Result<Counts> {
+    const BATCH: usize = 1024;
+    let ctx = timestamp_context(structure);
+    std::thread::scope(|scope| {
+        // Bounded towards the worker, so a slow writer holds back parsing; the way back needs
+        // no bound, it carries at most what the worker was given.
+        let (jobs, received) = mpsc::sync_channel::<Vec<(Vec<RawLine>, Event)>>(4);
+        let (serialized, done) = mpsc::channel::<Vec<u8>>();
+        let ctx = &ctx;
+        scope.spawn(move || {
+            for batch in received {
+                let mut buf = Vec::with_capacity(batch.len() * 256);
+                for (lines, e) in &batch {
+                    let event = event_with_context(structure, lines, e, miner, ctx);
+                    serde_json::to_writer(&mut buf, &event).expect("events serialize");
+                    buf.push(b'\n');
+                }
+                if serialized.send(buf).is_err() {
+                    return;
+                }
+            }
+        });
+        let mut counts = Counts::default();
+        let mut batch = Vec::with_capacity(BATCH);
+        let (mut read, mut written) = (Ok(()), Ok(()));
+        for item in events {
+            let (lines, e) = match item {
+                Ok(item) => item,
+                // Events before the error are still written, as by `write_events`.
+                Err(error) => {
+                    read = Err(error);
+                    break;
+                }
+            };
+            match e.schema {
+                Some(_) => counts.structured += 1,
+                None => counts.raw += 1,
+            }
+            batch.push((lines, e));
+            if batch.len() == BATCH {
+                if jobs.send(std::mem::take(&mut batch)).is_err() {
+                    break;
+                }
+                written = done.try_iter().try_for_each(|buf| out.write_all(&buf));
+                if written.is_err() {
+                    break;
+                }
+            }
+        }
+        if written.is_ok() && !batch.is_empty() {
+            let _ = jobs.send(batch);
+        }
+        drop(jobs);
+        for buf in done {
+            if written.is_ok() {
+                written = out.write_all(&buf);
+            }
+        }
+        written.and(read).map(|()| counts)
+    })
 }
 
 pub fn format_name(format: Format) -> &'static str {
@@ -401,6 +517,7 @@ pub fn token_kind_name(kind: TokenKind) -> &'static str {
     match kind {
         TokenKind::Word => "word",
         TokenKind::Bracket => "bracket",
+        TokenKind::Angle => "angle",
         TokenKind::Quoted => "quoted",
         TokenKind::Colon => "colon",
         TokenKind::Dash => "dash",

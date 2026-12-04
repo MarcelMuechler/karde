@@ -157,6 +157,8 @@ pub enum TokenKind {
     Word,
     /// `[...]`, possibly nested.
     Bracket,
+    /// `<digits>`, e.g. Veeam's thread `<07>` (#341).
+    Angle,
     /// `"..."` with `\"` escapes.
     Quoted,
     /// Word ending with `:`, or a lone `:`.

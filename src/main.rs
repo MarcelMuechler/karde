@@ -385,7 +385,11 @@ fn parse(args: &Args) -> io::Result<()> {
         Box::new(BufWriter::new(stdout))
     };
     let mut progress = Progress::new(&structure);
-    output::write_events(
+    let write = match live {
+        true => output::write_events,
+        false => output::write_events_threaded,
+    };
+    write(
         &mut out,
         &structure,
         (&mut events).inspect(|e| progress.update(e)),
