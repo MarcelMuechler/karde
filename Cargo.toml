@@ -1,7 +1,7 @@
 [package]
 # crates.io: `loglens` belongs to an unrelated project (#165); library and binary keep the name.
 name = "loglens-rs"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 description = "Automatic structure discovery for text-based log files: format, fields, types and templates, zero configuration"
 rust-version = "1.88"
