@@ -292,7 +292,7 @@ pub struct Events {
     /// Unparsed lines after `last` that may continue it.
     block: Vec<RawLine>,
     block_bytes: usize,
-    ready: VecDeque<(Vec<RawLine>, Event)>,
+    ready: VecDeque<io::Result<(Vec<RawLine>, Event)>>,
     explanation: Explanation,
     /// Joins pretty-printed JSON records (#182); `record` holds the lines of the open one.
     grouper: Option<Grouper>,
@@ -516,11 +516,11 @@ impl Events {
                 event.span.len = end.span.offset + end.span.len - event.span.offset;
                 lines.append(&mut self.block);
             }
-            self.ready.push_back((lines, event));
+            self.ready.push_back(Ok((lines, event)));
         }
         for line in self.block.drain(..) {
             let event = line.raw_event();
-            self.ready.push_back((vec![line], event));
+            self.ready.push_back(Ok((vec![line], event)));
         }
     }
 }
@@ -539,7 +539,7 @@ impl Events {
         }
         let Some(step @ (Step::Open | Step::Inside | Step::Close | Step::Whole)) = step else {
             let event = line.raw_event();
-            self.ready.push_back((vec![line], event));
+            self.ready.push_back(Ok((vec![line], event)));
             return;
         };
 
@@ -560,20 +560,20 @@ impl Events {
         let Some(mut event) = self.select_schema(&text, span, self.parsers.len(), &[]) else {
             for line in lines {
                 let event = line.raw_event();
-                self.ready.push_back((vec![line], event));
+                self.ready.push_back(Ok((vec![line], event)));
             }
             return;
         };
         self.mine_message(&mut event);
         let first = lines.into_iter().next().unwrap();
-        self.ready.push_back((vec![first], event));
+        self.ready.push_back(Ok((vec![first], event)));
     }
 
     /// The lines of a record that will not be completed become raw events.
     fn unfinished(&mut self) {
         for l in std::mem::take(&mut self.record) {
             let e = l.raw_event();
-            self.ready.push_back((vec![l], e));
+            self.ready.push_back(Ok((vec![l], e)));
         }
     }
 
@@ -646,7 +646,12 @@ impl Iterator for Events {
                     }
                     continue;
                 }
-                Some(Err(e)) => return Some(Err(e)),
+                Some(Err(e)) => {
+                    self.flush();
+                    self.unfinished();
+                    self.ready.push_back(Err(e));
+                    break;
+                }
                 None => {
                     self.finish_segment();
                     break;
@@ -707,7 +712,7 @@ impl Iterator for Events {
                 } else {
                     self.flush();
                     let event = line.raw_event();
-                    self.ready.push_back((vec![line], event));
+                    self.ready.push_back(Ok((vec![line], event)));
                 }
                 continue;
             };
@@ -715,7 +720,7 @@ impl Iterator for Events {
             self.flush();
             self.last = Some((vec![line], event));
         }
-        self.ready.pop_front().map(Ok)
+        self.ready.pop_front()
     }
 }
 
@@ -1364,6 +1369,28 @@ mod tests {
         assert!(text.is_some() && json.is_some() && text != json);
         assert!(ids[..40].iter().all(|&i| i == text));
         assert!(ids[40..].iter().all(|&i| i == json));
+    }
+
+    #[test]
+    fn read_error_follows_pending_events() {
+        let (_, mut events) =
+            discover(Input::from_reader("t", &b"a=1 b=x\n"[..]).unwrap()).unwrap();
+        let prefix = Lines::new(
+            &b"a=1 b=x\n    at app.Job.run(Job.java:17)\n"[..],
+            DEFAULT_MAX_LINE_LEN,
+        )
+        .map(|line| line.map(InputItem::Line));
+        events.lines =
+            Box::new(prefix.chain(std::iter::once(Err(io::ErrorKind::InvalidData.into()))));
+
+        let (lines, event) = events.next().unwrap().unwrap();
+        assert_eq!(event.schema, Some(0));
+        assert_eq!(lines.len(), 2);
+        assert_eq!(
+            events.next().unwrap().unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        assert!(events.next().is_none());
     }
 
     #[test]
