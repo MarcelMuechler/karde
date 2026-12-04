@@ -132,33 +132,64 @@ impl Projection {
         self.parameters.iter().any(|parameter| parameter.varies)
     }
 
-    fn matching(&self, text: &str) -> Option<Vec<Parameter>> {
-        let candidates = Self::candidates(text, &self.format)?;
-        if candidates.len() != self.parameters.len() {
-            return None;
+    /// Reuse the observed literal boundaries. Each delimiter is outside the
+    /// allowed value syntax, so the first match identifies the end of the value.
+    fn visit_ranges(
+        &self,
+        text: &str,
+        mut visit: impl FnMut(usize, &SampleParameter, Range<usize>) -> Option<()>,
+    ) -> Option<()> {
+        if text == self.sample {
+            for (i, parameter) in self.parameters.iter().enumerate() {
+                visit(i, parameter, parameter.range.clone())?;
+            }
+            return Some(());
         }
-        let (mut original, mut observed) = (0, 0);
-        for (expected, (found, kind)) in self.parameters.iter().zip(&candidates) {
-            if &expected.kind != kind
-                || self.sample[original..expected.range.start] != text[observed..found.start]
-            {
+        let mut sample_offset = 0;
+        let mut rest = text;
+        for (i, parameter) in self.parameters.iter().enumerate() {
+            rest = rest.strip_prefix(&self.sample[sample_offset..parameter.range.start])?;
+            let next_start = self
+                .parameters
+                .get(i + 1)
+                .map_or(self.sample.len(), |next| next.range.start);
+            let boundary = &self.sample[parameter.range.end..next_start];
+            let value = if boundary.is_empty() {
+                rest
+            } else {
+                rest.split_once(boundary)?.0
+            };
+            let ambiguous = match self.format {
+                DataType::Path => value.contains(['/', '\\']),
+                _ => value.contains(['&', '#', '=']),
+            };
+            if ambiguous || typed(value).as_ref() != Some(&parameter.kind) {
                 return None;
             }
-            original = expected.range.end;
-            observed = found.end;
+            let start = text.len() - rest.len();
+            visit(i, parameter, start..start + value.len())?;
+            rest = &rest[value.len()..];
+            sample_offset = parameter.range.end;
         }
-        (self.sample[original..] == text[observed..]).then_some(candidates)
+        (rest == &self.sample[sample_offset..]).then_some(())
     }
 
     pub(super) fn observe(&mut self, text: &str) -> bool {
         if text == self.sample {
             return true;
         }
-        let Some(matching) = self.matching(text) else {
+        let mut changed = [false; MAX_QUERY_PARAMETERS];
+        if self
+            .visit_ranges(text, |i, expected, found| {
+                changed[i] = self.sample[expected.range.clone()] != text[found];
+                Some(())
+            })
+            .is_none()
+        {
             return false;
-        };
-        for (expected, (found, _)) in self.parameters.iter_mut().zip(matching) {
-            expected.varies |= self.sample[expected.range.clone()] != text[found];
+        }
+        for (parameter, changed) in self.parameters.iter_mut().zip(changed) {
+            parameter.varies |= changed;
         }
         true
     }
@@ -169,22 +200,14 @@ impl Projection {
         offset: usize,
         out: &mut Vec<Range<usize>>,
     ) -> Option<()> {
-        let matching = if text == self.sample {
-            None
-        } else {
-            Some(self.matching(text)?)
-        };
-        for (i, parameter) in self.parameters.iter().enumerate() {
-            let range = matching
-                .as_ref()
-                .map_or(&parameter.range, |ranges| &ranges[i].0);
+        self.visit_ranges(text, |_, parameter, range| {
             if parameter.varies {
                 out.push(offset + range.start..offset + range.end);
-            } else if self.sample[parameter.range.clone()] != text[range.clone()] {
+            } else if self.sample[parameter.range.clone()] != text[range] {
                 return None;
             }
-        }
-        Some(())
+            Some(())
+        })
     }
 
     pub(super) fn render(&self, literal: &mut String, tokens: &mut Vec<TemplateToken>) {
@@ -230,6 +253,7 @@ mod tests {
             None
         );
         assert!(!projection.observe(&b.replace("raw%20text", "raw%2Ftext")));
+        assert!(!projection.observe(&b.replace("21", "21&extra=42")));
     }
 
     #[test]
@@ -241,5 +265,7 @@ mod tests {
         assert!(path_parameter(r"C:\archive/123/data.log").is_none());
         assert!(path_parameter(r"/tmp/prefix\/123/data.log").is_none());
         assert!(path_parameter(r"C:\\archive\123").is_none());
+        let mut projection = Projection::new(path, &DataType::Path).unwrap();
+        assert!(!projection.observe(r"C:\archive\v2\2026/03/15.log"));
     }
 }
