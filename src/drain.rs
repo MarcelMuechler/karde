@@ -9,6 +9,7 @@
 //! the message, positions that differ become parameters.
 
 mod projection;
+mod quoted;
 
 use projection::Projection;
 
@@ -119,13 +120,16 @@ enum Slot {
     Keyed(String),
     /// `prefix<param>suffix`: a typed value in punctuation (`[<param>]`, `<param>,`).
     Wrapped(String, String),
+    Quoted(String, String),
 }
 
 impl Slot {
     fn literal_bytes(&self) -> usize {
         match self {
             Self::Literal(text) | Self::Keyed(text) => text.len(),
-            Self::Wrapped(prefix, suffix) => prefix.len() + suffix.len(),
+            Self::Wrapped(prefix, suffix) | Self::Quoted(prefix, suffix) => {
+                prefix.len() + suffix.len()
+            }
             Self::Param => 0,
         }
     }
@@ -201,7 +205,12 @@ fn wrapped_value(word: &str) -> Option<(Range<usize>, DataType)> {
 /// Splits a message into typed units. Typed values (numbers, IPs, timestamps, …) are
 /// parameters from the start; a `key=value` with a typed or digit-bearing value keeps its key.
 fn units(message: &str) -> Vec<Unit<'_>> {
-    let words: Vec<&str> = message.split_whitespace().collect();
+    let quote_aware = quoted::may_contain_quote(message);
+    let words: Vec<&str> = if quote_aware {
+        quoted::words(message)
+    } else {
+        message.split_whitespace().collect()
+    };
     let at = |w: &str| w.as_ptr() as usize - message.as_ptr() as usize;
     let span = |a: &str, b: &str| at(a)..at(b) + b.len();
     let mut out = Vec::with_capacity(words.len());
@@ -219,6 +228,16 @@ fn units(message: &str) -> Vec<Unit<'_>> {
             continue;
         }
         let word = words[i];
+        if quote_aware && quoted::complete(word).is_some() {
+            out.push(Unit {
+                text: word.into(),
+                ty: DataType::String,
+                slot: Slot::Literal(word.into()),
+                span: span(word, word),
+            });
+            i += 1;
+            continue;
+        }
         // A level word in a message is mostly prose (`in error state`): it stays literal and
         // becomes a parameter only when it varies, like any word (#84).
         let ty = match tokens::classify(word) {
@@ -269,10 +288,22 @@ fn merge(slot: &Slot, unit: &Unit) -> Slot {
     let key = |s: &Slot, text: &str| match s {
         Slot::Keyed(k) => Some(k.clone()),
         Slot::Literal(_) => key_value(text).map(|(k, _)| k.to_string()),
-        Slot::Param | Slot::Wrapped(..) => None,
+        Slot::Param | Slot::Wrapped(..) | Slot::Quoted(..) => None,
     };
+    if slot == &unit.slot {
+        return slot.clone();
+    }
+    if let (Slot::Literal(a), Slot::Literal(b)) = (slot, &unit.slot)
+        && let Some((prefix, suffix)) = quoted::shared(a, b)
+    {
+        return Slot::Quoted(prefix.into(), suffix.into());
+    }
     match (slot, &unit.slot) {
-        (a, b) if a == b => slot.clone(),
+        (Slot::Quoted(prefix, suffix), _)
+            if quoted::matching(&unit.text, prefix, suffix).is_some() =>
+        {
+            slot.clone()
+        }
         (Slot::Literal(a), _) | (Slot::Keyed(_), Slot::Literal(a))
             if key(slot, a).is_some() && key(slot, a) == key(&unit.slot, &unit.text) =>
         {
@@ -439,7 +470,7 @@ impl Cluster {
             .iter()
             .zip(units)
             .filter(|(s, u)| match s {
-                Slot::Param | Slot::Wrapped(..) => false,
+                Slot::Param | Slot::Wrapped(..) | Slot::Quoted(..) => false,
                 _ => keeps(s, u),
             })
             .count();
@@ -472,7 +503,7 @@ impl Cluster {
                 .zip(&self.types)
                 .all(|((s, u), t)| {
                     *s == u.slot
-                        && (!matches!(s, Slot::Param | Slot::Wrapped(..))
+                        && (!matches!(s, Slot::Param | Slot::Wrapped(..) | Slot::Quoted(..))
                             || discriminant(&t.get()) == discriminant(&u.ty))
                 })
     }
@@ -502,7 +533,7 @@ fn slot_posting(position: usize, slot: &Slot) -> Option<u64> {
     match slot {
         Slot::Literal(w) => Some(posting(position, false, w)),
         Slot::Keyed(k) => Some(posting(position, true, k)),
-        Slot::Param | Slot::Wrapped(..) => None,
+        Slot::Param | Slot::Wrapped(..) | Slot::Quoted(..) => None,
     }
 }
 
@@ -581,6 +612,13 @@ fn has_digit(word: &str) -> bool {
 /// Group key token: parameters and tokens with digits vary too often to select a group
 /// (Drain's rule).
 fn key_token(unit: &Unit) -> String {
+    if let Some(range) = quoted::complete(&unit.text) {
+        return format!(
+            "{}<*>{}",
+            &unit.text[..range.start],
+            &unit.text[range.end..]
+        );
+    }
     match &unit.slot {
         Slot::Literal(t) if !has_digit(t) => t.clone(),
         // A word before `:` may as well be a host name that varies (`wpad:80`).
@@ -775,6 +813,10 @@ impl Drain {
                     let (key, _) = key_value(text).filter(|(key, _)| key == k)?;
                     out.push(start + key.len()..end);
                 }
+                Slot::Quoted(pre, post) => {
+                    let range = quoted::matching(text, pre, post)?;
+                    out.push(start + range.start..start + range.end);
+                }
                 Slot::Wrapped(pre, post)
                     if text.len() > pre.len() + post.len()
                         && text.starts_with(pre.as_str())
@@ -833,14 +875,14 @@ impl Drain {
                             continue;
                         }
                         Slot::Keyed(k) => literal.push_str(k),
-                        Slot::Wrapped(pre, _) => literal.push_str(pre),
+                        Slot::Wrapped(pre, _) | Slot::Quoted(pre, _) => literal.push_str(pre),
                         Slot::Param => {}
                     }
                     if !literal.is_empty() {
                         tokens.push(TemplateToken::Literal(std::mem::take(&mut literal)));
                     }
                     tokens.push(TemplateToken::Param(types.get()));
-                    if let Slot::Wrapped(_, post) = slot {
+                    if let Slot::Wrapped(_, post) | Slot::Quoted(_, post) = slot {
                         literal.push_str(post);
                     }
                 }
@@ -1135,6 +1177,28 @@ mod tests {
         );
         assert_eq!(text(&miner.templates()[id]), "Loaded <*>");
         assert!(projection::path_parameter("/var/2026/42/file").is_none());
+    }
+
+    #[test]
+    fn quoted_assignments_keep_fixed_text_and_project_varying_values() {
+        let mut drain = Drain::default();
+        let first = r#"Authenticated name="Rémi \"L\"", label='primary gateway' accepted"#;
+        let second = r#"Authenticated name="Ada Lee", label='primary gateway' accepted"#;
+        let id = drain.add(first).unwrap();
+        assert_eq!(drain.add(first), Some(id));
+        assert_eq!(text(&drain.templates()[id]), first);
+        assert!(drain.params(id, first).unwrap().is_empty());
+        assert_eq!(drain.add(second), Some(id));
+        assert_eq!(
+            text(&drain.templates()[id]),
+            r#"Authenticated name="<*>", label='primary gateway' accepted"#
+        );
+        for (message, value) in [(first, r#"Rémi \"L\""#), (second, "Ada Lee")] {
+            let spans = drain.params(id, message).unwrap();
+            assert_eq!(spans.len(), 1);
+            assert_eq!(&message[spans[0].clone()], value);
+        }
+        assert!(drain.params(id, r#"Authenticated name="Ada Lee"#).is_none());
     }
 
     #[test]
