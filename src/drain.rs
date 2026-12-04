@@ -151,6 +151,47 @@ fn key_value(token: &str) -> Option<(&str, &str)> {
     (ok && !key.is_empty() && !value.is_empty()).then_some((&token[..=at], value))
 }
 
+/// One numeric argument in a labelled word such as `worker[7]` or `batch/10`.
+/// Keep the label and its delimiters in the template.
+fn labelled_number(word: &str) -> Option<(Range<usize>, DataType)> {
+    if !matches!(
+        word.as_bytes().last(),
+        Some(b']' | b',' | b';' | b'0'..=b'9')
+    ) {
+        return None;
+    }
+    let delimiter = memchr::memchr2(b'[', b'/', word.as_bytes())?;
+    let label = &word[..delimiter];
+    if !label.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+        || !label
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+    {
+        return None;
+    }
+    let start = delimiter + 1;
+    let tail = word[start..].trim_end_matches([',', ';']);
+    let value = match word.as_bytes()[delimiter] {
+        b'[' => tail.strip_suffix(']')?,
+        _ => tail,
+    };
+    let ty = tokens::classify(value);
+    matches!(ty, DataType::Int | DataType::Float).then_some((start..start + value.len(), ty))
+}
+
+fn wrapped_value(word: &str) -> Option<(Range<usize>, DataType)> {
+    let inner = word.trim_matches(|c| "[](){},;:'\"".contains(c));
+    if !inner.is_empty() && inner.len() < word.len() {
+        let ty = tokens::classify(inner);
+        // Level words stay literal here, too (#84).
+        if !matches!(ty, DataType::String | DataType::Level) {
+            let start = word.find(inner)?;
+            return Some((start..start + inner.len(), ty));
+        }
+    }
+    labelled_number(word)
+}
+
 /// Splits a message into typed units. Typed values (numbers, IPs, timestamps, …) are
 /// parameters from the start; a `key=value` with a typed or digit-bearing value keeps its key.
 fn units(message: &str) -> Vec<Unit<'_>> {
@@ -180,21 +221,17 @@ fn units(message: &str) -> Vec<Unit<'_>> {
         };
         // A typed value in punctuation (`[uuid]`, `(10.0.0.1)`, `42,`) varies like the value
         // itself; the punctuation stays literal (#123).
-        let inner = word.trim_matches(|c| "[](){},;:'\"".contains(c));
-        if ty == DataType::String && !inner.is_empty() && inner.len() < word.len() {
-            let inner_ty = tokens::classify(inner);
-            // Level words stay literal here, too (#84): `error:` is prose.
-            if !matches!(inner_ty, DataType::String | DataType::Level) {
-                let start = word.find(inner).unwrap_or(0);
-                out.push(Unit {
-                    text: word.into(),
-                    ty: inner_ty,
-                    slot: Slot::Wrapped(word[..start].into(), word[start + inner.len()..].into()),
-                    span: span(word, word),
-                });
-                i += 1;
-                continue;
-            }
+        if ty == DataType::String
+            && let Some((value, inner_ty)) = wrapped_value(word)
+        {
+            out.push(Unit {
+                text: word.into(),
+                ty: inner_ty,
+                slot: Slot::Wrapped(word[..value.start].into(), word[value.end..].into()),
+                span: span(word, word),
+            });
+            i += 1;
+            continue;
         }
         let slot = match key_value(word) {
             _ if ty != DataType::String => Slot::Param,
@@ -1002,6 +1039,26 @@ mod tests {
                 TemplateToken::Param(DataType::Float),
             ]
         );
+    }
+
+    #[test]
+    fn labelled_numeric_slots_preserve_brackets_and_slashes() {
+        let mut miner = Drain::default();
+        let message = "worker[17] finished batch/4102";
+        let id = miner.add(message).unwrap();
+        assert_eq!(miner.add("worker[25] finished batch/8391"), Some(id));
+        let template = &miner.templates()[id];
+        assert_eq!(text(template), "worker[<*>] finished batch/<*>");
+        let values = miner
+            .params(id, message)
+            .unwrap()
+            .into_iter()
+            .map(|span| &message[span])
+            .collect::<Vec<_>>();
+        assert_eq!(values, ["17", "4102"]);
+        assert!(labelled_number("worker[17]:").is_none());
+        assert!(labelled_number("/var/log/42").is_none());
+        assert!(labelled_number("worker[17,24]").is_none());
     }
 
     #[test]
