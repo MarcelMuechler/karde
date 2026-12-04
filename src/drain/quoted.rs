@@ -1,0 +1,110 @@
+//! Balanced quoted multiword values, with spans in the original message.
+
+use std::ops::Range;
+
+use super::is_label;
+use crate::model::DataType;
+use crate::tokens;
+
+pub(super) fn may_contain_quote(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    memchr::memchr_iter(b'=', bytes).any(|index| matches!(bytes.get(index + 1), Some(b'"' | b'\'')))
+}
+
+/// Locate the value of an explicit quoted assignment. Backslashes affect
+/// scanning only.
+fn scan(text: &str, first_word_end: usize) -> Option<(Range<usize>, usize)> {
+    let first = &text[..first_word_end];
+    let (key, value) = first.split_once('=')?;
+    if !is_label(key) || !matches!(value.as_bytes().first(), Some(b'"' | b'\'')) {
+        return None;
+    }
+    let opening = key.len() + 1;
+    let quote = text.as_bytes()[opening];
+    let mut bytes = text.as_bytes().iter().enumerate().skip(opening + 1);
+    while let Some((index, &byte)) = bytes.next() {
+        if byte == b'\\' {
+            bytes.next();
+        } else if byte == quote {
+            let suffix = &text[index + 1..];
+            let after = suffix.strip_prefix([',', ';']).unwrap_or(suffix);
+            let separated = after.is_empty() || after.starts_with(char::is_whitespace);
+            let range = opening + 1..index;
+            // A quoted request line can contain a path, duration or another typed
+            // token that already has meaningful boundaries of its own.
+            if separated
+                && index > first_word_end
+                && text[range.clone()].split_whitespace().all(|word| {
+                    matches!(tokens::classify(word), DataType::String | DataType::Level)
+                })
+            {
+                return Some((range, text.len() - after.len()));
+            }
+            return None;
+        }
+    }
+    None
+}
+
+pub(super) fn words(message: &str) -> Vec<&str> {
+    let mut words = Vec::new();
+    let mut rest = message.trim_start();
+    while !rest.is_empty() {
+        let first = rest.find(char::is_whitespace).unwrap_or(rest.len());
+        let end = scan(rest, first).map_or(first, |(_, end)| end);
+        words.push(&rest[..end]);
+        rest = rest[end..].trim_start();
+    }
+    words
+}
+
+pub(super) fn complete(word: &str) -> Option<Range<usize>> {
+    if !matches!(word.as_bytes().last(), Some(b'"' | b'\'' | b',' | b';')) {
+        return None;
+    }
+    let first = word.find(char::is_whitespace)?;
+    let (value, end) = scan(word, first)?;
+    (end == word.len()).then_some(value)
+}
+
+pub(super) fn shared<'a>(a: &'a str, b: &str) -> Option<(&'a str, &'a str)> {
+    let range = complete(a)?;
+    let (pre, post) = (&a[..range.start], &a[range.end..]);
+    matching(b, pre, post)?;
+    Some((pre, post))
+}
+
+pub(super) fn matching(word: &str, pre: &str, post: &str) -> Option<Range<usize>> {
+    if !word.starts_with(pre) || !word.ends_with(post) {
+        return None;
+    }
+    let range = complete(word)?;
+    (range.start == pre.len() && range.end == word.len() - post.len()).then_some(range)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quoted_assignments_keep_byte_boundaries() {
+        let message = r#"name="Rémi \"L\"", alias='Ada Lee' fixed"#;
+        let units = words(message);
+        assert_eq!(units, [r#"name="Rémi \"L\"","#, "alias='Ada Lee'", "fixed"]);
+        assert_eq!(&units[0][complete(units[0]).unwrap()], r#"Rémi \"L\""#);
+        assert_eq!(&units[1][complete(units[1]).unwrap()], "Ada Lee");
+    }
+
+    #[test]
+    fn other_quote_shapes_keep_whitespace_boundaries() {
+        for message in [
+            r#"name="Ada Lee"#,
+            r#"name="Ada Lee"suffix"#,
+            r#"request="GET /index.html HTTP/1.1""#,
+            r#"Saved "monthly report.csv" to cache"#,
+        ] {
+            assert!(words(message).into_iter().eq(message.split_whitespace()));
+            assert!(complete(message).is_none());
+        }
+    }
+}
