@@ -45,6 +45,7 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
         .iter()
         .map(|d| (d.parser.format(), d.confidence.get()))
         .collect();
+    let mut mixed = false;
     if detections.is_empty() {
         grouper = None;
         // Continuation lines would lower the format score; they are only analyzed when
@@ -58,7 +59,7 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
             true => headers,
             false => lines,
         };
-        (detections, scores) = format::detect_all(&texts);
+        (detections, scores, mixed) = format::detect_all(&texts);
     }
     let mut explanation = Explanation {
         scores,
@@ -111,6 +112,7 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
         source: sampled.source.clone(),
         schemas: schemas.clone(),
         templates: Vec::new(),
+        mixed,
     };
     let events = Events {
         parsers: detections
@@ -188,6 +190,7 @@ fn profile_events(
         source: input.source.clone(),
         schemas,
         templates: Vec::new(),
+        mixed: false,
     };
     let encoding = input.encoding;
     let mut lines = Lines::new(input.into_reader(), DEFAULT_MAX_LINE_LEN).with_encoding(encoding);

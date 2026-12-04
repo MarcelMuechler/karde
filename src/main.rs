@@ -636,6 +636,26 @@ fn summary(st: &Structure, counts: Counts) -> String {
         s += &templates(st);
         return s;
     };
+    let total = counts.structured + counts.raw;
+    let lines = format!(
+        "lines:   {total} ({} structured, {} raw)\n",
+        counts.structured, counts.raw
+    );
+    // No format fits most lines (#336): naming the first schema's format would mislead.
+    if st.mixed {
+        s += "format:  mixed, no format fits most lines\n";
+        s += &lines;
+        for (i, schema) in st.schemas.iter().enumerate() {
+            s += &format!(
+                "\nschema {i}: {} (confidence {:.2})\n",
+                output::format_name(schema.format),
+                schema.confidence.get()
+            );
+            s += &fields(schema);
+        }
+        s += &templates(st);
+        return s;
+    }
     s += &format!(
         "format:  {} (confidence {:.2})\n",
         output::format_name(schema.format),
@@ -648,12 +668,8 @@ fn summary(st: &Structure, counts: Counts) -> String {
             v.fit.get() * 100.0
         );
     }
-    s += &format!(
-        "lines:   {} ({} structured, {} raw)\n\nfields:\n",
-        counts.structured + counts.raw,
-        counts.structured,
-        counts.raw
-    );
+    s += &lines;
+    s += "\nfields:\n";
     s += &fields(schema);
     for (i, other) in st.schemas.iter().enumerate().skip(1) {
         s += &format!(

@@ -241,9 +241,11 @@ fn has_evidence(d: &Detection, rest: &[&str]) -> bool {
 /// schema parses are grouped by [`layout`] and each group, largest first, is detected on its
 /// own with the same thresholds; a text schema also needs evidence besides the shape the group
 /// was selected by ([`has_evidence`], #153). A file in one format gets one
-/// schema as before.
-pub fn detect_all(sample: &[&str]) -> (Vec<Detection>, Vec<(Format, f32)>) {
+/// schema as before. The flag tells whether the schemas come from groups only, because no format
+/// fits the whole sample (#336).
+pub fn detect_all(sample: &[&str]) -> (Vec<Detection>, Vec<(Format, f32)>, bool) {
     let (first, scores) = detect_explained(sample);
+    let whole = first.is_some();
     let mut found: Vec<Detection> = first.into_iter().collect();
     let parsed = |found: &[Detection], l: &str| found.iter().any(|d| d.parser.parse(l).is_some());
     let rest = |found: &[Detection]| -> Vec<&str> {
@@ -279,7 +281,8 @@ pub fn detect_all(sample: &[&str]) -> (Vec<Detection>, Vec<(Format, f32)>) {
             found.push(d);
         }
     }
-    (found, scores)
+    let mixed = !whole && !found.is_empty();
+    (found, scores, mixed)
 }
 
 /// Why a field has its type (#48): how often it occurs in the sample, values that fit the
@@ -449,6 +452,7 @@ fn fits(ty: &DataType, value: &Value) -> bool {
         DataType::Mixed => true,
         DataType::String => matches!(value, Value::Str(_)),
         DataType::Float => matches!(kind, DataType::Float | DataType::Int),
+        DataType::Level => matches!(value, Value::Str(s) if tokens::column_level(s).is_some()),
         ty => discriminant(ty) == discriminant(&kind),
     }
 }
@@ -666,6 +670,15 @@ fn infer_type(values: &[&Value]) -> (DataType, Confidence) {
     let top = kinds.iter().max_by_key(|k| count(k)).unwrap().clone();
     let share = count(&top) as f32 / kinds.len() as f32;
     let all_text = values.iter().all(|v| matches!(v, Value::Str(_)));
+    // A column of `Info`/`Warning`/`Error` is a level, though each word alone is not (#334).
+    let levels = values
+        .iter()
+        .filter(|v| matches!(v, Value::Str(s) if tokens::column_level(s).is_some()))
+        .count();
+    if all_text && top == DataType::String && levels as f32 / kinds.len() as f32 >= TEXT_MAJORITY {
+        let share = levels as f32 / kinds.len() as f32;
+        return (DataType::Level, Confidence::new(share).unwrap());
+    }
 
     if share == 1.0 {
         let ty = match top {
@@ -977,6 +990,18 @@ mod tests {
         // 1 of 2 → String.
         let schema = infer_schema(Format::Logfmt, Confidence::CERTAIN, &ips(1, "-"));
         assert_eq!(types(&schema), [("ip", &DataType::String, false, 1.0)]);
+    }
+
+    #[test]
+    fn a_column_of_capitalized_levels_is_a_level() {
+        let records: Vec<Record> = ["Info", "Warning", "Error", "Info"]
+            .iter()
+            .map(|l| rec(&[("l", s(l))]))
+            .collect();
+        let schema = infer_schema(Format::Logfmt, Confidence::CERTAIN, &records);
+        assert_eq!(types(&schema), [("l", &DataType::Level, false, 1.0)]);
+        assert!(fits(&DataType::Level, &s("Warning")));
+        assert!(!fits(&DataType::Level, &s("Starting")));
     }
 
     #[test]

@@ -491,6 +491,25 @@ fn raw_bytes_stay_raw_and_inspect_summarizes() {
 }
 
 #[test]
+fn a_mixed_file_is_reported_as_mixed() {
+    // Two JSON lines among unstructured ones (#336): no `jsonl … 0% fit` as the file's format.
+    let log = b"{\"ts\":\"2026-12-01T09:47:07Z\",\"msg\":\"hello\"}\n\
+plain text line without structure\nrandom garbage 123\nkey=value other=thing\n\
+another free line\n{\"ts\":\"2026-12-01T09:47:11Z\",\"msg\":\"x\"}\n";
+    let out = loglens(&["inspect", "-"], log);
+    let summary = text(&out.stdout);
+    assert!(
+        summary.contains("format:  mixed, no format fits most lines"),
+        "{summary}"
+    );
+    assert!(summary.contains("schema 0: jsonl"), "{summary}");
+    assert!(!summary.contains("held-out"), "{summary}");
+    // A file in one format keeps its summary.
+    let out = loglens(&["inspect", golden("jsonl.log").to_str().unwrap()], b"");
+    assert!(text(&out.stdout).contains("format:  jsonl"));
+}
+
+#[test]
 fn export_selects_a_schema_by_its_event_id() {
     let read = |name| -> serde_json::Value {
         serde_json::from_slice(&std::fs::read(golden(name)).unwrap()).unwrap()

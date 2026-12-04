@@ -85,6 +85,8 @@ pub struct Structure {
     /// Several schemas per source are allowed (e.g. mixed formats).
     pub schemas: Vec<Schema>,
     pub templates: Vec<Template>,
+    /// No format fits most of the sample (#336): the schemas each cover a group of its lines.
+    pub mixed: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -556,6 +558,7 @@ mod tests {
             parser: ParserSpec::Fixed,
         };
         Structure {
+            mixed: true,
             source: Source {
                 name: "mixed.log".into(),
                 encoding: "UTF-8".into(),

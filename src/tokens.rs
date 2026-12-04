@@ -25,6 +25,13 @@ pub fn classify(token: &str) -> DataType {
             _ => DataType::String,
         };
     }
+    // Plain words, most of a message, can only be a level (#337).
+    if token.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return match is_level(token) {
+            true => DataType::Level,
+            false => DataType::String,
+        };
+    }
     let checks: [(Check, DataType); 14] = [
         (is_int, DataType::Int),
         (is_float, DataType::Float),
@@ -106,12 +113,28 @@ const UPPER_ONLY: [&str; 9] = [
 /// Normalized level of a severity token: upper or lower case only, since `Error` at a sentence
 /// start is more likely a word.
 pub fn level(t: &str) -> Option<&'static str> {
+    // Longest name is 8 bytes; also skips the table for most words.
+    if !(3..=8).contains(&t.len()) {
+        return None;
+    }
+    // Compared without allocating: this runs for every header token (#337).
+    let lower = |name: &str| {
+        t.bytes()
+            .zip(name.bytes())
+            .all(|(a, b)| a == b.to_ascii_lowercase())
+    };
     LEVELS
         .iter()
         .find(|(name, _)| {
-            t == *name || (!UPPER_ONLY.contains(name) && t == name.to_ascii_lowercase())
+            t == *name || (t.len() == name.len() && !UPPER_ONLY.contains(name) && lower(name))
         })
         .map(|(_, level)| *level)
+}
+
+/// [`level`] in any case, for a whole column of such words (`Info`, `Warning`, #178, #334):
+/// alone, a capitalized word is more likely a sentence start.
+pub fn column_level(t: &str) -> Option<&'static str> {
+    level(t).or_else(|| level(&t.to_ascii_uppercase()))
 }
 
 fn is_level(t: &str) -> bool {
@@ -124,8 +147,10 @@ fn hex(s: &str) -> bool {
 
 /// Groups of hex digits with the given lengths, separated by `sep`.
 fn hex_groups(t: &str, sep: char, lens: &[usize]) -> bool {
-    let parts: Vec<&str> = t.split(sep).collect();
-    parts.len() == lens.len() && parts.iter().zip(lens).all(|(p, &n)| p.len() == n && hex(p))
+    // Length first: no split for most words (#337).
+    t.len() == lens.iter().sum::<usize>() + lens.len() - 1
+        && t.split(sep).count() == lens.len()
+        && t.split(sep).zip(lens).all(|(p, &n)| p.len() == n && hex(p))
 }
 
 fn is_uuid(t: &str) -> bool {
@@ -261,7 +286,7 @@ fn fixed_date(year: &str, month: u32, day: &str, day_width: usize) -> bool {
         .is_some_and(|day| valid_calendar_day(Some(i64::from(year)), month, day))
 }
 
-/// `2026-11-24`, `2026/11/24`, `2005.06.03`, `10/Oct/2000` (Apache). Returns the rest after the
+/// `2026-11-24`, `2026/11/24`, `2005.06.03`, `01.12.2026`, `10/Oct/2000` (Apache). Returns the rest after the
 /// date.
 pub(crate) const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -283,16 +308,23 @@ pub(crate) fn month(t: &str) -> Option<u32> {
 pub(crate) const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 fn date(t: &str) -> Option<&str> {
-    let parts = |len: usize, sep: char| -> Option<Vec<&str>> {
-        let p: Vec<&str> = t.get(..len)?.split(sep).collect();
-        (p.len() == 3).then_some(p)
+    // Without allocating: runs for every word starting with a digit (#337).
+    let parts = |len: usize, sep: char| -> Option<[&str; 3]> {
+        let mut p = t.get(..len)?.split(sep);
+        let parts = [p.next()?, p.next()?, p.next()?];
+        p.next().is_none().then_some(parts)
     };
     let ymd = |sep| {
         parts(10, sep).is_some_and(|p| {
             bounded_num(p[1], 2, 12).is_some_and(|month| fixed_date(p[0], month, p[2], 2))
         })
     };
-    if ymd('-') || ymd('/') || ymd('.') {
+    // German and other day-first locales: `01.12.2026` (#333). Dotted dates are day first by
+    // convention; slashed `01/12/2026` stays ambiguous.
+    let dmy = parts(10, '.').is_some_and(|p| {
+        bounded_num(p[1], 2, 12).is_some_and(|month| fixed_date(p[2], month, p[0], 2))
+    });
+    if ymd('-') || ymd('/') || ymd('.') || dmy {
         return Some(&t[10..]);
     }
     // Apache `10/Oct/2000`, Tomcat and PHP-FPM `02-Dec-2026` (#187).
@@ -309,8 +341,10 @@ fn date(t: &str) -> Option<&str> {
 
 /// `20:01:01`, optionally with fraction (`.123`, `,123`). Returns the rest after the time.
 fn time(t: &str) -> Option<&str> {
-    let p: Vec<&str> = t.get(..8)?.split(':').collect();
-    if !(p.len() == 3 && num(p[0], 2, 23) && num(p[1], 2, 59) && num(p[2], 2, 60)) {
+    let p = t.get(..8)?.as_bytes();
+    if !(p[2] == b':' && p[5] == b':')
+        || !(num(&t[..2], 2, 23) && num(&t[3..5], 2, 59) && num(&t[6..8], 2, 60))
+    {
         return None;
     }
     let rest = &t[8..];
@@ -342,6 +376,10 @@ fn zone(t: &str) -> bool {
 /// ISO 8601 / RFC 3339 and Apache CLF in a single token, or a date or time alone.
 /// Epoch numbers are not timestamps here (they stay `Int`).
 fn is_timestamp(t: &str) -> bool {
+    // All shapes start with a digit (#337).
+    if !t.starts_with(|c: char| c.is_ascii_digit()) {
+        return false;
+    }
     match date(t) {
         Some("") => true,
         Some(rest) => {
@@ -358,14 +396,19 @@ fn is_timestamp(t: &str) -> bool {
 /// `22:15:29:606` and unpadded `23:21:0:125` (HealthApp), `19.36.09:089` (Unreal, #170). Only
 /// accepted after a date, because alone such tokens look like versions.
 fn loose_time(t: &str) -> bool {
-    let p: Vec<&str> = t.split(['.', ':']).collect();
-    let part = |s: &str, max: u32| (1..=2).contains(&s.len()) && num(s, s.len(), max);
-    let frac = |rest: &[&str]| match rest {
-        [] => true,
-        [f] => !f.is_empty() && digits(f),
-        _ => false,
+    let mut p = t.split(['.', ':']);
+    let mut part = |max: u32| {
+        p.next()
+            .is_some_and(|s| (1..=2).contains(&s.len()) && num(s, s.len(), max))
     };
-    p.len() >= 3 && part(p[0], 23) && part(p[1], 59) && part(p[2], 60) && frac(&p[3..])
+    if !(part(23) && part(59) && part(60)) {
+        return false;
+    }
+    match (p.next(), p.next()) {
+        (None, _) => true,
+        (Some(f), None) => !f.is_empty() && digits(f),
+        _ => false,
+    }
 }
 
 /// `20171223-22:15:29:606`: compact `YYYYMMDD`, `-`, loose time.
@@ -387,11 +430,21 @@ fn compact_date_time(t: &str) -> bool {
 /// (`17/06/09`, `10.30`) are only accepted here, next to a time, because alone they are
 /// ambiguous. Single-token timestamps are left to [`classify`].
 pub fn compound_timestamp(tokens: &[&str]) -> usize {
+    // Every shape starts with a digit, a month or a weekday: skips most words cheaply (#337).
+    let Some(first) = tokens.first() else {
+        return 0;
+    };
+    if !first.starts_with(|c: char| c.is_ascii_digit())
+        && month(first).is_none()
+        && !WEEKDAYS.contains(first)
+    {
+        return 0;
+    }
     let mut i = usize::from(tokens.first().is_some_and(|t| WEEKDAYS.contains(t)));
     let at = |i: usize| tokens.get(i).copied().unwrap_or("");
     let short_date = |t: &str| {
-        let p: Vec<&str> = t.split(['/', '.', '-']).collect();
-        (2..=3).contains(&p.len()) && p.iter().all(|x| x.len() == 2 && digits(x))
+        let n = t.split(['/', '.', '-']).count();
+        (2..=3).contains(&n) && t.split(['/', '.', '-']).all(|x| x.len() == 2 && digits(x))
     };
     // Date and time in one token, then a zone: `10/Oct/2000:13:55:36 -0700` (CLF).
     let joined = date(at(i))
@@ -472,6 +525,8 @@ mod tests {
                 "2026-11-24",
                 "2026/11/24",
                 "2005.06.03",
+                "01.12.2026",
+                "29.02.2024",
                 "20:01:01",
                 "20:01:01.999",
                 "10/Oct/2000:13:55:36",
@@ -564,6 +619,11 @@ mod tests {
                 "01.2.3.4",
                 "256.1.1.1",
                 "2026-13-01",
+                "32.12.2026",
+                "01.13.2026",
+                "29.02.2025",
+                "1.12.2026",
+                "01/12/2026",
                 "25:00:00",
                 "20:01",
                 "2026-11-24T",
@@ -611,6 +671,8 @@ mod tests {
         assert_eq!(n("24 Nov 2026 00:00:07.635 * Ready"), 4);
         assert_eq!(n("11-24 00:00:07.177 122 840 E"), 2);
         assert_eq!(n("2005.06.03 10:00:00"), 2);
+        assert_eq!(n("01.12.2026 09:47:07 <07> Info"), 2);
+        assert_eq!(n("01.12.2026 09:47:07.123 x"), 2);
         // Not compound: no date part, no time, single tokens, out of range.
         for s in [
             "15:16:01 x",
