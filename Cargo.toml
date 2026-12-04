@@ -10,7 +10,7 @@ repository = "https://github.com/MarcelMuechler/loglens"
 readme = "README.md"
 keywords = ["log", "parser", "structure", "discovery", "drain"]
 categories = ["command-line-utilities", "parsing", "text-processing"]
-include = ["src/**", "README.md", "LICENSE"]
+include = ["/src/**", "/README.md", "/LICENSE"]
 
 [lib]
 name = "loglens"
