@@ -397,6 +397,19 @@ struct Cluster {
 }
 
 impl Cluster {
+    /// Two numeric endpoints with different bracket syntax need different
+    /// templates. A non-endpoint can still generalize the existing slot.
+    fn endpoint_families_fit(&self, units: &[Unit]) -> bool {
+        self.endpoints.iter().all(|(i, shape)| {
+            let text = &units[*i].text;
+            let bracketed = text.starts_with('[')
+                || text
+                    .split_once('=')
+                    .is_some_and(|(_, value)| value.starts_with('['));
+            bracketed == shape.ipv6 || Endpoint::parse(text).is_none()
+        })
+    }
+
     /// Share of positions that match structurally (equal literal, or same key); and the
     /// parameter count (Drain prefers the more general template on ties).
     /// With `strict`, templates whose literal words differ too much have similarity 0.
@@ -591,15 +604,16 @@ impl Drain {
         let strict = self.groups.get(&key).is_none_or(|g| g.ids.len() < VARYING);
         let best = group
             .iter()
+            .filter(|&&id| self.clusters[id].endpoint_families_fit(&units))
             .map(|&id| (id, self.clusters[id].similarity(&units, strict)))
             .max_by(|a, b| a.1.0.total_cmp(&b.1.0).then(a.1.1.cmp(&b.1.1)))
             .filter(|(_, (sim, _))| *sim >= SIMILARITY || units.is_empty())
             .map(|(id, _)| id)
             .or_else(|| {
-                group
-                    .iter()
-                    .copied()
-                    .find(|&id| self.clusters[id].same_shape(&units))
+                group.iter().copied().find(|&id| {
+                    self.clusters[id].same_shape(&units)
+                        && self.clusters[id].endpoint_families_fit(&units)
+                })
             });
         let id = match best {
             Some(id) => {
@@ -1316,6 +1330,42 @@ mod tests {
                 &incompatible[d.params(id, incompatible).unwrap()[0].clone()],
                 "service2,"
             );
+        }
+    }
+
+    #[test]
+    fn interleaved_address_families_keep_their_own_parameter_boundaries() {
+        let messages = [
+            "connected to peer=192.0.2.1:443, ok",
+            "connected to peer=[2001:db8::1]:8443, ok",
+            "connected to peer=192.0.2.2:9443, ok",
+            "connected to peer=[2001:db8::2]:443, ok",
+        ];
+        let mut miner = Drain::default();
+        let ids = messages.map(|message| miner.add(message).unwrap());
+        assert_ne!(ids[0], ids[1]);
+        assert_eq!(&ids[..2], &ids[2..]);
+        assert_eq!(
+            text(&miner.templates()[ids[0]]),
+            "connected to peer=<*>:<*>, ok"
+        );
+        assert_eq!(
+            text(&miner.templates()[ids[1]]),
+            "connected to peer=[<*>]:<*>, ok"
+        );
+        for ((message, id), expected) in messages.into_iter().zip(ids).zip([
+            ["192.0.2.1", "443"],
+            ["2001:db8::1", "8443"],
+            ["192.0.2.2", "9443"],
+            ["2001:db8::2", "443"],
+        ]) {
+            let values = miner
+                .params(id, message)
+                .unwrap()
+                .into_iter()
+                .map(|span| &message[span])
+                .collect::<Vec<_>>();
+            assert_eq!(values, expected);
         }
     }
 
