@@ -21,7 +21,7 @@ const USAGE: &str = "\
 usage: loglens inspect <file> [--profile <profile.json>] [--explain]
        loglens parse <file> [--schema <out.json>] [--profile <profile.json>] [--timezone ±HH:MM]
                     [--params]
-       loglens tail <file> [--profile <profile.json>] [--timezone ±HH:MM]
+       loglens tail <file> [--profile <profile.json>] [--timezone ±HH:MM] [--follow-name]
        loglens export <schema.json> --format regex|grok|vrl [--schema-id <id>]
 
 <file> may be `-` for stdin. Use `-- <file>` for a path starting with `--`.
@@ -34,6 +34,7 @@ Prefix an option value starting with `--` with `./` when it is a relative path.
   --timezone offset of local times in the file, completes normalized timestamps
   --params   parameter values of each message in its final template; reads the file twice
   tail       like parse, then waits for lines appended to the file
+  --follow-name  reopen the path after rotation and mark each file generation
   export     the schema's parser as a regex, Grok pattern or VRL program on stdout,
              limitations on stderr
   --schema-id  zero-based schema index for export, defaults to 0";
@@ -48,6 +49,7 @@ struct Args<'a> {
     schema_id: Option<usize>,
     explain: bool,
     params: bool,
+    follow_name: bool,
     timezone: Option<&'a str>,
 }
 
@@ -58,6 +60,7 @@ fn args(args: &[OsString]) -> Option<Args<'_>> {
     let (mut explain, mut params) = (false, false);
     let mut timezone = None;
     let mut schema_id = None;
+    let mut follow_name = false;
     let is_option = |arg: &OsStr| arg.as_encoded_bytes().starts_with(b"--");
     let mut it = rest.iter().map(OsString::as_os_str);
     while let Some(arg) = it.next() {
@@ -104,6 +107,10 @@ fn args(args: &[OsString]) -> Option<Args<'_>> {
                 params = true;
                 continue;
             }
+            Some("--follow-name") if command == "tail" => {
+                follow_name = true;
+                continue;
+            }
             _ if is_option(arg) => return None,
             _ => {
                 file.replace(Path::new(arg)).is_none().then_some(())?;
@@ -128,6 +135,7 @@ fn args(args: &[OsString]) -> Option<Args<'_>> {
         schema_id,
         explain,
         params,
+        follow_name,
         timezone,
     })
 }
@@ -231,7 +239,11 @@ fn open(
 ) -> io::Result<(Structure, Events, Option<Handle>)> {
     let path = args.file;
     if args.command == "tail" {
-        let (structure, events) = loglens::discover::follow(path, profile)?;
+        let (structure, events) = if args.follow_name {
+            loglens::discover::follow_by_name(path, profile)?
+        } else {
+            loglens::discover::follow(path, profile)?
+        };
         return Ok((structure, events, None));
     }
     let (input, source) = open_input(args, input_file)?;

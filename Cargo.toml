@@ -27,6 +27,9 @@ ruzstd = "0.9"
 same-file = "1.0.6"
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 csv = "1.4.0"
 regex = "1.13.2"

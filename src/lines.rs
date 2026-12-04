@@ -76,9 +76,16 @@ pub struct RawLine {
     /// are the text.
     decoded: Option<String>,
     encoding: Encoding,
+    pub(crate) generation: Option<u64>,
 }
 
 impl RawLine {
+    /// The zero-based file generation when following a path by name. Within each
+    /// generation, byte offsets and line numbers start over.
+    pub fn generation(&self) -> Option<u64> {
+        self.generation
+    }
+
     /// The line exceeds the analysis limit; [`RawLine::bytes`] is a prefix.
     pub fn truncated(&self) -> bool {
         (self.bytes.len() as u64) < self.span.len
@@ -266,6 +273,7 @@ impl<R: BufRead> Lines<R> {
             bytes,
             decoded,
             encoding: self.encoding,
+            generation: None,
         }))
     }
 }

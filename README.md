@@ -29,6 +29,11 @@ Parameter extraction with `--params` reads a regular file twice. Both passes use
 file. If its size or modification time changes during extraction, loglens reports an error and
 skips writing the schema.
 
+Use `loglens tail app.log --follow-name` to follow an uncompressed log across rotation.
+The source format and encoding should stay consistent. Each replacement or observed truncation
+increments `generation` and restarts line numbers and byte offsets. Truncation is observable
+when the file shrinks below the read position before it grows again.
+
 The schema document is also a profile: it holds a declarative description of the parser, so files
 of the same format can be parsed without discovery, or exported as a regex, a Grok pattern or a Vector (VRL) program
 (differences to loglens' own parsing are reported as notes).
