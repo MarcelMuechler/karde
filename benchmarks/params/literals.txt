@@ -1,0 +1,6 @@
+Health route /ready returned status 200
+Static listener bound to [::1]:8080
+Health route /ready returned status 200
+Static listener bound to [::1]:8080
+Health route /ready returned status 200
+Static listener bound to [::1]:8080

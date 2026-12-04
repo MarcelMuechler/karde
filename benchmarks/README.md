@@ -25,6 +25,22 @@ modeled on real logs of the holdout sweep (#181): each guards defects found ther
 They are generated, not copied, so no private data is committed; their truth comes from the
 generator, not from loglens' output.
 
+## Quality: parameter spans
+
+`benchmarks/params/` contains synthetic messages annotated independently of the extractor.
+Double braces enclose each expected variable value. Removing the markers recovers the message,
+and replacing the marked values with `<*>` gives the expected template and group.
+
+The regular benchmark mines all messages in each file and compares with the final templates.
+`PTA` is exact template accuracy and `PGA` counts messages whose template ID groups exactly the
+expected set. `SP`, `SR` and `SF1` are precision, recall and F1 for exact UTF-8 byte ranges,
+matched one-to-one. Empty predicted and expected span sets score 1.0 together.
+
+Cases cover single-word controls, IPv4 and IPv6 endpoints in isolation and together, embedded
+punctuation, paths, query strings, quoted multiword values and fixed numeric literals.
+The corpus is a development benchmark for parameter extraction, separate from the Loghub
+template and grouping scores.
+
 ## Quality: Loghub-2.0
 
 ```

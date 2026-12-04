@@ -1,0 +1,9 @@
+Fetched /v1/jobs/{{1041}}/details from cache
+Routed https://api.example.test/v2/run?id={{3001}}&retry={{1}}
+Fetched /v1/jobs/{{2159}}/details from cache
+Routed https://api.example.test/v2/run?id={{7064}}&retry={{2}}
+Fetched /v1/jobs/{{6174}}/details from cache
+Routed https://api.example.test/v2/run?id={{9301}}&retry={{3}}
+Loaded /var/log/archive/{{2026-04-04}}.log
+Loaded /var/log/archive/{{2026-04-10}}.log
+Loaded /var/log/archive/{{2026-04-11}}.log

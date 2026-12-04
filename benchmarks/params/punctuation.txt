@@ -1,0 +1,9 @@
+Accepted request({{17001}}) into queue
+worker[{{17}}] finished batch/{{4102}}
+Accepted request({{29004}}) into queue
+worker[{{22}}] finished batch/{{3218}}
+Accepted request({{37390}}) into queue
+worker[{{91}}] finished batch/{{7485}}
+geo: point({{-12.5}},{{8.75}}) recorded
+geo: point({{41.1}},{{17.5}}) recorded
+geo: point({{27.75}},{{-6.25}}) recorded
