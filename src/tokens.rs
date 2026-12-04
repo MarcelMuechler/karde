@@ -114,6 +114,12 @@ pub fn level(t: &str) -> Option<&'static str> {
         .map(|(_, level)| *level)
 }
 
+/// [`level`] in any case, for a whole column of such words (`Info`, `Warning`, #178, #334):
+/// alone, a capitalized word is more likely a sentence start.
+pub fn column_level(t: &str) -> Option<&'static str> {
+    level(t).or_else(|| level(&t.to_ascii_uppercase()))
+}
+
 fn is_level(t: &str) -> bool {
     level(t).is_some()
 }

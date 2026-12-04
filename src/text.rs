@@ -312,34 +312,49 @@ pub fn find_boundary(sample: &[&str]) -> Option<Boundary> {
 }
 
 /// Tokens a wrapped log puts right after the marker (`web-1 | 2026-… INFO msg`, #175): up to
-/// two columns that are a timestamp or a level in nearly all lines extend the header.
+/// two columns that are a timestamp or a level in nearly all lines extend the header. A column
+/// of levels counts in any case (`Info`, #334), and a numeric id right before such a column
+/// (`[time] <07> Info msg`, Veeam's thread) joins it.
 fn wrapped(lines: &[(&str, Vec<Token>)], boundary: Boundary) -> Boundary {
     let Boundary::Marker { kind, k, .. } = boundary else {
         return boundary;
     };
-    let mut then = 0;
-    while then < 2 {
-        let typed = lines
+    let column = |at: usize, is: fn(&str) -> bool| {
+        let n = lines
             .iter()
             .filter(|(l, t)| {
-                let Some(end) = boundary.find(t) else {
-                    return false;
-                };
-                t.get(end + then).is_some_and(|t| {
-                    t.kind == Kind::Word
-                        && matches!(
-                            tokens::classify(t.value(l)),
-                            DataType::Timestamp | DataType::Level
-                        )
-                })
+                boundary
+                    .find(t)
+                    .and_then(|end| t.get(end + at))
+                    .is_some_and(|t| t.kind == Kind::Word && is(t.value(l)))
             })
             .count();
-        if share(typed, lines.len()) < MIN_SHARE {
+        share(n, lines.len()) >= MIN_SHARE
+    };
+    let typed = |v: &str| {
+        matches!(tokens::classify(v), DataType::Timestamp | DataType::Level)
+            || tokens::column_level(v).is_some()
+    };
+    let mut then = 0;
+    while then < 2 {
+        if column(then, typed) {
+            then += 1;
+        } else if column(then, numeric_id) && column(then + 1, typed) {
+            then += 2;
+        } else {
             break;
         }
-        then += 1;
     }
     Boundary::Marker { kind, k, then }
+}
+
+/// A short number, bare or in `<>`/`()`/`{}`: `<07>`, `(4711)`, a thread or process id.
+fn numeric_id(v: &str) -> bool {
+    let inner = [('<', '>'), ('(', ')'), ('{', '}')]
+        .iter()
+        .find_map(|&(open, close)| v.strip_prefix(open)?.strip_suffix(close))
+        .unwrap_or(v);
+    (1..=10).contains(&inner.len()) && inner.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// A lowercase word such as `attempt`, but no level (`[notice]`): message text rather than a
@@ -370,7 +385,7 @@ fn column_boundary(lines: &[(&str, Vec<Token>)]) -> Option<Boundary> {
         // A whole column of `Info`/`Error` is a level, though such a word alone is not (#178).
         let levels = values
             .iter()
-            .filter(|v| tokens::level(&v.to_ascii_uppercase()).is_some())
+            .filter(|v| tokens::column_level(v).is_some())
             .count();
         let is_typed = (ty != discriminant(&DataType::String)
             && share(n, values.len()) >= MIN_SHARE)
@@ -1043,6 +1058,25 @@ mod tests {
             messages(&postgres)[1].as_deref(),
             Some("duration: 2.280 ms  statement: END;")
         );
+    }
+
+    #[test]
+    fn level_and_thread_after_a_marker() {
+        // Veeam (#334): thread id and mixed-case level belong to the header.
+        let veeam = [
+            "[01.12.2026 09:47:07] <07> Info     Starting job session 'Backup Job 1'",
+            "[01.12.2026 09:47:09] <12> Warning  Retry 2 of 5 for disk 'a.vmdk'",
+            "[01.12.2026 09:47:11] <12> Error    Failed to connect to host '10.0.0.5'",
+        ];
+        assert_eq!(
+            messages(&veeam)[1].as_deref(),
+            Some("Retry 2 of 5 for disk 'a.vmdk'")
+        );
+        let level_only = ["[t1] Info Started", "[t2] Error Failed hard"];
+        assert_eq!(messages(&level_only)[1].as_deref(), Some("Failed hard"));
+        // A number without a level after it stays in the message.
+        let counts = ["[t1] 12 files copied", "[t2] 3 files copied"];
+        assert_eq!(messages(&counts)[1].as_deref(), Some("3 files copied"));
     }
 
     #[test]

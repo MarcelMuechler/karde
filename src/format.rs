@@ -449,6 +449,7 @@ fn fits(ty: &DataType, value: &Value) -> bool {
         DataType::Mixed => true,
         DataType::String => matches!(value, Value::Str(_)),
         DataType::Float => matches!(kind, DataType::Float | DataType::Int),
+        DataType::Level => matches!(value, Value::Str(s) if tokens::column_level(s).is_some()),
         ty => discriminant(ty) == discriminant(&kind),
     }
 }
@@ -666,6 +667,15 @@ fn infer_type(values: &[&Value]) -> (DataType, Confidence) {
     let top = kinds.iter().max_by_key(|k| count(k)).unwrap().clone();
     let share = count(&top) as f32 / kinds.len() as f32;
     let all_text = values.iter().all(|v| matches!(v, Value::Str(_)));
+    // A column of `Info`/`Warning`/`Error` is a level, though each word alone is not (#334).
+    let levels = values
+        .iter()
+        .filter(|v| matches!(v, Value::Str(s) if tokens::column_level(s).is_some()))
+        .count();
+    if all_text && top == DataType::String && levels as f32 / kinds.len() as f32 >= TEXT_MAJORITY {
+        let share = levels as f32 / kinds.len() as f32;
+        return (DataType::Level, Confidence::new(share).unwrap());
+    }
 
     if share == 1.0 {
         let ty = match top {
@@ -977,6 +987,18 @@ mod tests {
         // 1 of 2 → String.
         let schema = infer_schema(Format::Logfmt, Confidence::CERTAIN, &ips(1, "-"));
         assert_eq!(types(&schema), [("ip", &DataType::String, false, 1.0)]);
+    }
+
+    #[test]
+    fn a_column_of_capitalized_levels_is_a_level() {
+        let records: Vec<Record> = ["Info", "Warning", "Error", "Info"]
+            .iter()
+            .map(|l| rec(&[("l", s(l))]))
+            .collect();
+        let schema = infer_schema(Format::Logfmt, Confidence::CERTAIN, &records);
+        assert_eq!(types(&schema), [("l", &DataType::Level, false, 1.0)]);
+        assert!(fits(&DataType::Level, &s("Warning")));
+        assert!(!fits(&DataType::Level, &s("Starting")));
     }
 
     #[test]
