@@ -341,11 +341,17 @@ fn encoding_ready(head: &[u8], rereadable: bool) -> bool {
         || head.starts_with(b"\xff\xfe")
         || head.starts_with(b"\xfe\xff")
         // A live stream may pause after a line. Eight bytes are enough for the
-        // BOM-less UTF-16 heuristic. An ASCII line with content can be shorter.
+        // BOM-less UTF-16 heuristic. A complete UTF-8 line can be shorter.
         || (!rereadable
-            && head.contains(&b'\n')
-            && (head.len() >= 8
-                || (head.is_ascii() && !head.contains(&0) && head.iter().any(u8::is_ascii_graphic))))
+            && memchr::memrchr(b'\n', head).is_some_and(|newline| {
+                head.len() >= 8
+                    || (!head.contains(&0)
+                        && str::from_utf8(head)
+                            .or_else(|_| str::from_utf8(&head[..newline]))
+                            .is_ok_and(|text| {
+                                text.chars().any(|c| !c.is_control() && !c.is_whitespace())
+                            }))
+            }))
 }
 
 /// Accumulate split compression signatures and BOMs (#94), or stop sooner if the
