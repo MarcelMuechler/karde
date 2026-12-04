@@ -1,5 +1,5 @@
 name: Release
-# A pushed tag `v*` becomes a GitHub release with binaries (#166). crates.io is published by hand.
+# Assemble binaries on a draft before publishing. crates.io is published by hand.
 on:
   push:
     tags: ["v*"]
@@ -7,18 +7,29 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.ref }}
+
 jobs:
-  release:
+  draft:
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - env:
+      - shell: bash
+        env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+        run: |
+          state=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" |
+            jq -r --arg tag "$GITHUB_REF_NAME" '.[] | select(.tag_name == $tag) | .draft')
+          case "$state" in
+            true) printf 'Reusing draft for %s\n' "$GITHUB_REF_NAME" ;;
+            '') gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --generate-notes ;;
+            *) printf 'Expected a draft for %s\n' "$GITHUB_REF_NAME" >&2; exit 1 ;;
+          esac
 
   binaries:
-    needs: release
+    needs: draft
     strategy:
       fail-fast: false
       matrix:
@@ -49,4 +60,15 @@ jobs:
         run: |
           name="loglens-${GITHUB_REF_NAME}-${{ matrix.target }}${{ matrix.ext }}"
           cp "target/${{ matrix.target }}/release/loglens${{ matrix.ext }}" "$name"
-          gh release upload "$GITHUB_REF_NAME" "$name" --repo "$GITHUB_REPOSITORY"
+          test "$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
+          gh release upload "$GITHUB_REF_NAME" "$name" --repo "$GITHUB_REPOSITORY" --clobber
+
+  publish:
+    needs: binaries
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
