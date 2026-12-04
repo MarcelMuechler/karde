@@ -664,7 +664,9 @@ impl Iterator for Events {
                 self.pending_json_group = false;
                 self.grouper =
                     Grouper::detect(&[text], |_| true).filter(|g| g.syntax == Syntax::Json);
-                self.initial_grouper = self.grouper;
+                if matches!(line.generation, None | Some(0)) {
+                    self.initial_grouper = self.grouper;
+                }
             }
             if self.grouper.is_some() {
                 self.group(line);
@@ -1398,15 +1400,22 @@ mod tests {
         let valid = b"{\n  \"id\": 1\n}\n{\n  \"id\": 2\n}\n";
         let (_, mut events) = discover(Input::from_reader("t", &valid[..]).unwrap()).unwrap();
         assert!(events.grouper.is_some());
-        let line = |result: io::Result<RawLine>| result.map(InputItem::Line);
-        let incomplete = Lines::new(&b"{\n  \"id\": 3\n"[..], DEFAULT_MAX_LINE_LEN).map(line);
+        let line = |generation| {
+            move |result: io::Result<RawLine>| {
+                result.map(|mut line| {
+                    line.generation = Some(generation);
+                    InputItem::Line(line)
+                })
+            }
+        };
+        let incomplete = Lines::new(&b"{\n  \"id\": 3\n"[..], DEFAULT_MAX_LINE_LEN).map(line(0));
         let boundary = || std::iter::once(Ok(InputItem::Boundary));
         let array = Lines::new(
             &b"[\n  {\n    \"id\": 4\n  }\n]\n"[..],
             DEFAULT_MAX_LINE_LEN,
         )
-        .map(line);
-        let object = Lines::new(&b"{\n  \"id\": 5\n}\n"[..], DEFAULT_MAX_LINE_LEN).map(line);
+        .map(line(1));
+        let object = Lines::new(&b"{\n  \"id\": 5\n}\n"[..], DEFAULT_MAX_LINE_LEN).map(line(2));
         events.lines = Box::new(
             incomplete
                 .chain(boundary())
@@ -1414,7 +1423,17 @@ mod tests {
                 .chain(boundary())
                 .chain(object),
         );
-        let results: Vec<_> = events.map(|event| event.unwrap()).collect();
+        let mut results: Vec<_> = events
+            .by_ref()
+            .take(5)
+            .map(|event| event.unwrap())
+            .collect();
+        let (_, replay) = events
+            .replay(Input::from_reader("t", &valid[..]).unwrap())
+            .unwrap();
+        let replayed: Vec<_> = replay.map(|event| event.unwrap().1.schema).collect();
+        assert_eq!(replayed, [Some(0), Some(0)]);
+        results.extend(events.map(|event| event.unwrap()));
         assert_eq!(results.len(), 6);
         assert_eq!(results[0].0[0].text(), Some("{"));
         assert_eq!(results[1].0[0].text(), Some("  \"id\": 3"));
