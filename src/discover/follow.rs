@@ -47,12 +47,12 @@ fn follow_file(
         return Err(unsupported_follow_input());
     }
     let encoding = input.encoding;
-    let empty = input.source.capabilities.size == Some(0);
     let (mut structure, mut events) = match profile {
         Some(schemas) => with_schemas(input, schemas)?,
         None => discover(input)?,
     };
-    events.pending_json_group = empty
+    // The startup snapshot may end midway through the first JSON record.
+    events.pending_json_group = events.grouper.is_none()
         && structure
             .schemas
             .first()

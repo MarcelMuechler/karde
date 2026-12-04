@@ -263,9 +263,11 @@ fn live_profile_writes_events_before_stdin_closes() {
 
 #[test]
 fn live_profile_writes_short_lines_before_stdin_closes() {
-    let first = first_live_event(b"msg=x\n");
-    let event: serde_json::Value = serde_json::from_str(&first).unwrap();
-    assert_eq!(event["raw"], "msg=x");
+    for line in ["msg=x", "msg=é"] {
+        let first = first_live_event(format!("{line}\n").as_bytes());
+        let event: serde_json::Value = serde_json::from_str(&first).unwrap();
+        assert_eq!(event["raw"], line);
+    }
 }
 
 fn first_live_event(bytes: &[u8]) -> String {

@@ -292,7 +292,7 @@ pub struct Events {
     /// Unparsed lines after `last` that may continue it.
     block: Vec<RawLine>,
     block_bytes: usize,
-    ready: VecDeque<(Vec<RawLine>, Event)>,
+    ready: VecDeque<io::Result<(Vec<RawLine>, Event)>>,
     explanation: Explanation,
     /// Joins pretty-printed JSON records (#182); `record` holds the lines of the open one.
     grouper: Option<Grouper>,
@@ -516,11 +516,11 @@ impl Events {
                 event.span.len = end.span.offset + end.span.len - event.span.offset;
                 lines.append(&mut self.block);
             }
-            self.ready.push_back((lines, event));
+            self.ready.push_back(Ok((lines, event)));
         }
         for line in self.block.drain(..) {
             let event = line.raw_event();
-            self.ready.push_back((vec![line], event));
+            self.ready.push_back(Ok((vec![line], event)));
         }
     }
 }
@@ -539,7 +539,7 @@ impl Events {
         }
         let Some(step @ (Step::Open | Step::Inside | Step::Close | Step::Whole)) = step else {
             let event = line.raw_event();
-            self.ready.push_back((vec![line], event));
+            self.ready.push_back(Ok((vec![line], event)));
             return;
         };
 
@@ -560,20 +560,20 @@ impl Events {
         let Some(mut event) = self.select_schema(&text, span, self.parsers.len(), &[]) else {
             for line in lines {
                 let event = line.raw_event();
-                self.ready.push_back((vec![line], event));
+                self.ready.push_back(Ok((vec![line], event)));
             }
             return;
         };
         self.mine_message(&mut event);
         let first = lines.into_iter().next().unwrap();
-        self.ready.push_back((vec![first], event));
+        self.ready.push_back(Ok((vec![first], event)));
     }
 
     /// The lines of a record that will not be completed become raw events.
     fn unfinished(&mut self) {
         for l in std::mem::take(&mut self.record) {
             let e = l.raw_event();
-            self.ready.push_back((vec![l], e));
+            self.ready.push_back(Ok((vec![l], e)));
         }
     }
 
@@ -621,7 +621,11 @@ impl Iterator for Events {
                 Some(Ok(InputItem::Parsed(line, event))) => (line, Some(event)),
                 Some(Ok(InputItem::Boundary)) => {
                     self.finish_segment();
-                    self.grouper = self.initial_grouper;
+                    self.pending_json_group = self
+                        .parsers
+                        .first()
+                        .is_some_and(|parser| parser.schema.format == Format::JsonLines);
+                    self.grouper = self.initial_grouper.filter(|_| !self.pending_json_group);
                     self.active_layouts.clear();
                     continue;
                 }
@@ -642,7 +646,12 @@ impl Iterator for Events {
                     }
                     continue;
                 }
-                Some(Err(e)) => return Some(Err(e)),
+                Some(Err(e)) => {
+                    self.flush();
+                    self.unfinished();
+                    self.ready.push_back(Err(e));
+                    break;
+                }
                 None => {
                     self.finish_segment();
                     break;
@@ -655,7 +664,9 @@ impl Iterator for Events {
                 self.pending_json_group = false;
                 self.grouper =
                     Grouper::detect(&[text], |_| true).filter(|g| g.syntax == Syntax::Json);
-                self.initial_grouper = self.grouper;
+                if matches!(line.generation, None | Some(0)) {
+                    self.initial_grouper = self.grouper;
+                }
             }
             if self.grouper.is_some() {
                 self.group(line);
@@ -703,7 +714,7 @@ impl Iterator for Events {
                 } else {
                     self.flush();
                     let event = line.raw_event();
-                    self.ready.push_back((vec![line], event));
+                    self.ready.push_back(Ok((vec![line], event)));
                 }
                 continue;
             };
@@ -711,7 +722,7 @@ impl Iterator for Events {
             self.flush();
             self.last = Some((vec![line], event));
         }
-        self.ready.pop_front().map(Ok)
+        self.ready.pop_front()
     }
 }
 
@@ -1363,23 +1374,79 @@ mod tests {
     }
 
     #[test]
+    fn read_error_follows_pending_events() {
+        let (_, mut events) =
+            discover(Input::from_reader("t", &b"a=1 b=x\n"[..]).unwrap()).unwrap();
+        let prefix = Lines::new(
+            &b"a=1 b=x\n    at app.Job.run(Job.java:17)\n"[..],
+            DEFAULT_MAX_LINE_LEN,
+        )
+        .map(|line| line.map(InputItem::Line));
+        events.lines =
+            Box::new(prefix.chain(std::iter::once(Err(io::ErrorKind::InvalidData.into()))));
+
+        let (lines, event) = events.next().unwrap().unwrap();
+        assert_eq!(event.schema, Some(0));
+        assert_eq!(lines.len(), 2);
+        assert_eq!(
+            events.next().unwrap().unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        assert!(events.next().is_none());
+    }
+
+    #[test]
     fn rotation_boundary_releases_incomplete_grouped_records() {
         let valid = b"{\n  \"id\": 1\n}\n{\n  \"id\": 2\n}\n";
         let (_, mut events) = discover(Input::from_reader("t", &valid[..]).unwrap()).unwrap();
         assert!(events.grouper.is_some());
-        let line = |result: io::Result<RawLine>| result.map(InputItem::Line);
-        let incomplete = Lines::new(&b"{\n  \"id\": 3\n"[..], DEFAULT_MAX_LINE_LEN).map(line);
-        let boundary = std::iter::once(Ok(InputItem::Boundary));
-        let replacement = Lines::new(&b"{\n  \"id\": 4\n}\n"[..], DEFAULT_MAX_LINE_LEN).map(line);
-        events.lines = Box::new(incomplete.chain(boundary).chain(replacement));
-        let results: Vec<_> = events.map(|event| event.unwrap()).collect();
-        assert_eq!(results.len(), 3);
+        let line = |generation| {
+            move |result: io::Result<RawLine>| {
+                result.map(|mut line| {
+                    line.generation = Some(generation);
+                    InputItem::Line(line)
+                })
+            }
+        };
+        let incomplete = Lines::new(&b"{\n  \"id\": 3\n"[..], DEFAULT_MAX_LINE_LEN).map(line(0));
+        let boundary = || std::iter::once(Ok(InputItem::Boundary));
+        let array = Lines::new(
+            &b"[\n  {\n    \"id\": 4\n  }\n]\n"[..],
+            DEFAULT_MAX_LINE_LEN,
+        )
+        .map(line(1));
+        let object = Lines::new(&b"{\n  \"id\": 5\n}\n"[..], DEFAULT_MAX_LINE_LEN).map(line(2));
+        events.lines = Box::new(
+            incomplete
+                .chain(boundary())
+                .chain(array)
+                .chain(boundary())
+                .chain(object),
+        );
+        let mut results: Vec<_> = events
+            .by_ref()
+            .take(5)
+            .map(|event| event.unwrap())
+            .collect();
+        let (_, replay) = events
+            .replay(Input::from_reader("t", &valid[..]).unwrap())
+            .unwrap();
+        let replayed: Vec<_> = replay.map(|event| event.unwrap().1.schema).collect();
+        assert_eq!(replayed, [Some(0), Some(0)]);
+        results.extend(events.map(|event| event.unwrap()));
+        assert_eq!(results.len(), 6);
         assert_eq!(results[0].0[0].text(), Some("{"));
         assert_eq!(results[1].0[0].text(), Some("  \"id\": 3"));
         assert_eq!(results[0].1.schema, None);
         assert_eq!(results[1].1.schema, None);
-        assert_eq!(results[2].1.values, [Some(Value::Int(4))]);
-        assert_eq!((results[2].1.span.line, results[2].1.span.offset), (1, 0));
+        assert_eq!(results[2].0[0].text(), Some("["));
+        assert_eq!(results[2].1.schema, None);
+        assert_eq!(results[3].1.values, [Some(Value::Int(4))]);
+        assert_eq!((results[3].1.span.line, results[3].1.span.offset), (2, 2));
+        assert_eq!(results[4].0[0].text(), Some("]"));
+        assert_eq!(results[4].1.schema, None);
+        assert_eq!(results[5].1.values, [Some(Value::Int(5))]);
+        assert_eq!((results[5].1.span.line, results[5].1.span.offset), (1, 0));
     }
 
     #[test]
@@ -1442,18 +1509,26 @@ mod tests {
     }
 
     #[test]
-    fn empty_profiled_tail_groups_the_first_json_record() {
+    fn profiled_tail_groups_the_first_json_record_when_completed_after_startup() {
+        use std::io::Write;
+
         let path =
             std::env::temp_dir().join(format!("loglens-empty-tail-{}.log", std::process::id()));
-        std::fs::write(&path, "").unwrap();
         let (st, _) = run(b"{\"id\":1}\n");
-        let (_, mut events) = follow(&path, Some(st.schemas)).unwrap();
-        std::fs::write(&path, "{\n  \"id\": 2\n}\n").unwrap();
-        let (_, event) = events.next().unwrap().unwrap();
-        drop(events);
+        for (prefix, rest) in [("", "{\n  \"id\": 2\n}\n"), ("{\n", "  \"id\": 2\n}\n")] {
+            std::fs::write(&path, prefix).unwrap();
+            let (_, mut events) = follow(&path, Some(st.schemas.clone())).unwrap();
+            std::fs::OpenOptions::new()
+                .append(true)
+                .open(&path)
+                .unwrap()
+                .write_all(rest.as_bytes())
+                .unwrap();
+            let (_, event) = events.next().unwrap().unwrap();
+            assert_eq!(event.schema, Some(0));
+            assert_eq!(event.values, [Some(Value::Int(2))]);
+        }
         std::fs::remove_file(path).unwrap();
-        assert_eq!(event.schema, Some(0));
-        assert_eq!(event.values, [Some(Value::Int(2))]);
     }
 
     #[test]
