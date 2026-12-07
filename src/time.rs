@@ -10,7 +10,7 @@
 //! numeric dates (`17/06/09` is YY/MM/DD or DD/MM/YY), fractions whose unit is unclear
 //! (`22:15:29:6`), anything not fully understood. The original value always stays as it is.
 
-use crate::tokens::{MONTHS, WEEKDAYS, month, offset_parts, valid_calendar_day};
+use crate::tokens::{MONTHS, WEEKDAYS, month, named_zone, offset_parts, valid_calendar_day};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Normalized {
@@ -151,9 +151,12 @@ fn time(t: &str) -> Option<(String, String, &str)> {
     ))
 }
 
-/// `Z`, `UTC`, `GMT`, `+02:00`, `-0700` as `Z` or `±HH:MM`.
+/// `Z`, an unambiguous abbreviation (`UTC`, `CET`), `+02:00`, `-0700` as `Z` or `±HH:MM`.
 fn zone(t: &str) -> Option<String> {
-    if matches!(t, "Z" | "z" | "UTC" | "GMT") {
+    if let Some(offset) = named_zone(t) {
+        return Some(offset.into());
+    }
+    if matches!(t, "Z" | "z") {
         return Some("Z".into());
     }
     let (sign, hours, minutes) = offset_parts(t)?;
