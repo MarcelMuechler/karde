@@ -45,7 +45,10 @@ fuzz_target!(|data: &[u8]| {
     let doc = output::schema(&structure);
     if structure.schemas.len() <= 1 {
         let schemas = profile::read_all(&doc).unwrap();
-        let (structure, events) = with_schemas(open().unwrap(), schemas).unwrap();
+        // From a file: a live stream decides record grouping on less input (#359).
+        let path = std::env::temp_dir().join(format!("loglens-fuzz-{}", std::process::id()));
+        std::fs::write(&path, data).unwrap();
+        let (structure, events) = with_schemas(Input::open(&path).unwrap(), schemas).unwrap();
         let again: Vec<_> = events
             .map(|r| {
                 let (lines, e) = r.unwrap();

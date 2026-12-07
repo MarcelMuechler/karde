@@ -310,8 +310,9 @@ const GROUP_PEEK_BYTES: usize = 4 * MAX_RECORD_BYTES;
 
 /// Look at the same bounded prefix in discovery and profile runs. Return all consumed
 /// lines so a profile can replay them, including the line that crosses the byte cap.
-/// A `live` source may pause for good after a record, so its first closed JSON record is all
-/// the evidence it waits for (#359). If that record does not parse, it keeps reading.
+/// A `live` source may pause for good after a record, so its first closed multiline JSON record
+/// is all the evidence it waits for (#359); if that one does not parse, it keeps reading. Later
+/// broken input can therefore group differently from a file, which is judged on the whole head.
 fn peek_group<T>(
     lines: impl Iterator<Item = T>,
     raw_line: impl Fn(&T) -> Option<&RawLine>,
@@ -352,7 +353,7 @@ fn peek_group<T>(
         let closed = probe
             .as_mut()
             .zip(line.and_then(record_line))
-            .is_some_and(|(g, (text, _))| matches!(g.step(text), Step::Close | Step::Whole));
+            .is_some_and(|(g, (text, _))| g.step(text) == Step::Close);
         head.push(item);
         if closed {
             probe = None;
@@ -1595,6 +1596,17 @@ mod tests {
         let (_, events) = with_schemas(input, st.schemas).unwrap();
         let structured = events.filter(|e| e.as_ref().unwrap().1.schema == Some(0));
         assert_eq!(structured.count(), 20);
+    }
+
+    #[test]
+    fn a_one_line_record_in_an_array_does_not_decide_live_grouping() {
+        // Found by fuzzing: discovery and a profile replay of the same stream must agree.
+        let data = b"[\n{}\n{\"c\"}\n{\n{\"\":\"-\"}";
+        let (st, found) = run(data);
+        let input = Input::from_reader("live", std::io::Cursor::new(data.to_vec())).unwrap();
+        let (_, replay) = with_schemas(input, st.schemas).unwrap();
+        let replay: Vec<_> = replay.map(|e| e.unwrap().1.schema).collect();
+        assert_eq!(replay, found.iter().map(|e| e.schema).collect::<Vec<_>>());
     }
 
     #[test]
