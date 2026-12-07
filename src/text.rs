@@ -105,7 +105,7 @@ fn delimited(b: &[u8]) -> bool {
 
 /// End of a `[...]` group starting at `start`, if it is balanced and stands alone (followed by
 /// a delimiter or another `[` as in `[time][level]` (#156)).
-fn bracket_end(b: &[u8], start: usize) -> Option<usize> {
+fn bracket_end(b: &[u8], start: usize) -> Option<(Kind, usize)> {
     let mut depth = 0usize;
     let mut color = 0;
     for (i, &c) in b.iter().enumerate().skip(start) {
@@ -118,8 +118,14 @@ fn bracket_end(b: &[u8], start: usize) -> Option<usize> {
             b']' => {
                 depth -= 1;
                 if depth == 0 {
-                    let rest = &b[i + 1..];
-                    return (delimited(rest) || rest.first() == Some(&b'[')).then_some(i + 1);
+                    return match &b[i + 1..] {
+                        rest if delimited(rest) || rest.starts_with(b"[") => {
+                            Some((Kind::Bracket, i + 1))
+                        }
+                        // `[Mods scanning task]:` ends a field like `name:` does (#372).
+                        [b':', rest @ ..] if delimited(rest) => Some((Kind::Colon, i + 2)),
+                        _ => None,
+                    };
                 }
             }
             _ => {}
@@ -227,7 +233,7 @@ fn raw_tokens(line: &str) -> impl Iterator<Item = Token> + '_ {
         let glued = !first && previous_end == i;
         let (kind, end) = match b[i] {
             b'|' => Some((Kind::Sep(b'|'), i + 1)),
-            b'[' => bracket_end(b, i).map(|end| (Kind::Bracket, end)),
+            b'[' => bracket_end(b, i),
             b'"' => quote_end(b, i).map(|end| (Kind::Quoted, end)),
             b'<' => angle_end(b, i).map(|end| (Kind::Angle, end)),
             _ => None,
@@ -1078,6 +1084,19 @@ mod tests {
                 (Kind::Bracket, "INFO"),
                 (Kind::Colon, "main"),
                 (Kind::Word, "red"),
+            ]
+        );
+    }
+
+    #[test]
+    fn bracket_with_blanks_before_a_colon() {
+        assert_eq!(
+            toks("debug [Mods scanning task]: [x]: done"),
+            [
+                (Kind::Word, "debug"),
+                (Kind::Colon, "[Mods scanning task]"),
+                (Kind::Colon, "[x]"),
+                (Kind::Word, "done"),
             ]
         );
     }
