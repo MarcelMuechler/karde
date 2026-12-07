@@ -382,6 +382,18 @@ pub fn find_boundary(sample: &[&str]) -> Option<Boundary> {
                     break;
                 }
             }
+            // `Client version:`, `File created:` open a sentence, not a header (#369).
+            let sentences = lines
+                .iter()
+                .filter(|(l, t)| {
+                    boundary
+                        .find(t)
+                        .is_some_and(|end| t[..end].windows(2).any(|w| sentence_start(l, w)))
+                })
+                .count();
+            if kind == Kind::Colon && share(sentences, ends.len()) > 0.5 {
+                break;
+            }
             let (end, _) = mode(ends.into_iter()).unwrap();
             for slot in [&mut best, &mut consistent] {
                 if slot.is_none_or(|(e, _)| end > e) {
@@ -449,6 +461,18 @@ fn numeric_id(v: &str) -> bool {
 /// header value.
 fn plain_word(v: &str) -> bool {
     v.len() > 1 && v.bytes().all(|b| b.is_ascii_lowercase()) && tokens::level(v).is_none()
+}
+
+/// A capitalized word followed by a lowercase one: `Change number`.
+fn sentence_start(line: &str, pair: &[Token]) -> bool {
+    let first = pair[0].value(line);
+    pair[0].kind == Kind::Word
+        && matches!(pair[1].kind, Kind::Word | Kind::Colon)
+        && first.starts_with(|c: char| c.is_ascii_uppercase())
+        && plain_word(&first.to_ascii_lowercase())
+        && first[1..].bytes().all(|b| b.is_ascii_lowercase())
+        && tokens::column_level(first).is_none()
+        && plain_word(pair[1].value(line))
 }
 
 /// Fallback for headers without markers (e.g. BGL): columns by token position. The header ends
@@ -1456,6 +1480,22 @@ mod tests {
         let parsed = fields(&lines);
         assert!(parsed[..20].iter().all(Option::is_some));
         assert_eq!(parsed[20], None);
+    }
+
+    #[test]
+    fn a_sentence_before_a_colon_is_message() {
+        let lines = [
+            "[2026-10-11 12:00:07] Client version: 1",
+            "[2026-10-11 12:00:08] Change number 1->2, apps: 0",
+            "[2026-10-11 12:00:09] Client version: 3",
+        ];
+        assert_eq!(messages(&lines)[0].as_deref(), Some("Client version: 1"));
+        // Lowercase host and program are columns, as before.
+        let lines = [
+            "Jul 1 09:00:55 combo kernel: one",
+            "Jul 1 09:00:56 combo kernel: two",
+        ];
+        assert_eq!(messages(&lines)[0].as_deref(), Some("one"));
     }
 
     #[test]
