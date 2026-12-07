@@ -65,6 +65,19 @@ fn exported_regex_agrees_with_the_parser() {
     }
 }
 
+#[test]
+fn syslog_export_captures_localized_and_single_token_timestamps() {
+    for time in [
+        "Mar  4 20:01:01",
+        "Mär  4 20:01:01",
+        "Dez 24 20:01:01",
+        "2026-12-04T20:01:01Z",
+    ] {
+        let data = format!("{time} mailhost postfix[123]: first\n").repeat(3);
+        assert_eq!(agreement(data.into_bytes()), Some((1.0, 3)), "{time}");
+    }
+}
+
 /// Agreement on the Loghub-2.0 files, if downloaded: `cargo test --release --test export -- --ignored --nocapture`.
 #[test]
 #[ignore]
