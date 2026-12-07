@@ -1,13 +1,13 @@
 //! Reader setup, rotation and cancellation for live event streams.
 
-use std::io::{self, Seek};
+use std::io::{self, Cursor, Read, Seek};
 use std::path::Path;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel, sync_channel};
 use std::time::Duration;
 
 use super::{Events, InputItem, discover, with_schemas};
-use crate::input::{Input, follow_reader, open_follow_file, unsupported_follow_input};
-use crate::lines::{DEFAULT_MAX_LINE_LEN, Lines};
+use crate::input::{Input, follow_reader, open_follow_file, sniff_live, unsupported_follow_input};
+use crate::lines::{DEFAULT_MAX_LINE_LEN, Encoding, Lines};
 use crate::model::{Compression, Format, Schema, Structure};
 
 /// After this long without a new line, a followed file is idle and the last event is complete.
@@ -42,11 +42,13 @@ fn follow_file(
     by_name: bool,
 ) -> io::Result<(Structure, Events)> {
     let mut file = open_follow_file(path)?;
+    // Too short for a byte order mark: the live reader decides the encoding (#360).
+    let undecided = file.metadata()?.len() < 2;
     let input = Input::from_file(path, file.try_clone()?)?;
     if input.source.compression != Compression::None || !input.source.capabilities.rereadable {
         return Err(unsupported_follow_input());
     }
-    let encoding = input.encoding;
+    let mut encoding = (!undecided).then_some(input.encoding);
     let (mut structure, mut events) = match profile {
         Some(schemas) => with_schemas(input, schemas)?,
         None => discover(input)?,
@@ -69,7 +71,18 @@ fn follow_file(
     std::thread::spawn(move || {
         let mut generation = 0;
         loop {
-            for line in Lines::new(&mut reader, DEFAULT_MAX_LINE_LEN).with_encoding(encoding) {
+            let mut head = Vec::new();
+            if encoding.is_none() {
+                match sniff_live(&mut reader) {
+                    Ok(sniffed) => (head, encoding) = sniffed,
+                    Err(error) => {
+                        let _ = tx.send(Err(error));
+                        return;
+                    }
+                }
+            }
+            let lines = Lines::new(Cursor::new(head).chain(&mut reader), DEFAULT_MAX_LINE_LEN);
+            for line in lines.with_encoding(encoding.unwrap_or(Encoding::Utf8)) {
                 let line = line.map(|mut line| {
                     line.generation = by_name.then_some(generation);
                     InputItem::Line(line)

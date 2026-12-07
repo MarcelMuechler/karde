@@ -35,7 +35,7 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
     let lines: Vec<&str> = sampled.sample.iter().map(String::as_str).collect();
     // Pretty-printed JSON and XML (#182, #149): records instead of lines, if they are JSON or
     // XML records indeed (a syslog `<34>` line only looks like markup).
-    let (_, mut grouper) = peek_group(sampled.head().iter(), |line| Some(*line));
+    let (_, mut grouper) = peek_group(sampled.head().iter(), |line| Some(*line), false);
     let records = grouper
         .map(|g| records::bounded_records(g, sampled.record_lines(), sampled.sample_ended()))
         .unwrap_or_default();
@@ -205,6 +205,7 @@ fn profile_events(
         mixed: false,
     };
     let encoding = input.encoding;
+    let live = !input.source.capabilities.rereadable;
     let mut lines = Lines::new(input.into_reader(), DEFAULT_MAX_LINE_LEN).with_encoding(encoding);
     // Only the primary format can enable multiline JSON/XML grouping.
     let mut head = Vec::new();
@@ -213,7 +214,8 @@ fn profile_events(
         Grouping::Detect => match parsers.first().map(|p| p.parser.format()) {
             Some(Format::MysqlSlow) => Some(Grouper::mysql_slow()),
             Some(format @ (Format::JsonLines | Format::Xml)) => {
-                let (prefix, detected) = peek_group(lines.by_ref(), |line| line.as_ref().ok());
+                let (prefix, detected) =
+                    peek_group(lines.by_ref(), |line| line.as_ref().ok(), live);
                 head = prefix;
                 detected.filter(|g| format == format_of(g.syntax))
             }
@@ -308,10 +310,15 @@ const GROUP_PEEK_BYTES: usize = 4 * MAX_RECORD_BYTES;
 
 /// Look at the same bounded prefix in discovery and profile runs. Return all consumed
 /// lines so a profile can replay them, including the line that crosses the byte cap.
+/// A `live` source may pause for good after a record, so its first closed multiline JSON record
+/// is all the evidence it waits for (#359); if that one does not parse, it keeps reading. Later
+/// broken input can therefore group differently from a file, which is judged on the whole head.
 fn peek_group<T>(
     lines: impl Iterator<Item = T>,
     raw_line: impl Fn(&T) -> Option<&RawLine>,
+    live: bool,
 ) -> (Vec<T>, Option<Grouper>) {
+    let mut probe = None;
     let mut head = Vec::new();
     let mut remaining = GROUP_PEEK_LINES;
     let mut bytes = 0;
@@ -333,6 +340,7 @@ fn peek_group<T>(
                 Some(Syntax::Json) => {
                     // The marker is outside a JSON array record's own line budget.
                     remaining = MAX_RECORD_LINES + usize::from(first == "[");
+                    probe = Grouper::detect(&[first], |_| true).filter(|_| live);
                 }
                 Some(Syntax::MysqlSlow) => remaining = MAX_RECORD_LINES + 1,
                 Some(Syntax::Xml) => {}
@@ -342,14 +350,28 @@ fn peek_group<T>(
                 }
             }
         }
+        let closed = probe
+            .as_mut()
+            .zip(line.and_then(record_line))
+            .is_some_and(|(g, (text, _))| g.step(text) == Step::Close);
         head.push(item);
+        if closed {
+            probe = None;
+        }
         if bytes > GROUP_PEEK_BYTES {
             eof = false;
             break;
         }
         within += 1;
         remaining -= 1;
-        if remaining == 0 {
+        let enough = || {
+            let texts: Vec<_> = head
+                .iter()
+                .map(|item| record_line(raw_line(item)?))
+                .collect();
+            group(&texts, false).is_some()
+        };
+        if remaining == 0 || closed && enough() {
             eof = false;
             break;
         }
@@ -1038,7 +1060,7 @@ mod tests {
         let row = format!("{}\n", " ".repeat(MAX_RECORD_BYTES));
         let data = format!("[\n{}{{\"after\": 1}}\n]\n", row.repeat(5));
         let mut lines = Lines::new(data.as_bytes(), DEFAULT_MAX_LINE_LEN).map(Result::unwrap);
-        let (head, grouper) = peek_group(lines.by_ref(), |line| Some(line));
+        let (head, grouper) = peek_group(lines.by_ref(), |line| Some(line), false);
         assert!(grouper.is_none());
         assert_eq!(head.len(), 5);
         assert_eq!(head.last().unwrap().bytes.len(), MAX_RECORD_BYTES);
@@ -1529,6 +1551,62 @@ mod tests {
             assert_eq!(event.values, [Some(Value::Int(2))]);
         }
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn tail_of_an_empty_file_detects_utf16_from_the_first_bytes() {
+        use std::io::Write;
+
+        for (name, bom, bytes) in [
+            ("le", [0xff, 0xfe], u16::to_le_bytes as fn(u16) -> [u8; 2]),
+            ("be", [0xfe, 0xff], u16::to_be_bytes),
+        ] {
+            let path = std::env::temp_dir()
+                .join(format!("loglens-tail-{name}-{}.log", std::process::id()));
+            let mut file = std::fs::File::create(&path).unwrap();
+            let (st, _) = run(b"{\"a\":1}\n");
+            let (_, mut events) = follow(&path, Some(st.schemas)).unwrap();
+            // The byte order mark arrives in pieces.
+            file.write_all(&bom[..1]).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            file.write_all(&bom[1..]).unwrap();
+            let text = "{\"a\":2}\n{\"a\":3}\n";
+            let text: Vec<u8> = text.encode_utf16().flat_map(bytes).collect();
+            file.write_all(&text).unwrap();
+            for (line, text, offset) in [(1, "{\"a\":2}", 0), (2, "{\"a\":3}", 18)] {
+                let (lines, event) = events.next().unwrap().unwrap();
+                assert_eq!(lines[0].text(), Some(text), "{name}");
+                assert_eq!(event.schema, Some(0), "{name}");
+                assert_eq!(
+                    (event.span.line, event.span.offset),
+                    (line, offset),
+                    "{name}"
+                );
+            }
+            drop(events);
+            std::fs::remove_file(path).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_live_source_with_a_broken_first_record_still_groups() {
+        let (st, _) = run(b"{\"a\":1}\n");
+        let data = format!("{{\n  oops\n}}\n{}", "{\n  \"a\": 2\n}\n".repeat(20));
+        let input = Input::from_reader("live", std::io::Cursor::new(data.into_bytes())).unwrap();
+        let (_, events) = with_schemas(input, st.schemas).unwrap();
+        let structured = events.filter(|e| e.as_ref().unwrap().1.schema == Some(0));
+        assert_eq!(structured.count(), 20);
+    }
+
+    #[test]
+    fn a_one_line_record_in_an_array_does_not_decide_live_grouping() {
+        // Found by fuzzing: discovery and a profile replay of the same stream must agree.
+        let data = b"[\n{}\n{\"c\"}\n{\n{\"\":\"-\"}";
+        let (st, found) = run(data);
+        let input = Input::from_reader("live", std::io::Cursor::new(data.to_vec())).unwrap();
+        let (_, replay) = with_schemas(input, st.schemas).unwrap();
+        let replay: Vec<_> = replay.map(|e| e.unwrap().1.schema).collect();
+        assert_eq!(replay, found.iter().map(|e| e.schema).collect::<Vec<_>>());
     }
 
     #[test]

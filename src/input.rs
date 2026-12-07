@@ -395,6 +395,23 @@ fn sniff_compression(head: &[u8]) -> Compression {
     }
 }
 
+/// Encoding of a followed file that was still empty at startup (#360): waits for enough bytes
+/// and returns them for replay. `None` if the stream ended before its first byte.
+pub(crate) fn sniff_live(reader: &mut impl BufRead) -> io::Result<(Vec<u8>, Option<Encoding>)> {
+    let mut head = Vec::new();
+    while !encoding_ready(&head, false) {
+        let buf = reader.fill_buf()?;
+        if buf.is_empty() {
+            break;
+        }
+        let n = buf.len().min(SNIFF_BYTES - head.len());
+        head.extend_from_slice(&buf[..n]);
+        reader.consume(n);
+    }
+    let encoding = (!head.is_empty()).then(|| sniff_encoding(&head));
+    Ok((head, encoding))
+}
+
 /// Encoding by byte order mark, else by content of the first buffer.
 ///
 /// UTF-16 without BOM is recognized for mostly-ASCII text: nearly every code unit has a zero
