@@ -290,6 +290,39 @@ fn profile_corrections_reach_nested_fields() {
     );
 }
 
+/// Two fields may project the same object or array, each with its own corrections (#381).
+#[test]
+fn nested_corrections_of_a_shared_source_are_independent() {
+    for (data, nested) in [
+        ("{\"client\":{\"ip\":\"192.0.2.1\"}}\n", "/fields/0"),
+        ("{\"client\":[{\"ip\":\"192.0.2.1\"}]}\n", "/items/fields/0"),
+    ] {
+        let open = || Input::from_reader("n", Cursor::new(data.as_bytes().to_vec())).unwrap();
+        let (structure, _) = discover(open()).unwrap();
+        let mut doc = output::schema(&structure);
+        let client = doc["schemas"][0]["fields"][0].clone();
+        let copies: Vec<_> = [("sender", "address"), ("receiver", "host")]
+            .into_iter()
+            .map(|(name, inner)| {
+                let mut copy = client.clone();
+                copy["name"] = name.into();
+                copy["source"] = "client".into();
+                let field = copy.pointer_mut(nested).unwrap();
+                field["name"] = inner.into();
+                field["source"] = "ip".into();
+                copy
+            })
+            .collect();
+        doc["schemas"][0]["fields"] = copies.into();
+        let (structure, events) = with_schemas(open(), profile::read_all(&doc).unwrap()).unwrap();
+        let mut out = Vec::new();
+        output::write_events(&mut out, &structure, events, None).unwrap();
+        let out = String::from_utf8(out).unwrap();
+        assert!(out.contains("\"address\":\"192.0.2.1\""), "{out}");
+        assert!(out.contains("\"host\":\"192.0.2.1\""), "{out}");
+    }
+}
+
 /// Wide objects take another lookup path (#362); duplicates still keep the last value at the
 /// first position.
 #[test]

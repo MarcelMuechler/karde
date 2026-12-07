@@ -781,23 +781,8 @@ pub fn correct(schema: &Schema, record: Record) -> Record {
 }
 
 fn correct_fields(fields: &[FieldDef], mut record: Record) -> Record {
-    // Corrections inside objects and arrays of objects come first (#376).
-    for field in fields {
-        if !needs_correction(&field.data_type) {
-            continue;
-        }
-        let key = match &field.source {
-            None => &field.name,
-            Some(FieldSource::Key(key)) => key,
-            Some(_) => continue,
-        };
-        for (name, value) in &mut record {
-            if name == key {
-                correct_value(&field.data_type, value);
-            }
-        }
-    }
     if fields.iter().all(|f| f.source.is_none()) {
+        correct_entries(fields, &mut record);
         return record;
     }
     // A wide record gets the same last-key-wins lookup without a scan per correction.
@@ -828,7 +813,13 @@ fn correct_fields(fields: &[FieldDef], mut record: Record) -> Record {
             None => continue,
             Some(FieldSource::Key(key)) => {
                 used.insert(key.as_str());
-                get(key).cloned()
+                // Its own copy: several fields may project the same source (#381).
+                get(key).cloned().map(|mut value| {
+                    if needs_correction(&f.data_type) {
+                        correct_value(&f.data_type, &mut value);
+                    }
+                    value
+                })
             }
             Some(FieldSource::Join { keys, separator }) => {
                 used.extend(keys.iter().map(String::as_str));
@@ -851,11 +842,23 @@ fn correct_fields(fields: &[FieldDef], mut record: Record) -> Record {
         }
     }
     drop(index);
+    record.retain(|(key, _)| !used.contains(key.as_str()));
+    correct_entries(fields, &mut record);
+    record.extend(out);
     record
-        .into_iter()
-        .filter(|(key, _)| !used.contains(key.as_str()))
-        .chain(out)
-        .collect()
+}
+
+/// Corrections inside the objects and arrays that keep their own name (#376).
+fn correct_entries(fields: &[FieldDef], record: &mut Record) {
+    for field in fields {
+        if field.source.is_none() && needs_correction(&field.data_type) {
+            for (name, value) in record.iter_mut() {
+                if *name == field.name {
+                    correct_value(&field.data_type, value);
+                }
+            }
+        }
+    }
 }
 
 /// Formats whose lines name their fields, so a key unknown to the schema is certainly a field
