@@ -449,8 +449,8 @@ fn deeply_nested_profiles_round_trip_up_to_a_limit() {
     // Just inside the limit: read without recursion limit, even on a small main thread stack.
     let inside = format!(
         "{{\"version\":1,\"schemas\":{}{}}}",
-        "[".repeat(510),
-        "]".repeat(510)
+        "[".repeat(268),
+        "]".repeat(268)
     );
     std::fs::write(schema, inside).unwrap();
     let deep = loglens(&["parse", "-", "--profile", schema], log.as_bytes());

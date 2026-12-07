@@ -205,7 +205,9 @@ fn read_profile(path: &Path) -> io::Result<Vec<Schema>> {
     profile::read_all(&doc).map_err(invalid)
 }
 
-const MAX_PROFILE_DEPTH: usize = 512;
+/// What loglens writes for the deepest record serde_json reads. Not more: reading recurses, and
+/// 510 levels overflow the 1 MB main thread stack of a Windows debug build.
+const MAX_PROFILE_DEPTH: usize = 270;
 
 /// Deepest nesting of brackets outside JSON strings.
 fn depth(json: &str) -> usize {
