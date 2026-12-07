@@ -1,0 +1,5 @@
+{"line":1,"offset":0,"len":44,"schema":0,"fields":{"field_1":"2026-11-24 20:01:01","field_2":"INFO","message":"Application started"},"normalized":{"field_1":{"value":"2026-11-24T20:01:01","status":"partial"},"field_2":"info"},"template":0}
+{"line":2,"offset":45,"len":47,"schema":0,"fields":{"field_1":"2026-11-24 20:01:02","field_2":"INFO","message":"Connecting to database"},"normalized":{"field_1":{"value":"2026-11-24T20:01:02","status":"partial"},"field_2":"info"},"template":1}
+{"line":3,"offset":93,"len":41,"schema":0,"fields":{"field_1":"database","field_2":"20:01:03","message":"Query completed in 40ms"},"template":2}
+{"line":4,"offset":135,"len":45,"schema":0,"fields":{"field_1":"2026-11-24 20:01:04","field_2":"WARN","message":"Cache miss rate high"},"normalized":{"field_1":{"value":"2026-11-24T20:01:04","status":"partial"},"field_2":"warning"},"template":3}
+{"line":5,"offset":181,"len":39,"schema":0,"fields":{"field_1":"2026-11-24 20:01:06","field_2":"INFO","message":"Request served"},"normalized":{"field_1":{"value":"2026-11-24T20:01:06","status":"partial"},"field_2":"info"},"template":4}

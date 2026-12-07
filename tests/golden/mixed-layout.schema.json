@@ -1,0 +1,127 @@
+{
+  "version": 1,
+  "source": {
+    "name": "mixed-layout.log",
+    "encoding": "UTF-8"
+  },
+  "schemas": [
+    {
+      "format": "text",
+      "confidence": 0.0,
+      "validation": {
+        "lines": 2,
+        "fit": 0.0
+      },
+      "message": "message",
+      "fields": [
+        {
+          "name": "field_1",
+          "type": "timestamp",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 0.8,
+          "semantic": {
+            "meaning": "timestamp",
+            "confidence": 0.8
+          }
+        },
+        {
+          "name": "field_2",
+          "type": "level",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 0.8,
+          "semantic": {
+            "meaning": "level",
+            "confidence": 0.8
+          }
+        },
+        {
+          "name": "message",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        }
+      ],
+      "parser": {
+        "boundary": {
+          "count": 2
+        },
+        "columns": [
+          {
+            "token": "word",
+            "type": "timestamp",
+            "optional": false,
+            "split": false,
+            "extras_before": 0,
+            "separators": [],
+            "words": 2
+          },
+          {
+            "token": "word",
+            "type": "level",
+            "optional": false,
+            "split": false,
+            "extras_before": 0,
+            "separators": [],
+            "words": 1
+          }
+        ],
+        "extras_after": 0,
+        "trailing": []
+      }
+    }
+  ],
+  "templates": [
+    {
+      "id": 0,
+      "template": "Application started",
+      "params": [],
+      "names": [],
+      "events": 1,
+      "fingerprint": "f010485338fedc46",
+      "structure_fingerprint": "f010485338fedc46"
+    },
+    {
+      "id": 1,
+      "template": "Connecting to database",
+      "params": [],
+      "names": [],
+      "events": 1,
+      "fingerprint": "35f18cb95719be9d",
+      "structure_fingerprint": "35f18cb95719be9d"
+    },
+    {
+      "id": 2,
+      "template": "Query completed in <*>",
+      "params": [
+        "duration"
+      ],
+      "names": [
+        null
+      ],
+      "events": 1,
+      "fingerprint": "0b5b1b16a7baa653",
+      "structure_fingerprint": "1561aa1544694223"
+    },
+    {
+      "id": 3,
+      "template": "Cache miss rate high",
+      "params": [],
+      "names": [],
+      "events": 1,
+      "fingerprint": "534a67d05d9cb0f5",
+      "structure_fingerprint": "534a67d05d9cb0f5"
+    },
+    {
+      "id": 4,
+      "template": "Request served",
+      "params": [],
+      "names": [],
+      "events": 1,
+      "fingerprint": "27d84455fcc463cb",
+      "structure_fingerprint": "27d84455fcc463cb"
+    }
+  ]
+}
