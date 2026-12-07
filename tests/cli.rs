@@ -437,6 +437,25 @@ fn a_failed_schema_write_keeps_the_previous_profile() {
 }
 
 #[test]
+fn deeply_nested_profiles_round_trip_up_to_a_limit() {
+    let dir = std::env::temp_dir().join(format!("loglens-deep-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let schema = dir.join("profile.json");
+    let schema = schema.to_str().unwrap();
+    // The deepest object serde_json reads by default.
+    let log = format!("{}1{}\n", "{\"x\":".repeat(127), "}".repeat(127));
+    let first = loglens(&["parse", "-", "--schema", schema], log.as_bytes());
+    let again = loglens(&["parse", "-", "--profile", schema], log.as_bytes());
+    std::fs::write(schema, "[".repeat(100_000)).unwrap();
+    let hostile = loglens(&["parse", "-", "--profile", schema], log.as_bytes());
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(again.status.code(), Some(0), "{}", text(&again.stderr));
+    assert_eq!(first.stdout, again.stdout);
+    assert_eq!(hostile.status.code(), Some(1));
+    assert!(text(&hostile.stderr).contains("nested deeper"));
+}
+
+#[test]
 fn schema_output_cannot_overwrite_the_input_log() {
     let dir = std::env::temp_dir().join(format!("loglens-schema-alias-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

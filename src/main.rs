@@ -1,6 +1,6 @@
 use std::ffi::{OsStr, OsString};
 use std::fs::{File, OpenOptions};
-use std::io::{self, BufReader, BufWriter, IsTerminal, Seek, Write};
+use std::io::{self, BufWriter, IsTerminal, Seek, Write};
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant, SystemTime};
@@ -13,6 +13,7 @@ use loglens::model::{Compression, Event, Format, Schema, Structure};
 use loglens::output::{self, Counts};
 use loglens::profile;
 use same_file::Handle;
+use serde_core::Deserialize;
 
 /// Templates listed by `inspect`.
 const TOP_TEMPLATES: usize = 10;
@@ -188,9 +189,41 @@ fn read_profile(path: &Path) -> io::Result<Vec<Schema>> {
             format!("{}: {e}", path.display()),
         )
     };
-    let doc: serde_json::Value = serde_json::from_reader(BufReader::new(File::open(path)?))
+    let text = std::fs::read_to_string(path)?;
+    // A nested object takes two levels in a profile, more than serde_json's default allows for
+    // records it accepted (#375); the limit is checked up front instead.
+    if depth(&text) > MAX_PROFILE_DEPTH {
+        return Err(invalid(format!(
+            "nested deeper than {MAX_PROFILE_DEPTH} levels"
+        )));
+    }
+    let mut json = serde_json::Deserializer::from_str(&text);
+    json.disable_recursion_limit();
+    let doc = serde_json::Value::deserialize(&mut json)
+        .and_then(|doc| json.end().map(|()| doc))
         .map_err(|e| invalid(e.to_string()))?;
     profile::read_all(&doc).map_err(invalid)
+}
+
+const MAX_PROFILE_DEPTH: usize = 512;
+
+/// Deepest nesting of brackets outside JSON strings.
+fn depth(json: &str) -> usize {
+    let (mut depth, mut max, mut string, mut escaped) = (0usize, 0, false, false);
+    for b in json.bytes() {
+        match b {
+            _ if escaped => escaped = false,
+            b'\\' if string => escaped = true,
+            b'"' => string = !string,
+            b'{' | b'[' if !string => {
+                depth += 1;
+                max = max.max(depth);
+            }
+            b'}' | b']' if !string => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    max
 }
 
 fn export(args: &Args) -> io::Result<()> {
