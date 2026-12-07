@@ -286,25 +286,52 @@ fn open_input(args: &Args, input_file: Option<File>) -> io::Result<(Input, Optio
     Ok((input, source))
 }
 
-/// Check the destination handle before truncating a schema output file.
-fn schema_file(path: &Path, input: Option<Handle>) -> io::Result<File> {
+/// Writes a schema file so that a failed write keeps the previous one (#374): into a temporary
+/// file next to it, then renamed over it. Devices and pipes are written directly.
+fn write_schema(path: &Path, input: Option<Handle>, schema: &serde_json::Value) -> io::Result<()> {
+    let write = |file: &File| -> io::Result<()> {
+        let mut w = BufWriter::new(file);
+        serde_json::to_writer_pretty(&mut w, schema)?;
+        writeln!(w)?;
+        w.flush()
+    };
+    // Opening it first keeps the errors for a read-only or unreachable destination.
     let file = OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(false)
         .open(path)?;
-    if file.metadata()?.is_file() {
-        if let Some(input) = input
-            && input == Handle::from_file(file.try_clone()?)?
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "--schema points to the input log",
-            ));
-        }
-        file.set_len(0)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() {
+        return write(&file);
     }
-    Ok(file)
+    if let Some(input) = input
+        && input == Handle::from_file(file)?
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "--schema points to the input log",
+        ));
+    }
+    // A symlink stays one: its target is replaced.
+    let target = path.canonicalize()?;
+    let mut name = std::ffi::OsString::from(".");
+    name.push(target.file_name().unwrap_or_default());
+    name.push(format!(".{}.tmp", std::process::id()));
+    let temporary = target.with_file_name(name);
+    let file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)?;
+    let result = write(&file)
+        .and_then(|()| file.set_permissions(metadata.permissions()))
+        .and_then(|()| file.sync_all());
+    drop(file);
+    result
+        .and_then(|()| std::fs::rename(&temporary, &target))
+        .inspect_err(|_| {
+            let _ = std::fs::remove_file(&temporary);
+        })
 }
 
 /// Holds the actual two-pass source so a pathname replacement cannot swap the input.
@@ -422,10 +449,7 @@ fn parse(args: &Args) -> io::Result<()> {
     // Templates are complete only after the last event, so the schema is written last.
     if let Some(path) = args.schema {
         structure.templates = events.templates();
-        let mut w = BufWriter::new(schema_file(path, source)?);
-        serde_json::to_writer_pretty(&mut w, &output::schema(&structure))?;
-        writeln!(w)?;
-        w.flush()?;
+        write_schema(path, source, &output::schema(&structure))?;
     }
     Ok(())
 }

@@ -411,6 +411,31 @@ fn parameter_replay_reads_a_profile_pipe_once() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+#[cfg(unix)]
+#[test]
+fn a_failed_schema_write_keeps_the_previous_profile() {
+    let dir = std::env::temp_dir().join(format!("loglens-schema-limit-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let schema = dir.join("profile.json");
+    let previous = "previous profile\n".repeat(200);
+    std::fs::write(&schema, &previous).unwrap();
+    // A file size limit of one block makes writing the schema fail.
+    let output = Command::new("sh")
+        .arg("-c")
+        .arg("trap '' XFSZ; ulimit -f 1; exec \"$0\" parse \"$1\" --schema \"$2\" >/dev/null")
+        .arg(env!("CARGO_BIN_EXE_loglens"))
+        .arg(golden("logfmt.log"))
+        .arg(&schema)
+        .output()
+        .unwrap();
+    let kept = std::fs::read_to_string(&schema).unwrap();
+    let files = std::fs::read_dir(&dir).unwrap().count();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output.stderr));
+    assert_eq!(kept, previous);
+    assert_eq!(files, 1, "temporary file left behind");
+}
+
 #[test]
 fn schema_output_cannot_overwrite_the_input_log() {
     let dir = std::env::temp_dir().join(format!("loglens-schema-alias-{}", std::process::id()));
