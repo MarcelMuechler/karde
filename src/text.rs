@@ -544,10 +544,17 @@ fn align_values(
             .zip(values)
             .any(|(t, v)| matches!(*t, Target::Base(i) if split[i]) && split_suffix(v).is_none())
     };
-    match align(base, shapes, false) {
+    let targets = match align(base, shapes, false) {
         Some(t) if !unsplit(&t) => Some(t),
         strict => align(base, shapes, true).filter(|t| !unsplit(t)).or(strict),
-    }
+    };
+    // A lowercase word among the extra tokens is message text that merely ends in a later
+    // marker (`Change number 1->2, apps: 0`, #366), as for the boundary itself (#161).
+    targets.filter(|t| {
+        !t.iter()
+            .zip(values)
+            .any(|(t, v)| matches!(t, Target::Extra { .. }) && plain_word(v))
+    })
 }
 
 /// Column layout of the header: base columns from the most common header, plus optional
@@ -1351,6 +1358,18 @@ mod tests {
                 ]),
             ]
         );
+    }
+
+    #[test]
+    fn message_words_before_a_later_marker_are_no_header_columns() {
+        let mut lines: Vec<String> = (0..20)
+            .map(|i| format!("[2026-10-11 12:00:{i:02}] UpdatesJob: finished {i}"))
+            .collect();
+        lines.push("[2026-10-11 12:01:00] Change number 1->2, apps: 0/1".into());
+        let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+        let parsed = fields(&lines);
+        assert!(parsed[..20].iter().all(Option::is_some));
+        assert_eq!(parsed[20], None);
     }
 
     #[test]

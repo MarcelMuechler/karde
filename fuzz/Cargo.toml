@@ -1,0 +1,30 @@
+# Coverage-guided fuzzing (#310), run by hand before releases: fuzz/README.md.
+[package]
+name = "loglens-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+loglens = { package = "loglens-rs", path = ".." }
+serde_json = "1"
+
+[[bin]]
+name = "discover"
+path = "fuzz_targets/discover.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "profile"
+path = "fuzz_targets/profile.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
