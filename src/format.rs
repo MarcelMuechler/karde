@@ -903,7 +903,8 @@ pub(crate) fn to_event_with_index(
     let mut values = vec![None; schema.fields.len()];
     let mut extra = Vec::new();
     let local;
-    let index = if record.len() < WIDE {
+    // A wide schema is worth the cached index for narrow records, too (#379).
+    let index = if record.len() < WIDE && (cached.is_none() || schema.fields.len() < WIDE) {
         None
     } else {
         let fields = schema.fields.iter().enumerate();
