@@ -217,8 +217,16 @@ fn labelled_number(word: &str) -> Option<(Range<usize>, DataType)> {
     matches!(ty, DataType::Int | DataType::Float).then_some((start..start + value.len(), ty))
 }
 
+/// The word without a sentence period behind a closing quote or bracket (`'/tmp/a'.`), which
+/// would otherwise hide the closer inside the value. A bare `/tmp/a.` stays as it is.
+fn before_period(word: &str) -> &str {
+    word.strip_suffix('.')
+        .filter(|w| w.ends_with(['\'', '"', ')', ']', '}']))
+        .unwrap_or(word)
+}
+
 fn wrapped_value(word: &str) -> Option<(Range<usize>, DataType)> {
-    let inner = word.trim_matches(|c| "[](){},;:'\"".contains(c));
+    let inner = before_period(word).trim_matches(|c| "[](){},;:'\"".contains(c));
     if !inner.is_empty() && inner.len() < word.len() {
         let ty = tokens::classify(inner);
         // Level words stay literal here, too (#84).
@@ -381,12 +389,15 @@ fn wrapper<'a>(a: &'a str, b: &str) -> Option<(&'a str, &'a str)> {
     }
     let same_punct = |(a, b): &(u8, u8)| a == b && b"[](){},;:'\"".contains(a);
     let pre = a.bytes().zip(b.bytes()).take_while(same_punct).count();
-    let post = a[pre..]
+    let (body_a, body_b) = (before_period(a), before_period(b));
+    let period = usize::from(body_a.len() < a.len() && body_b.len() < b.len());
+    let closers = a[pre..a.len() - period]
         .bytes()
         .rev()
-        .zip(b[pre..].bytes().rev())
+        .zip(b[pre..b.len() - period].bytes().rev())
         .take_while(same_punct)
         .count();
+    let post = if closers > 0 { closers + period } else { 0 };
     let (inner_a, inner_b) = (&a[pre..a.len() - post], &b[pre..b.len() - post]);
     (pre + post > 0 && !inner_a.is_empty() && !inner_b.is_empty() && inner_a != inner_b)
         .then(|| (&a[..pre], &a[a.len() - post..]))
@@ -1667,5 +1678,22 @@ mod tests {
         assert_eq!(ids, [0, 0, 0, 1, 1, 2, 3, 3]);
         // Same punctuation, other type: no match.
         assert_ne!(d.add("[42]"), d.add("[10.0.0.1]"));
+    }
+
+    #[test]
+    fn a_period_after_a_closer_stays_out_of_the_parameter() {
+        for (a, b, template) in [
+            ("link '/a/x'.", "link '/b/y'.", "link '<*>'."),
+            (
+                "removed the user 'ada'.",
+                "removed the user 'bob'.",
+                "removed the user '<*>'.",
+            ),
+        ] {
+            let mut drain = Drain::default();
+            drain.add(a);
+            drain.add(b);
+            assert_eq!(text(&drain.templates()[0]), template);
+        }
     }
 }
