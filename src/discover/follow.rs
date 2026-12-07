@@ -59,6 +59,13 @@ fn follow_file(
             .schemas
             .first()
             .is_some_and(|s| s.format == Format::JsonLines);
+    // XML needs more than the first line to tell where its records are.
+    events.held = (events.grouper.is_none()
+        && structure
+            .schemas
+            .first()
+            .is_some_and(|s| s.format == Format::Xml))
+    .then(Vec::new);
     // The size grows; progress would only be misleading.
     structure.source.capabilities.size = None;
     // The startup date cannot supply years for future events.

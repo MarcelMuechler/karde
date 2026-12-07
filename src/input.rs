@@ -345,6 +345,8 @@ fn encoding_ready(head: &[u8], rereadable: bool) -> bool {
         || (!rereadable
             && memchr::memrchr(b'\n', head).is_some_and(|newline| {
                 head.len() >= 8
+                    // Blank lines alone are lines too; a writer may pause after them (#378).
+                    || head.iter().all(|&b| matches!(b, b'\n' | b'\r'))
                     || (!head.contains(&0)
                         && str::from_utf8(head)
                             .or_else(|_| str::from_utf8(&head[..newline]))

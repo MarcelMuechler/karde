@@ -750,10 +750,54 @@ fn infer_type(values: &[&Value]) -> (DataType, Confidence) {
     }
 }
 
+fn needs_correction(data_type: &DataType) -> bool {
+    match data_type {
+        DataType::Object(fields) => fields
+            .iter()
+            .any(|f| f.source.is_some() || needs_correction(&f.data_type)),
+        DataType::Array(item) => needs_correction(item),
+        _ => false,
+    }
+}
+
+fn correct_value(data_type: &DataType, value: &mut Value) {
+    match (data_type, value) {
+        (DataType::Object(fields), Value::Object(entries)) => {
+            *entries = correct_fields(fields, std::mem::take(entries));
+        }
+        (DataType::Array(item), Value::Array(values)) => {
+            for value in values {
+                correct_value(item, value);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// The record with a profile's field corrections applied (#50): renamed, merged and split
 /// fields get their value from the keys they name; other entries stay as they are.
 pub fn correct(schema: &Schema, record: Record) -> Record {
-    if schema.fields.iter().all(|f| f.source.is_none()) {
+    correct_fields(&schema.fields, record)
+}
+
+fn correct_fields(fields: &[FieldDef], mut record: Record) -> Record {
+    // Corrections inside objects and arrays of objects come first (#376).
+    for field in fields {
+        if !needs_correction(&field.data_type) {
+            continue;
+        }
+        let key = match &field.source {
+            None => &field.name,
+            Some(FieldSource::Key(key)) => key,
+            Some(_) => continue,
+        };
+        for (name, value) in &mut record {
+            if name == key {
+                correct_value(&field.data_type, value);
+            }
+        }
+    }
+    if fields.iter().all(|f| f.source.is_none()) {
         return record;
     }
     // A wide record gets the same last-key-wins lookup without a scan per correction.
@@ -779,7 +823,7 @@ pub fn correct(schema: &Schema, record: Record) -> Record {
     };
     let mut used = HashSet::new();
     let mut out = Record::new();
-    for f in &schema.fields {
+    for f in fields {
         let value = match &f.source {
             None => continue,
             Some(FieldSource::Key(key)) => {
@@ -859,7 +903,8 @@ pub(crate) fn to_event_with_index(
     let mut values = vec![None; schema.fields.len()];
     let mut extra = Vec::new();
     let local;
-    let index = if record.len() < WIDE {
+    // A wide schema is worth the cached index for narrow records, too (#379).
+    let index = if record.len() < WIDE && (cached.is_none() || schema.fields.len() < WIDE) {
         None
     } else {
         let fields = schema.fields.iter().enumerate();
