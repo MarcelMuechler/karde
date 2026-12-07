@@ -391,6 +391,17 @@ pub(crate) fn offset_parts(t: &str) -> Option<(&str, &str, &str)> {
     (num(hours, 2, 23) && num(minutes, 2, 59)).then_some((sign, hours, minutes))
 }
 
+/// Offset of a zone abbreviation that names exactly one; `CST`, `IST` or `EST` do not.
+pub(crate) fn named_zone(t: &str) -> Option<&'static str> {
+    Some(match t {
+        "UTC" | "GMT" => "Z",
+        "CET" => "+01:00",
+        "CEST" | "EET" => "+02:00",
+        "EEST" => "+03:00",
+        _ => return None,
+    })
+}
+
 /// `Z`, `+02:00`, `-0700` or no offset.
 fn zone(t: &str) -> bool {
     matches!(t, "" | "Z" | "z") || offset_parts(t).is_some()
@@ -519,7 +530,7 @@ pub fn compound_timestamp(tokens: &[&str]) -> usize {
     {
         i += 1;
     }
-    if !at(i).is_empty() && (zone(at(i)) || matches!(at(i), "UTC" | "GMT")) {
+    if !at(i).is_empty() && (zone(at(i)) || named_zone(at(i)).is_some()) {
         i += 1;
     }
     i
@@ -533,6 +544,16 @@ mod tests {
         for t in tokens {
             assert_eq!(classify(t), ty, "{t}");
         }
+    }
+
+    #[test]
+    fn zone_abbreviations() {
+        // journalctl `-o short-full`.
+        assert_eq!(
+            compound_timestamp(&["Mon", "2026-12-07", "12:09:47", "CET"]),
+            4
+        );
+        assert_eq!(compound_timestamp(&["2026-12-07", "12:09:47", "CST"]), 2);
     }
 
     #[test]

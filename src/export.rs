@@ -386,6 +386,7 @@ fn text(
     trailing: &[TokenKind],
 ) -> String {
     b.note("describes the most common header layout; loglens also aligns other header lengths");
+    b.note("ANSI color codes in the header, which loglens skips, are not handled");
     if let TextBoundary::After { .. } = boundary {
         b.note("the header boundary is fixed to this layout, not searched per line");
     }

@@ -10,7 +10,7 @@
 //! numeric dates (`17/06/09` is YY/MM/DD or DD/MM/YY), fractions whose unit is unclear
 //! (`22:15:29:6`), anything not fully understood. The original value always stays as it is.
 
-use crate::tokens::{MONTHS, WEEKDAYS, month, offset_parts, valid_calendar_day};
+use crate::tokens::{MONTHS, WEEKDAYS, month, named_zone, offset_parts, valid_calendar_day};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Normalized {
@@ -73,6 +73,10 @@ fn civil(days: i64) -> (i64, u32, u32) {
 
 /// A declared zone as `Z` or `±HH:MM`; `None` if it is neither.
 pub fn parse_zone(z: &str) -> Option<String> {
+    // A declared `CET` usually means local time with summer time, not a fixed offset (#371).
+    if named_zone(z).is_some_and(|offset| offset != "Z") {
+        return None;
+    }
     zone(z)
 }
 
@@ -151,9 +155,12 @@ fn time(t: &str) -> Option<(String, String, &str)> {
     ))
 }
 
-/// `Z`, `UTC`, `GMT`, `+02:00`, `-0700` as `Z` or `±HH:MM`.
+/// `Z`, an unambiguous abbreviation (`UTC`, `CET`), `+02:00`, `-0700` as `Z` or `±HH:MM`.
 fn zone(t: &str) -> Option<String> {
-    if matches!(t, "Z" | "z" | "UTC" | "GMT") {
+    if let Some(offset) = named_zone(t) {
+        return Some(offset.into());
+    }
+    if matches!(t, "Z" | "z") {
         return Some("Z".into());
     }
     let (sign, hours, minutes) = offset_parts(t)?;
@@ -489,6 +496,8 @@ mod tests {
         assert_eq!(civil(20_000), (2024, 10, 4));
         assert_eq!(parse_zone("+0530"), Some("+05:30".into()));
         assert_eq!(parse_zone("Europe/Berlin"), None);
+        assert_eq!(parse_zone("CET"), None);
+        assert_eq!(parse_zone("UTC"), Some("Z".into()));
     }
 
     #[test]
