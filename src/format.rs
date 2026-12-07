@@ -511,14 +511,30 @@ pub fn mark_thread(schema: &mut Schema) {
 /// Message field of a format without a declared one (#86): the top-level text field named
 /// `message`, `msg` or `log` (any case, any namespace prefix) that every record has. Several such fields are
 /// ambiguous, so none is chosen; a profile can still name one explicitly.
-pub fn message_by_name(fields: &[FieldDef]) -> Option<usize> {
+///
+/// journald writes a message with control bytes as an array of bytes. A few of those among the
+/// `records` do not hide the message field; such events simply get no template (#390).
+pub fn message_by_name(fields: &[FieldDef], records: &[Record]) -> Option<usize> {
+    let mostly_text = |name: &str| {
+        let byte = |v: &Value| matches!(v, Value::Int(0..=255));
+        let (mut text, mut bytes) = (0, 0);
+        for (_, value) in records.iter().flatten().filter(|(k, _)| k == name) {
+            match value {
+                Value::Str(_) => text += 1,
+                Value::Array(items) if items.iter().all(byte) => bytes += 1,
+                _ => return false,
+            }
+        }
+        text > 0 && text as f32 >= MIN_SCORE * (text + bytes) as f32
+    };
     let mut candidates = fields.iter().enumerate().filter(|(_, f)| {
         // Without a namespace prefix: `log4j:message` (#137).
         let local = f.name.rsplit(':').next().unwrap_or(&f.name);
         ["message", "msg", "log"]
             .iter()
             .any(|n| local.eq_ignore_ascii_case(n))
-            && f.data_type == DataType::String
+            && (f.data_type == DataType::String
+                || f.data_type == DataType::Mixed && mostly_text(&f.name))
             && !f.optional
     });
     match (candidates.next(), candidates.next()) {
@@ -799,10 +815,30 @@ mod tests {
     }
 
     #[test]
+    fn a_few_byte_arrays_do_not_hide_the_message() {
+        let text: Record = vec![("MESSAGE".into(), Value::Str("a".into()))];
+        let bytes: Record = vec![(
+            "MESSAGE".into(),
+            Value::Array(vec![Value::Int(27), Value::Int(91)]),
+        )];
+        let found = |records: &[Record]| {
+            let schema = infer_schema(Format::JsonLines, Confidence::CERTAIN, records);
+            message_by_name(&schema.fields, records)
+        };
+        let mut records = vec![text.clone(); 19];
+        records.push(bytes.clone());
+        assert_eq!(found(&records), Some(0));
+        // Mostly bytes, or other types, are no message.
+        assert_eq!(found(&[text.clone(), bytes]), None);
+        records[19] = vec![("MESSAGE".into(), Value::Int(1))];
+        assert_eq!(found(&records), None);
+    }
+
+    #[test]
     fn message_by_name_is_conservative() {
         let schema =
             |records: &[Record]| infer_schema(Format::JsonLines, Confidence::CERTAIN, records);
-        let msg = |r: &[Record]| message_by_name(&schema(r).fields);
+        let msg = |r: &[Record]| message_by_name(&schema(r).fields, r);
         // A single text field named like a message, in every record.
         assert_eq!(
             msg(&[rec(&[("level", s("info")), ("Msg", s("started"))])]),
