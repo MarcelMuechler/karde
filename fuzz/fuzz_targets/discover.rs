@@ -59,5 +59,26 @@ fuzz_target!(|data: &[u8]| {
             })
             .collect();
         assert_eq!(again, jsonl);
+        // The live path may group differently, but keeps the other invariants.
+        let schemas = profile::read_all(&doc).unwrap();
+        let (live, events) = with_schemas(open().unwrap(), schemas).unwrap();
+        let mut pos = 0;
+        for item in events {
+            let (_, event) = item.unwrap();
+            if plain {
+                assert_eq!(event.span.offset as usize, pos, "gap or overlap");
+                pos += event.span.len as usize;
+                if let Some(term) = terms.iter().find(|t| data[pos..].starts_with(t)) {
+                    pos += term.len();
+                }
+            }
+            // Templates belong to the first run, so only untemplated claims are checked.
+            let mut event = event;
+            event.template = None;
+            assert_eq!(live.check(&event), Ok(()), "{event:?}");
+        }
+        if plain {
+            assert_eq!(pos, data.len(), "input not covered");
+        }
     }
 });
