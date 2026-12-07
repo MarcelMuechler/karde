@@ -1532,6 +1532,38 @@ mod tests {
     }
 
     #[test]
+    fn tail_of_an_empty_file_detects_utf16_from_the_first_bytes() {
+        use std::io::Write;
+
+        for (name, bom, bytes) in [
+            ("le", [0xff, 0xfe], u16::to_le_bytes as fn(u16) -> [u8; 2]),
+            ("be", [0xfe, 0xff], u16::to_be_bytes),
+        ] {
+            let path = std::env::temp_dir()
+                .join(format!("loglens-tail-{name}-{}.log", std::process::id()));
+            let mut file = std::fs::File::create(&path).unwrap();
+            let (_, mut events) = follow(&path, Some(Vec::new())).unwrap();
+            // The byte order mark arrives in pieces.
+            file.write_all(&bom[..1]).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            file.write_all(&bom[1..]).unwrap();
+            let text: Vec<u8> = "a\nb\n".encode_utf16().flat_map(bytes).collect();
+            file.write_all(&text).unwrap();
+            for (line, text, offset) in [(1, "a", 0), (2, "b", 6)] {
+                let (lines, event) = events.next().unwrap().unwrap();
+                assert_eq!(lines[0].text(), Some(text), "{name}");
+                assert_eq!(
+                    (event.span.line, event.span.offset),
+                    (line, offset),
+                    "{name}"
+                );
+            }
+            drop(events);
+            std::fs::remove_file(path).unwrap();
+        }
+    }
+
+    #[test]
     fn follows_only_regular_uncompressed_files() {
         let path = std::env::temp_dir().join(format!("loglens-follow-{}.gz", std::process::id()));
         std::fs::write(
