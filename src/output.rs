@@ -81,6 +81,7 @@
 //!   written; events already written stay valid, but their template ids cannot be resolved.
 //! - **Raw events** keep the original bytes as described above; nothing is dropped.
 
+use std::collections::{HashMap, hash_map::Entry};
 use std::io::{self, Write};
 use std::sync::mpsc;
 
@@ -146,9 +147,21 @@ impl Serialize for V<'_> {
 /// Entries without the ones a later duplicate key overrides, in first-occurrence order.
 fn last_wins(entries: &[(String, Value)]) -> Vec<(&str, V<'_>)> {
     let mut out: Vec<(&str, V<'_>)> = Vec::with_capacity(entries.len());
+    // Scanning beats hashing for ordinary objects, but is quadratic for wide ones (#362).
+    let mut index = (entries.len() > 32).then(|| HashMap::with_capacity(entries.len()));
     for (k, v) in entries {
-        match out.iter_mut().find(|(seen, _)| *seen == k) {
-            Some(slot) => slot.1 = V(v),
+        let seen = match &mut index {
+            Some(index) => match index.entry(k.as_str()) {
+                Entry::Occupied(at) => Some(*at.get()),
+                Entry::Vacant(slot) => {
+                    slot.insert(out.len());
+                    None
+                }
+            },
+            None => out.iter().position(|(seen, _)| *seen == k),
+        };
+        match seen {
+            Some(i) => out[i].1 = V(v),
             None => out.push((k, V(v))),
         }
     }

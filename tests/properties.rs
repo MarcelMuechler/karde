@@ -258,3 +258,18 @@ fn large_events_reach_the_writer_before_the_entire_input_is_read() {
     assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
     assert!(consumed.get() < LINES);
 }
+
+/// Wide objects take another lookup path (#362); duplicates still keep the last value at the
+/// first position.
+#[test]
+fn wide_nested_objects_keep_the_last_duplicate_at_its_first_position() {
+    let keys: String = (0..100).map(|i| format!("\"k{i}\":{i},")).collect();
+    let data = format!("{{\"o\":{{{keys}\"k0\":-1}}}}\n").repeat(3);
+    let input = Input::from_reader("wide", Cursor::new(data.into_bytes())).unwrap();
+    let (structure, events) = discover(input).unwrap();
+    let mut out = Vec::new();
+    output::write_events(&mut out, &structure, events, None).unwrap();
+    let out = String::from_utf8(out).unwrap();
+    assert!(out.contains("\"o\":{\"k0\":-1,\"k1\":1,"), "{out}");
+    assert_eq!(out.matches("\"k0\":").count(), 3);
+}
