@@ -7,20 +7,21 @@
 pub mod access;
 pub mod cef;
 pub mod csv;
+mod event;
 pub mod json;
 pub mod logfmt;
 pub mod mysql_slow;
 pub mod syslog;
 pub mod xml;
 
-use std::borrow::Cow;
-use std::cell::OnceCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::mem::{Discriminant, discriminant};
 
+pub(crate) use event::{FieldIndex, to_event_with_index};
+pub use event::{correct, to_event};
+
 use crate::model::{
-    Confidence, DataType, Event, FieldDef, FieldSource, Format, ParserSpec, Schema, SchemaId,
-    Semantic, Span, Validation, Value,
+    Confidence, DataType, FieldDef, Format, ParserSpec, Schema, Semantic, Span, Validation, Value,
 };
 use crate::{text, tokens};
 
@@ -440,10 +441,7 @@ fn rederive(format: Format, lines: &[&str]) -> Option<Box<dyn FormatParser>> {
     match format {
         Format::Text => Some(Box::new(text::TextParser::discover(lines)?)),
         Format::Csv => Some(Box::new(csv::Csv::discover(lines)?)),
-        _ => PARSERS
-            .iter()
-            .find(|p| p.format() == format)
-            .map(|&p| Box::new(p) as Box<dyn FormatParser>),
+        _ => parser(format, &ParserSpec::Fixed),
     }
 }
 
@@ -513,14 +511,30 @@ pub fn mark_thread(schema: &mut Schema) {
 /// Message field of a format without a declared one (#86): the top-level text field named
 /// `message`, `msg` or `log` (any case, any namespace prefix) that every record has. Several such fields are
 /// ambiguous, so none is chosen; a profile can still name one explicitly.
-pub fn message_by_name(fields: &[FieldDef]) -> Option<usize> {
+///
+/// journald writes a message with control bytes as an array of bytes. A few of those among the
+/// `records` do not hide the message field; such events simply get no template (#390).
+pub fn message_by_name(fields: &[FieldDef], records: &[Record]) -> Option<usize> {
+    let mostly_text = |name: &str| {
+        let byte = |v: &Value| matches!(v, Value::Int(0..=255));
+        let (mut text, mut bytes) = (0, 0);
+        for (_, value) in records.iter().flatten().filter(|(k, _)| k == name) {
+            match value {
+                Value::Str(_) => text += 1,
+                Value::Array(items) if items.iter().all(byte) => bytes += 1,
+                _ => return false,
+            }
+        }
+        text > 0 && text as f32 >= MIN_SCORE * (text + bytes) as f32
+    };
     let mut candidates = fields.iter().enumerate().filter(|(_, f)| {
         // Without a namespace prefix: `log4j:message` (#137).
         let local = f.name.rsplit(':').next().unwrap_or(&f.name);
         ["message", "msg", "log"]
             .iter()
             .any(|n| local.eq_ignore_ascii_case(n))
-            && f.data_type == DataType::String
+            && (f.data_type == DataType::String
+                || f.data_type == DataType::Mixed && mostly_text(&f.name))
             && !f.optional
     });
     match (candidates.next(), candidates.next()) {
@@ -750,205 +764,10 @@ fn infer_type(values: &[&Value]) -> (DataType, Confidence) {
     }
 }
 
-fn needs_correction(data_type: &DataType) -> bool {
-    match data_type {
-        DataType::Object(fields) => fields
-            .iter()
-            .any(|f| f.source.is_some() || needs_correction(&f.data_type)),
-        DataType::Array(item) => needs_correction(item),
-        _ => false,
-    }
-}
-
-fn correct_value(data_type: &DataType, value: &mut Value) {
-    match (data_type, value) {
-        (DataType::Object(fields), Value::Object(entries)) => {
-            *entries = correct_fields(fields, std::mem::take(entries));
-        }
-        (DataType::Array(item), Value::Array(values)) => {
-            for value in values {
-                correct_value(item, value);
-            }
-        }
-        _ => {}
-    }
-}
-
-/// The record with a profile's field corrections applied (#50): renamed, merged and split
-/// fields get their value from the keys they name; other entries stay as they are.
-pub fn correct(schema: &Schema, record: Record) -> Record {
-    correct_fields(&schema.fields, record)
-}
-
-fn correct_fields(fields: &[FieldDef], mut record: Record) -> Record {
-    // Corrections inside objects and arrays of objects come first (#376).
-    for field in fields {
-        if !needs_correction(&field.data_type) {
-            continue;
-        }
-        let key = match &field.source {
-            None => &field.name,
-            Some(FieldSource::Key(key)) => key,
-            Some(_) => continue,
-        };
-        for (name, value) in &mut record {
-            if name == key {
-                correct_value(&field.data_type, value);
-            }
-        }
-    }
-    if fields.iter().all(|f| f.source.is_none()) {
-        return record;
-    }
-    // A wide record gets the same last-key-wins lookup without a scan per correction.
-    let index: Option<HashMap<&str, &Value>> = (record.len() >= WIDE).then(|| {
-        record
-            .iter()
-            .map(|(key, value)| (key.as_str(), value))
-            .collect()
-    });
-    let get = |key: &str| match &index {
-        Some(index) => index.get(key).copied(),
-        None => record
-            .iter()
-            .rev()
-            .find(|(name, _)| name == key)
-            .map(|(_, value)| value),
-    };
-    let text = |key: &str| {
-        get(key).and_then(|value| match value {
-            Value::Str(text) => Some(text.as_str()),
-            _ => None,
-        })
-    };
-    let mut used = HashSet::new();
-    let mut out = Record::new();
-    for f in fields {
-        let value = match &f.source {
-            None => continue,
-            Some(FieldSource::Key(key)) => {
-                used.insert(key.as_str());
-                get(key).cloned()
-            }
-            Some(FieldSource::Join { keys, separator }) => {
-                used.extend(keys.iter().map(String::as_str));
-                let parts: Vec<&str> = keys.iter().filter_map(|key| text(key)).collect();
-                (!parts.is_empty()).then(|| Value::Str(parts.join(separator)))
-            }
-            Some(FieldSource::Part {
-                key,
-                separator,
-                index,
-            }) => {
-                used.insert(key.as_str());
-                text(key)
-                    .and_then(|t| t.split(separator.as_str()).nth(*index).map(String::from))
-                    .map(Value::Str)
-            }
-        };
-        if let Some(v) = value {
-            out.push((f.name.clone(), v));
-        }
-    }
-    drop(index);
-    record
-        .into_iter()
-        .filter(|(key, _)| !used.contains(key.as_str()))
-        .chain(out)
-        .collect()
-}
-
-/// Formats whose lines name their fields, so a key unknown to the schema is certainly a field
-/// and not a misread one (#91).
-fn self_describing(format: Format) -> bool {
-    matches!(
-        format,
-        Format::JsonLines
-            | Format::Xml
-            | Format::Logfmt
-            | Format::Cef
-            | Format::Leef
-            | Format::MysqlSlow
-    )
-}
-
-/// Event for one line. A line that did not parse (`None`), misses a required field or has a
-/// value that does not fit becomes a raw event: nothing is silently dropped or coerced. Keys
-/// unknown to the schema go to [`Event::extra`] if the format names its fields and at least one
-/// key is known (#91); otherwise the event is raw, too.
-pub fn to_event(schema: &Schema, id: SchemaId, record: Option<Record>, span: Span) -> Event {
-    to_event_with_index(schema, id, record, span, None)
-}
-
-/// Reuse the field positions across wide records in a stream.
-pub(crate) type FieldIndex = OnceCell<HashMap<Cow<'static, str>, usize>>;
-
-pub(crate) fn to_event_with_index(
-    schema: &Schema,
-    id: SchemaId,
-    record: Option<Record>,
-    span: Span,
-    cached: Option<&FieldIndex>,
-) -> Event {
-    let raw = Event {
-        schema: None,
-        values: Vec::new(),
-        extra: Vec::new(),
-        span,
-        template: None,
-    };
-    let Some(record) = record else {
-        return raw;
-    };
-    let mut values = vec![None; schema.fields.len()];
-    let mut extra = Vec::new();
-    let local;
-    // A wide schema is worth the cached index for narrow records, too (#379).
-    let index = if record.len() < WIDE && (cached.is_none() || schema.fields.len() < WIDE) {
-        None
-    } else {
-        let fields = schema.fields.iter().enumerate();
-        Some(match cached {
-            Some(cached) => cached.get_or_init(|| {
-                fields
-                    .map(|(i, f)| (Cow::Owned(f.name.clone()), i))
-                    .collect()
-            }),
-            None => {
-                local = fields
-                    .map(|(i, f)| (Cow::Borrowed(f.name.as_str()), i))
-                    .collect();
-                &local
-            }
-        })
-    };
-    for (key, value) in record {
-        let i = match index {
-            Some(index) => index.get(key.as_str()).copied(),
-            None => schema.fields.iter().position(|f| f.name == key),
-        };
-        match i {
-            Some(i) => values[i] = Some(value),
-            None if self_describing(schema.format) => extra.push((key, value)),
-            None => return raw,
-        }
-    }
-    let unrelated = !extra.is_empty() && values.iter().all(Option::is_none);
-    if unrelated || schema.check(&values).is_err() {
-        return raw;
-    }
-    Event {
-        schema: Some(id),
-        values,
-        extra,
-        span,
-        template: None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::{Event, FieldSource};
 
     #[test]
     fn cached_wide_field_positions_keep_reordered_values_and_last_duplicate() {
@@ -996,10 +815,30 @@ mod tests {
     }
 
     #[test]
+    fn a_few_byte_arrays_do_not_hide_the_message() {
+        let text: Record = vec![("MESSAGE".into(), Value::Str("a".into()))];
+        let bytes: Record = vec![(
+            "MESSAGE".into(),
+            Value::Array(vec![Value::Int(27), Value::Int(91)]),
+        )];
+        let found = |records: &[Record]| {
+            let schema = infer_schema(Format::JsonLines, Confidence::CERTAIN, records);
+            message_by_name(&schema.fields, records)
+        };
+        let mut records = vec![text.clone(); 19];
+        records.push(bytes.clone());
+        assert_eq!(found(&records), Some(0));
+        // Mostly bytes, or other types, are no message.
+        assert_eq!(found(&[text.clone(), bytes]), None);
+        records[19] = vec![("MESSAGE".into(), Value::Int(1))];
+        assert_eq!(found(&records), None);
+    }
+
+    #[test]
     fn message_by_name_is_conservative() {
         let schema =
             |records: &[Record]| infer_schema(Format::JsonLines, Confidence::CERTAIN, records);
-        let msg = |r: &[Record]| message_by_name(&schema(r).fields);
+        let msg = |r: &[Record]| message_by_name(&schema(r).fields, r);
         // A single text field named like a message, in every record.
         assert_eq!(
             msg(&[rec(&[("level", s("info")), ("Msg", s("started"))])]),

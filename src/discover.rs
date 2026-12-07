@@ -114,7 +114,7 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
         format::validate(&check, &mut schema);
         schema.message = match d.parser.message_field() {
             Some(m) => schema.fields.iter().position(|f| f.name == m),
-            None => format::message_by_name(&schema.fields),
+            None => format::message_by_name(&schema.fields, &records),
         };
         schemas.push(schema);
     }
@@ -124,27 +124,14 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
         templates: Vec::new(),
         mixed,
     };
-    let events = Events {
-        parsers: detections
-            .into_iter()
-            .map(|d| d.parser)
-            .zip(schemas)
-            .map(|(parser, schema)| EventParser::new(parser, schema))
-            .collect(),
-        lines: Box::new(sampled.lines().map(|line| line.map(InputItem::Line))),
-        drain: Drain::default(),
-        last: None,
-        block: Vec::new(),
-        block_bytes: 0,
-        ready: VecDeque::new(),
-        explanation,
-        grouper,
-        initial_grouper: grouper,
-        pending_json_group: false,
-        held: None,
-        record: Vec::new(),
-        active_layouts: Vec::new(),
-    };
+    let parsers = detections
+        .into_iter()
+        .map(|d| d.parser)
+        .zip(schemas)
+        .map(|(parser, schema)| EventParser::new(parser, schema))
+        .collect();
+    let lines = Box::new(sampled.lines().map(|line| line.map(InputItem::Line)));
+    let events = Events::new(parsers, lines, grouper, explanation);
     Ok((structure, events))
 }
 
@@ -223,26 +210,12 @@ fn profile_events(
             _ => None,
         },
     };
-    let events = Events {
-        parsers,
-        lines: Box::new(
-            head.into_iter()
-                .chain(lines)
-                .map(|line| line.map(InputItem::Line)),
-        ),
-        drain: Drain::default(),
-        last: None,
-        block: Vec::new(),
-        block_bytes: 0,
-        ready: VecDeque::new(),
-        explanation: Explanation::default(),
-        grouper,
-        initial_grouper: grouper,
-        pending_json_group: false,
-        held: None,
-        record: Vec::new(),
-        active_layouts: Vec::new(),
-    };
+    let lines = Box::new(
+        head.into_iter()
+            .chain(lines)
+            .map(|line| line.map(InputItem::Line)),
+    );
+    let events = Events::new(parsers, lines, grouper, Explanation::default());
     Ok((structure, events))
 }
 
@@ -493,6 +466,31 @@ impl Events {
             )?);
         }
         Ok(self)
+    }
+
+    /// The state before the first line, the same for discovery and profiles.
+    fn new(
+        parsers: Vec<EventParser>,
+        lines: Box<dyn Iterator<Item = io::Result<InputItem>>>,
+        grouper: Option<Grouper>,
+        explanation: Explanation,
+    ) -> Self {
+        Self {
+            lines,
+            parsers,
+            active_layouts: Vec::new(),
+            drain: Drain::default(),
+            last: None,
+            block: Vec::new(),
+            block_bytes: 0,
+            ready: VecDeque::new(),
+            explanation,
+            grouper,
+            initial_grouper: grouper,
+            pending_json_group: false,
+            held: None,
+            record: Vec::new(),
+        }
     }
 
     /// Chooses the grouping for the held lines and puts them back, before `next`.
