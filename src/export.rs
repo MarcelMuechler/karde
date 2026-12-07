@@ -158,7 +158,9 @@ pub fn export(schema: &Schema, dialect: Dialect) -> Result<Export, String> {
                 b.group("message", ".*"),
             )
         }
-        (_, Format::Syslog3164) => format!(
+        (_, Format::Syslog3164) => {
+            b.note("timestamps of several words are captured only in the common shapes");
+            format!(
             r"^{}{} (?:{} )?(?:{}(?:\[{}\])?: )?{}$",
             // The file layout has no `<PRI>` (#335); a mixed sample has it optional.
             match schema.fields.iter().find(|f| f.name == "priority") {
@@ -176,13 +178,14 @@ pub fn export(schema: &Schema, dialect: Dialect) -> Result<Export, String> {
             // digit, so an unknown month name does not match instead of being captured (#361).
             b.group(
                 "timestamp",
-                r"(?:Jan|Feb|Mar|Mär|Apr|May|Mai|Jun|Jul|Aug|Sep|Oct|Okt|Nov|Dec|Dez) +\d{1,2} +\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?: \d{4})?|\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:[.,]\d+)?|\d\S*",
+                r"(?:Jan|Feb|Mar|Mär|Apr|May|Mai|Jun|Jul|Aug|Sep|Oct|Okt|Nov|Dec|Dez) +\d{1,2} +\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?: \d{4})?|\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?: (?:Z|UTC|GMT|CET|CEST|EET|EEST|[+-]\d{2}:?\d{2}))?|\d{1,2}/\d{1,2}/\d{4}, \d{1,2}:\d{2}:\d{2} [AP]M(?: (?:UTC|GMT(?:[+-]\d[\d:]*)?))?|\d\S*",
             ),
             b.group("hostname", r"[^ \[\]:]+"),
             b.group("app_name", r"[^ \[\]:]{1,48}"),
             b.group("procid", r"[0-9A-Za-z]+"),
             b.group("message", ".*"),
-        ),
+            )
+        }
         (_, Format::AccessLog) => {
             b.note("missing values (-) are captured as \"-\"");
             b.note("escapes in quoted fields stay escaped");

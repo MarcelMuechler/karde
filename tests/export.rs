@@ -77,8 +77,15 @@ fn syslog_export_captures_localized_and_single_token_timestamps() {
         assert_eq!(agreement(data.into_bytes()), Some((1.0, 3)), "{time}");
     }
     // Behind a `<PRI>` the parser also takes a date and a time as one timestamp.
-    let data = "<13>2026-12-04 20:01:01 mailhost postfix[123]: first\n".repeat(3);
-    assert_eq!(agreement(data.into_bytes()), Some((1.0, 3)));
+    for time in [
+        "2026-12-04 20:01:01",
+        "2026-12-04 20:01:01 CET",
+        "2026-12-04 20:01:01 +0100",
+        "4/30/2026, 7:21:49 PM GMT+2",
+    ] {
+        let data = format!("<13>{time} mailhost postfix[123]: first\n").repeat(3);
+        assert_eq!(agreement(data.into_bytes()), Some((1.0, 3)), "{time}");
+    }
 }
 
 /// Agreement on the Loghub-2.0 files, if downloaded: `cargo test --release --test export -- --ignored --nocapture`.
