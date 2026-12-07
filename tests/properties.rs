@@ -261,6 +261,35 @@ fn large_events_reach_the_writer_before_the_entire_input_is_read() {
     assert!(consumed.get() < LINES);
 }
 
+/// Corrections apply inside objects and arrays of objects too (#376).
+#[test]
+fn profile_corrections_reach_nested_fields() {
+    let data = "{\"client\":{\"ip\":\"192.0.2.1\"},\"peers\":[{\"ip\":\"192.0.2.2\"}]}\n";
+    let open = || Input::from_reader("n", Cursor::new(data.as_bytes().to_vec())).unwrap();
+    let (structure, _) = discover(open()).unwrap();
+    let mut doc = output::schema(&structure);
+    for path in [
+        "/schemas/0/fields/0/fields/0",
+        "/schemas/0/fields/1/items/fields/0",
+    ] {
+        let nested = doc.pointer_mut(path).unwrap();
+        nested["name"] = "address".into();
+        nested["source"] = "ip".into();
+    }
+    let (structure, events) = with_schemas(open(), profile::read_all(&doc).unwrap()).unwrap();
+    let mut out = Vec::new();
+    output::write_events(&mut out, &structure, events, None).unwrap();
+    let out = String::from_utf8(out).unwrap();
+    assert!(
+        out.contains("\"client\":{\"address\":\"192.0.2.1\"}"),
+        "{out}"
+    );
+    assert!(
+        out.contains("\"peers\":[{\"address\":\"192.0.2.2\"}]"),
+        "{out}"
+    );
+}
+
 /// Wide objects take another lookup path (#362); duplicates still keep the last value at the
 /// first position.
 #[test]
