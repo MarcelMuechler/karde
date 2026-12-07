@@ -176,7 +176,7 @@ pub fn export(schema: &Schema, dialect: Dialect) -> Result<Export, String> {
             // digit, so an unknown month name does not match instead of being captured (#361).
             b.group(
                 "timestamp",
-                r"(?:Jan|Feb|Mar|Mär|Apr|May|Mai|Jun|Jul|Aug|Sep|Oct|Okt|Nov|Dec|Dez) +\d{1,2} +\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?: \d{4})?|\d\S*",
+                r"(?:Jan|Feb|Mar|Mär|Apr|May|Mai|Jun|Jul|Aug|Sep|Oct|Okt|Nov|Dec|Dez) +\d{1,2} +\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?: \d{4})?|\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:[.,]\d+)?|\d\S*",
             ),
             b.group("hostname", r"[^ \[\]:]+"),
             b.group("app_name", r"[^ \[\]:]{1,48}"),

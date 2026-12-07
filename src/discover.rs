@@ -1563,16 +1563,19 @@ mod tests {
             let path = std::env::temp_dir()
                 .join(format!("loglens-tail-{name}-{}.log", std::process::id()));
             let mut file = std::fs::File::create(&path).unwrap();
-            let (_, mut events) = follow(&path, Some(Vec::new())).unwrap();
+            let (st, _) = run(b"{\"a\":1}\n");
+            let (_, mut events) = follow(&path, Some(st.schemas)).unwrap();
             // The byte order mark arrives in pieces.
             file.write_all(&bom[..1]).unwrap();
             std::thread::sleep(std::time::Duration::from_millis(300));
             file.write_all(&bom[1..]).unwrap();
-            let text: Vec<u8> = "a\nb\n".encode_utf16().flat_map(bytes).collect();
+            let text = "{\"a\":2}\n{\"a\":3}\n";
+            let text: Vec<u8> = text.encode_utf16().flat_map(bytes).collect();
             file.write_all(&text).unwrap();
-            for (line, text, offset) in [(1, "a", 0), (2, "b", 6)] {
+            for (line, text, offset) in [(1, "{\"a\":2}", 0), (2, "{\"a\":3}", 18)] {
                 let (lines, event) = events.next().unwrap().unwrap();
                 assert_eq!(lines[0].text(), Some(text), "{name}");
+                assert_eq!(event.schema, Some(0), "{name}");
                 assert_eq!(
                     (event.span.line, event.span.offset),
                     (line, offset),
