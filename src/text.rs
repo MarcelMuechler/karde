@@ -956,6 +956,15 @@ impl FormatParser for TextParser {
         let tokens = tokenize_until(line, |t| self.boundary.find(t).is_some());
         let n = self.boundary.find(&tokens)?;
         let header = header_values(line, &tokens[..n], self.boundary);
+        // An indented line without a time where the layout has one continues the event above,
+        // even if it happens to have as many tokens as a header (#380).
+        if line.starts_with([' ', '\t'])
+            && let Some(&(_, time)) = self.layout.base.first()
+            && time == discriminant(&DataType::Timestamp)
+            && header.first().is_some_and(|&t| shape(line, t).1 != time)
+        {
+            return None;
+        }
         // An equal-width header aligns by position, regardless of the token types.
         let targets = if header.len() == self.layout.base.len() {
             None
@@ -1496,6 +1505,16 @@ mod tests {
             "Jul 1 09:00:56 combo kernel: two",
         ];
         assert_eq!(messages(&lines)[0].as_deref(), Some("one"));
+    }
+
+    #[test]
+    fn indented_line_without_a_time_is_no_header() {
+        let lines = [
+            "2026-12-07 12:00:00 [s=1]",
+            "2026-12-07 12:00:01 [s=2]",
+            "    MESSAGE=Started [x-run] task",
+        ];
+        assert_eq!(fields(&lines)[2], None);
     }
 
     #[test]
