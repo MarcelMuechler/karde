@@ -1610,6 +1610,19 @@ mod tests {
     }
 
     #[test]
+    fn tail_emits_a_lone_blank_line() {
+        let path =
+            std::env::temp_dir().join(format!("loglens-tail-blank-{}.log", std::process::id()));
+        std::fs::write(&path, "").unwrap();
+        let (_, mut events) = follow(&path, Some(Vec::new())).unwrap();
+        std::fs::write(&path, "\n").unwrap();
+        // Blocks until the line arrives, like the other follow tests.
+        let (lines, _) = events.next().unwrap().unwrap();
+        assert_eq!(lines[0].text(), Some(""));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn follows_only_regular_uncompressed_files() {
         let path = std::env::temp_dir().join(format!("loglens-follow-{}.gz", std::process::id()));
         std::fs::write(
