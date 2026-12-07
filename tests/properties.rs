@@ -79,6 +79,8 @@ const SPECIAL: &[&[u8]] = &[
     b"{",
     b"}",
     b"<13>",
+    b"\x1b[0m",
+    b"\x1b[",
     b",",
     b"\xe2\x82\xac",
 ];

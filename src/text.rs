@@ -51,7 +51,7 @@ impl Token {
         match self.kind {
             Kind::Word | Kind::Sep(_) => text,
             // Padding is alignment, not value (`[    3.780077]`, #164).
-            Kind::Bracket => text[1..text.len() - 1].trim_matches([' ', '\t']),
+            Kind::Bracket => trim_color(&text[1..text.len() - 1]),
             Kind::Angle => &text[1..text.len() - 1],
             Kind::Quoted => &text[1..text.len() - 1],
             Kind::Colon => &text[..text.len() - 1],
@@ -63,20 +63,63 @@ fn blank(b: u8) -> bool {
     b == b' ' || b == b'\t'
 }
 
+/// Length of an ANSI color sequence (`ESC [ 1;32 m`) at the start of `b`, or 0. In a header
+/// it delimits tokens like a blank (#370); the message and raw lines keep it.
+fn color_len(b: &[u8]) -> usize {
+    let [0x1b, b'[', rest @ ..] = b else {
+        return 0;
+    };
+    let digits = rest
+        .iter()
+        .take_while(|&&c| c.is_ascii_digit() || c == b';')
+        .count();
+    match rest.get(digits) {
+        Some(b'm') => digits + 3,
+        _ => 0,
+    }
+}
+
+/// Without blanks and color sequences at either end.
+fn trim_color(mut text: &str) -> &str {
+    loop {
+        text = text.trim_matches([' ', '\t']);
+        match color_len(text.as_bytes()) {
+            0 => {}
+            n => {
+                text = &text[n..];
+                continue;
+            }
+        }
+        match text.rfind('\x1b') {
+            Some(at) if at + color_len(&text.as_bytes()[at..]) == text.len() => text = &text[..at],
+            _ => return text,
+        }
+    }
+}
+
+/// Whether a token may end right before `b`: the line's end, a blank, `|` or a color change.
+fn delimited(b: &[u8]) -> bool {
+    b.first()
+        .is_none_or(|&c| blank(c) || c == b'|' || color_len(b) > 0)
+}
+
 /// End of a `[...]` group starting at `start`, if it is balanced and stands alone (followed by
-/// a blank, `|`, another `[` as in `[time][level]` (#156), or the end of the line).
+/// a delimiter or another `[` as in `[time][level]` (#156)).
 fn bracket_end(b: &[u8], start: usize) -> Option<usize> {
     let mut depth = 0usize;
+    let mut color = 0;
     for (i, &c) in b.iter().enumerate().skip(start) {
+        // The `[` of a color sequence opens nothing.
+        if i >= color {
+            color = i + color_len(&b[i..]);
+        }
         match c {
-            b'[' => depth += 1,
+            b'[' if i >= color => depth += 1,
             b']' => {
                 depth -= 1;
                 if depth == 0 {
-                    let next = b.get(i + 1);
-                    return next
-                        .is_none_or(|&n| blank(n) || n == b'|' || n == b'[')
-                        .then_some(i + 1);
+                    let rest = &b[i + 1..];
+                    return (delimited(rest) || rest.first() == Some(&b'[')).then_some(i + 1);
                 }
             }
             _ => {}
@@ -92,10 +135,7 @@ fn angle_end(b: &[u8], start: usize) -> Option<usize> {
         .take_while(|c| c.is_ascii_digit())
         .count();
     let end = start + 1 + n + 1;
-    ((1..=10).contains(&n)
-        && b.get(end - 1) == Some(&b'>')
-        && b.get(end).is_none_or(|&c| blank(c) || c == b'|'))
-    .then_some(end)
+    ((1..=10).contains(&n) && b.get(end - 1) == Some(&b'>') && delimited(&b[end..])).then_some(end)
 }
 
 /// End of a `"..."` string starting at `start`, if it is closed and stands alone.
@@ -105,10 +145,7 @@ fn quote_end(b: &[u8], start: usize) -> Option<usize> {
         match c {
             _ if escaped => escaped = false,
             b'\\' => escaped = true,
-            b'"' => {
-                let next = b.get(i + 1);
-                return next.is_none_or(|&n| blank(n) || n == b'|').then_some(i + 1);
-            }
+            b'"' => return delimited(&b[i + 1..]).then_some(i + 1),
             _ => {}
         }
     }
@@ -177,7 +214,16 @@ fn raw_tokens(line: &str) -> impl Iterator<Item = Token> + '_ {
     let mut previous_end = 0;
     let mut first = true;
     std::iter::from_fn(move || {
-        let i = previous_end + b[previous_end..].iter().position(|&c| !blank(c))?;
+        let mut i = previous_end;
+        loop {
+            match b.get(i)? {
+                &c if blank(c) => i += 1,
+                _ => match color_len(&b[i..]) {
+                    0 => break,
+                    n => i += n,
+                },
+            }
+        }
         let glued = !first && previous_end == i;
         let (kind, end) = match b[i] {
             b'|' => Some((Kind::Sep(b'|'), i + 1)),
@@ -187,10 +233,9 @@ fn raw_tokens(line: &str) -> impl Iterator<Item = Token> + '_ {
             _ => None,
         }
         .unwrap_or_else(|| {
-            let mut end = b[i..]
-                .iter()
-                .position(|&c| blank(c) || c == b'|')
-                .map_or(b.len(), |n| i + n);
+            let mut end = (i + 1..b.len())
+                .find(|&at| delimited(&b[at..]))
+                .unwrap_or(b.len());
             // Python's default `LEVEL:logger:message` (#163): a leading level and the
             // logger glued to it end at their colon.
             if let Some(n) = line[i..end].find(':')
@@ -914,7 +959,14 @@ impl FormatParser for TextParser {
                 _ => record.push(field(slot, value)),
             }
         }
-        let message = line[tokens[n - 1].end..].trim_start_matches([' ', '\t']);
+        let mut message = line[tokens[n - 1].end..].trim_start_matches([' ', '\t']);
+        // A reset closes the header's color; other colors belong to the message.
+        while let Some(rest) = message
+            .strip_prefix("\x1b[0m")
+            .or_else(|| message.strip_prefix("\x1b[39m"))
+        {
+            message = rest.trim_start_matches([' ', '\t']);
+        }
         record.push((MESSAGE.into(), Value::Str(message.into())));
         Some(record)
     }
@@ -1011,6 +1063,21 @@ mod tests {
                 (Sep(b'|'), "|"),
                 (Word, "onStand"),
                 (Word, "3579"),
+            ]
+        );
+    }
+
+    #[test]
+    fn color_codes_delimit_header_tokens() {
+        let line =
+            "\x1b[36m2026-07-14 08:36:33\x1b[0m [\x1b[32mINFO\x1b[39m] main: \x1b[31mred\x1b[0m";
+        assert_eq!(
+            toks(line),
+            [
+                (Kind::Word, "2026-07-14 08:36:33"),
+                (Kind::Bracket, "INFO"),
+                (Kind::Colon, "main"),
+                (Kind::Word, "red"),
             ]
         );
     }
