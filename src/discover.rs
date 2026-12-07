@@ -141,6 +141,7 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
         grouper,
         initial_grouper: grouper,
         pending_json_group: false,
+        held: None,
         record: Vec::new(),
         active_layouts: Vec::new(),
     };
@@ -238,6 +239,7 @@ fn profile_events(
         grouper,
         initial_grouper: grouper,
         pending_json_group: false,
+        held: None,
         record: Vec::new(),
         active_layouts: Vec::new(),
     };
@@ -300,6 +302,8 @@ pub struct Events {
     grouper: Option<Grouper>,
     initial_grouper: Option<Grouper>,
     pending_json_group: bool,
+    /// First lines of a followed XML file, until its record grouping is decided (#377).
+    held: Option<Vec<RawLine>>,
     record: Vec<RawLine>,
 }
 
@@ -491,6 +495,17 @@ impl Events {
         Ok(self)
     }
 
+    /// Chooses the grouping for the held lines and puts them back, before `next`.
+    fn decide_grouping(&mut self, next: Option<io::Result<InputItem>>) {
+        let held = self.held.take().unwrap_or_default();
+        let texts: Vec<_> = held.iter().map(record_line).collect();
+        self.grouper = group(&texts, false).filter(|g| g.syntax == Syntax::Xml);
+        self.initial_grouper = self.grouper;
+        let rest = std::mem::replace(&mut self.lines, Box::new(std::iter::empty()));
+        let held = held.into_iter().map(|line| Ok(InputItem::Line(line)));
+        self.lines = Box::new(held.chain(next).chain(rest));
+    }
+
     fn finish_segment(&mut self) {
         self.flush();
         if self.grouper.is_some_and(|g| g.finish_at_eof()) {
@@ -638,7 +653,15 @@ impl Iterator for Events {
 
     fn next(&mut self) -> Option<Self::Item> {
         while self.ready.is_empty() {
-            let (line, precomputed) = match self.lines.next() {
+            let item = self.lines.next();
+            // The writer paused or ended: decide the grouping on what there is.
+            if !matches!(item, Some(Ok(InputItem::Line(_) | InputItem::Parsed(..))))
+                && self.held.as_ref().is_some_and(|held| !held.is_empty())
+            {
+                self.decide_grouping(item);
+                continue;
+            }
+            let (line, precomputed) = match item {
                 Some(Ok(InputItem::Line(line))) => (line, None),
                 Some(Ok(InputItem::Parsed(line, event))) => (line, Some(event)),
                 Some(Ok(InputItem::Boundary)) => {
@@ -679,6 +702,15 @@ impl Iterator for Events {
                     break;
                 }
             };
+            if let Some(held) = &mut self.held {
+                held.push(line);
+                let bytes: usize = held.iter().map(|line| line.bytes.len()).sum();
+                if held.len() >= GROUP_PEEK_LINES || bytes > GROUP_PEEK_BYTES {
+                    let next = self.lines.next();
+                    self.decide_grouping(next);
+                }
+                continue;
+            }
             if self.pending_json_group
                 && let Some((text, _)) = record_line(&line)
                 && !text.trim().is_empty()
@@ -1619,6 +1651,27 @@ mod tests {
         // Blocks until the line arrives, like the other follow tests.
         let (lines, _) = events.next().unwrap().unwrap();
         assert_eq!(lines[0].text(), Some(""));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn profiled_tail_of_an_empty_file_groups_multiline_xml() {
+        let path =
+            std::env::temp_dir().join(format!("loglens-tail-xml-{}.log", std::process::id()));
+        let golden = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
+        let data = std::fs::read(golden.join("xml-pretty.log")).unwrap();
+        let (st, _) =
+            discover(Input::from_reader("x", std::io::Cursor::new(data.clone())).unwrap())
+                .map(|(st, events)| (st, events.count()))
+                .unwrap();
+        std::fs::write(&path, "").unwrap();
+        let (_, mut events) = follow(&path, Some(st.schemas)).unwrap();
+        std::fs::write(&path, data).unwrap();
+        let mut structured = 0;
+        while structured < 2 {
+            let (_, event) = events.next().unwrap().unwrap();
+            structured += usize::from(event.schema.is_some());
+        }
         std::fs::remove_file(path).unwrap();
     }
 
