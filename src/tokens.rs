@@ -466,6 +466,38 @@ pub(crate) fn compound_start(first: &str) -> bool {
         || WEEKDAYS.contains(&first)
 }
 
+/// Tokens of JavaScript's `en-US` `toLocaleString()` (#387): `4/30/2026, 7:21:49 PM GMT+2`.
+/// Only with `AM`/`PM`; the value is not normalized, as month and day order is a convention.
+fn us_locale(tokens: &[&str]) -> usize {
+    let [date, time, "AM" | "PM", rest @ ..] = tokens else {
+        return 0;
+    };
+    let number = |t: &str, max: u32| {
+        (1..=2).contains(&t.len()) && bounded_num(t, t.len(), max).is_some_and(|n| n > 0)
+    };
+    let mut date = date.trim_end_matches(',').split('/');
+    let date_fits = date.next().is_some_and(|m| number(m, 12))
+        && date.next().is_some_and(|d| number(d, 31))
+        && date.next().is_some_and(|y| y.len() == 4 && digits(y))
+        && date.next().is_none();
+    let mut time = time.split(':');
+    let two = |t: &str| t.len() == 2 && digits(t);
+    let time_fits = time.next().is_some_and(|h| number(h, 12))
+        && time.next().is_some_and(two)
+        && time.next().is_some_and(two)
+        && time.next().is_none();
+    if !(date_fits && time_fits) {
+        return 0;
+    }
+    let zone = rest.first().is_some_and(|z| {
+        matches!(*z, "UTC" | "GMT")
+            || z.strip_prefix("GMT+")
+                .or_else(|| z.strip_prefix("GMT-"))
+                .is_some_and(|offset| offset.starts_with(|c: char| c.is_ascii_digit()))
+    });
+    3 + usize::from(zone)
+}
+
 /// Number of leading tokens that together form one timestamp, or 0 (#41).
 ///
 /// `[weekday] (month day | date) time [year] [zone]`, e.g. `Jun 14 15:16:01`,
@@ -480,6 +512,10 @@ pub fn compound_timestamp(tokens: &[&str]) -> usize {
     };
     if !compound_start(first) {
         return 0;
+    }
+    match us_locale(tokens) {
+        0 => {}
+        n => return n,
     }
     let mut i = usize::from(tokens.first().is_some_and(|t| WEEKDAYS.contains(t)));
     let at = |i: usize| tokens.get(i).copied().unwrap_or("");
@@ -554,6 +590,21 @@ mod tests {
             4
         );
         assert_eq!(compound_timestamp(&["2026-12-07", "12:09:47", "CST"]), 2);
+    }
+
+    #[test]
+    fn us_locale_timestamps() {
+        let words = ["4/30/2026,", "7:21:49", "PM", "GMT+2", "Updater"];
+        assert_eq!(compound_timestamp(&words), 4);
+        assert_eq!(compound_timestamp(&words[..3]), 3);
+        assert_eq!(classify("4/30/2026, 7:21:49 PM GMT+2"), DataType::Timestamp);
+        for no in [
+            ["30/4/2026,", "7:21:49", "PM"],
+            ["4/30/2026,", "19:21:49", "PM"],
+            ["4/30/2026,", "7:21:49", "items"],
+        ] {
+            assert_eq!(compound_timestamp(&no), 0, "{no:?}");
+        }
     }
 
     #[test]
