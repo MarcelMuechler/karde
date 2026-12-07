@@ -463,6 +463,9 @@ fn fits(ty: &DataType, value: &Value) -> bool {
 pub fn infer_schema(format: Format, confidence: Confidence, records: &[Record]) -> Schema {
     let records: Vec<&[(String, Value)]> = records.iter().map(Vec::as_slice).collect();
     let mut fields = infer_fields(&records);
+    if format == Format::Text {
+        ignore_displaced(&mut fields, &records);
+    }
     mark(&mut fields, &DataType::Timestamp, "timestamp");
     mark(&mut fields, &DataType::Level, "level");
     Schema {
@@ -546,6 +549,39 @@ pub fn message_by_name(fields: &[FieldDef], records: &[Record]) -> Option<usize>
 /// Marks the first unmarked top-level field of type `ty` with `meaning` (#135): the event time
 /// or level, whatever the field is called. Competing fields of the same type halve the
 /// confidence, the first is then only the likelier one.
+/// Text columns are positional: where the first one is the time, a line with the time further
+/// right has another layout of the same width, and its values must not decide the column types
+/// (#391). It stays structured, verbatim; it only counts against the type confidence.
+fn ignore_displaced(fields: &mut [FieldDef], records: &[&[(String, Value)]]) {
+    let time = |(_, v): &(String, Value)| kind(v) == DataType::Timestamp;
+    let displaced = |r: &[(String, Value)]| match r.split_last() {
+        // The last entry is the message.
+        Some((_, [first, rest @ ..])) => !time(first) && rest.iter().any(time),
+        _ => false,
+    };
+    let kept: Vec<_> = records.iter().copied().filter(|r| !displaced(r)).collect();
+    let timed = kept.iter().filter(|r| r.first().is_some_and(time)).count();
+    if kept.len() == records.len() || timed * 2 <= records.len() {
+        return;
+    }
+    for typed in infer_fields(&kept) {
+        let Some(field) = fields.iter_mut().find(|f| f.name == typed.name) else {
+            continue;
+        };
+        if field.data_type == typed.data_type {
+            continue;
+        }
+        let values = records.iter().flat_map(|r| r.iter());
+        let values: Vec<&Value> = values
+            .filter(|(k, _)| *k == typed.name)
+            .map(|(_, v)| v)
+            .collect();
+        let fit = values.iter().filter(|v| fits(&typed.data_type, v)).count();
+        field.data_type = typed.data_type;
+        field.type_confidence = Confidence::new(fit as f32 / values.len() as f32).unwrap();
+    }
+}
+
 fn mark(fields: &mut [FieldDef], ty: &DataType, meaning: &str) {
     let mut candidates = fields
         .iter_mut()
@@ -768,6 +804,34 @@ fn infer_type(values: &[&Value]) -> (DataType, Confidence) {
 mod tests {
     use super::*;
     use crate::model::{Event, FieldSource};
+
+    #[test]
+    fn a_second_layout_of_equal_width_does_not_decide_column_types() {
+        let record = |a: &str, b: &str| -> Record {
+            [("field_1", a), ("field_2", b), ("message", "m")]
+                .map(|(k, v)| (k.into(), Value::Str(v.into())))
+                .into()
+        };
+        let mut records = vec![record("2026-11-24 20:01:01", "INFO"); 4];
+        records.push(record("database", "20:01:03"));
+        let schema = infer_schema(Format::Text, Confidence::CERTAIN, &records);
+        let types: Vec<_> = schema.fields.iter().map(|f| &f.data_type).collect();
+        assert_eq!(
+            types,
+            [&DataType::Timestamp, &DataType::Level, &DataType::String]
+        );
+        assert_eq!(schema.fields[1].type_confidence.get(), 0.8);
+        let span = Span {
+            offset: 0,
+            len: 0,
+            line: 1,
+        };
+        assert_eq!(
+            to_event(&schema, 0, records.pop(), span).schema,
+            Some(0),
+            "the other layout stays structured"
+        );
+    }
 
     #[test]
     fn cached_wide_field_positions_keep_reordered_values_and_last_duplicate() {
