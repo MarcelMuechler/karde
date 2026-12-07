@@ -60,7 +60,8 @@ One crate with `lib` (engine) and `bin` (CLI). A workspace only once a second cr
   - `src/format/event.rs` – record → event, profile field corrections
   - `src/format/json.rs`, `src/format/xml.rs`, `src/format/logfmt.rs`, `src/format/syslog.rs`, `src/format/csv.rs`, `src/format/access.rs`, `src/format/cef.rs` – format parsers
 - `src/records.rs` – records over several lines: pretty-printed JSON and XML (line-based grouping)
-- `src/text.rs` – structure of unknown text logs: header tokenizer, message boundary, field layout
+- `src/text.rs` – structure of unknown text logs: message boundary, field layout
+  - `src/text/tokenize.rs` – header tokenizer
 - `src/drain.rs` – template mining (Drain) on the message, typed parameters, fingerprints
 - `src/discover.rs` – end to end: input → structure + event stream (mines templates while streaming)
 - `src/output.rs` – JSONL events and schema JSON (the output contract)
