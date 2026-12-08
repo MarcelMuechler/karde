@@ -287,15 +287,15 @@ const GROUP_PEEK_BYTES: usize = 4 * MAX_RECORD_BYTES;
 
 /// Look at the same bounded prefix in discovery and profile runs. Return all consumed
 /// lines so a profile can replay them, including the line that crosses the byte cap.
-/// A `live` source may pause for good after a record, so its first closed multiline JSON record
-/// is all the evidence it waits for (#359); if that one does not parse, it keeps reading. Later
-/// broken input can therefore group differently from a file, which is judged on the whole head.
+/// A `live` source may pause after any record, so the first valid multiline JSON record is
+/// sufficient evidence (#359). A file is judged on the whole head instead.
 fn peek_group<T>(
     lines: impl Iterator<Item = T>,
     raw_line: impl Fn(&T) -> Option<&RawLine>,
     live: bool,
 ) -> (Vec<T>, Option<Grouper>) {
     let mut probe = None;
+    let mut record_start = 0;
     let mut head = Vec::new();
     let mut remaining = GROUP_PEEK_LINES;
     let mut bytes = 0;
@@ -317,7 +317,9 @@ fn peek_group<T>(
                 Some(Syntax::Json) => {
                     // The marker is outside a JSON array record's own line budget.
                     remaining = MAX_RECORD_LINES + usize::from(first == "[");
-                    probe = Grouper::detect(&[first], |_| true).filter(|_| live);
+                    probe = Grouper::detect(&[first], |_| true)
+                        .filter(|_| live)
+                        .map(|g| (g, g));
                 }
                 Some(Syntax::MysqlSlow) => remaining = MAX_RECORD_LINES + 1,
                 Some(Syntax::Xml) => {}
@@ -327,28 +329,30 @@ fn peek_group<T>(
                 }
             }
         }
-        let closed = probe
+        let step = probe
             .as_mut()
-            .zip(line.and_then(record_line))
-            .is_some_and(|(g, (text, _))| g.step(text) == Step::Close);
-        head.push(item);
-        if closed {
-            probe = None;
+            .and_then(|(_, g)| g.step_line(line.and_then(record_line)).step);
+        if step == Some(Step::Open) {
+            record_start = head.len();
         }
+        head.push(item);
         if bytes > GROUP_PEEK_BYTES {
             eof = false;
             break;
         }
         within += 1;
         remaining -= 1;
-        let enough = || {
-            let texts: Vec<_> = head
-                .iter()
-                .map(|item| record_line(raw_line(item)?))
-                .collect();
-            group(&texts, false).is_some()
-        };
-        if remaining == 0 || closed && enough() {
+        if step == Some(Step::Close) {
+            let record = Grouper::text(
+                head[record_start..]
+                    .iter()
+                    .filter_map(|item| raw_line(item)?.text()),
+            );
+            if format::json::JsonLines.parse(&record).is_some() {
+                return (head, probe.map(|(initial, _)| initial));
+            }
+        }
+        if remaining == 0 {
             eof = false;
             break;
         }
