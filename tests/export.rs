@@ -385,3 +385,24 @@ fn hyphenated_logger_names_export() {
     let captures = re.captures("INFO:my-app:started now").unwrap();
     assert_eq!(&captures["field_2"], "my-app");
 }
+
+/// The last header bracket may touch a message that starts with `[` (#156): the pattern must
+/// end the field where the parser does.
+#[test]
+fn closing_bracket_before_a_bracketed_message() {
+    let data = b"[10:00:00][9][info][main] started now\n[10:00:01][9][warning][net] closed\n";
+    let input = Input::from_reader("x", &data[..]).unwrap();
+    let (structure, mut events) = discover(input).unwrap();
+    let event = events.next().unwrap().unwrap().1;
+    let schema = &structure.schemas[0];
+    let re = Regex::new(&export(schema, Dialect::Regex).unwrap().pattern).unwrap();
+    let captures = re
+        .captures("[10:00:00][9][info][main] started now")
+        .unwrap();
+    for (field, value) in schema.fields.iter().zip(&event.values) {
+        let Some(Value::Str(value)) = value else {
+            panic!("{} is not text", field.name);
+        };
+        assert_eq!(&captures[field.name.as_str()], value, "{}", field.name);
+    }
+}
