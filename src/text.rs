@@ -92,7 +92,13 @@ pub fn find_boundary(sample: &[&str]) -> Option<Boundary> {
         .filter(|l| !l.trim().is_empty())
         .map(|&l| (l, tokenize(l)))
         .collect();
-    let kinds = [Kind::Colon, Kind::Bracket, Kind::Sep(b'-'), Kind::Sep(b'|')];
+    let kinds = [
+        Kind::Colon,
+        Kind::Bracket,
+        Kind::Location,
+        Kind::Sep(b'-'),
+        Kind::Sep(b'|'),
+    ];
     // Latest consistent marker, latest marker at all.
     let mut consistent: Option<(usize, Boundary)> = None;
     let mut best = None;
@@ -584,6 +590,7 @@ impl Kind {
             Kind::Word => TokenKind::Word,
             Kind::Bracket => TokenKind::Bracket,
             Kind::Angle => TokenKind::Angle,
+            Kind::Location => TokenKind::Location,
             Kind::Quoted => TokenKind::Quoted,
             Kind::Colon => TokenKind::Colon,
             Kind::Sep(b'-') => TokenKind::Dash,
@@ -596,6 +603,7 @@ impl Kind {
             TokenKind::Word => Kind::Word,
             TokenKind::Bracket => Kind::Bracket,
             TokenKind::Angle => Kind::Angle,
+            TokenKind::Location => Kind::Location,
             TokenKind::Quoted => Kind::Quoted,
             TokenKind::Colon => Kind::Colon,
             TokenKind::Dash => Kind::Sep(b'-'),

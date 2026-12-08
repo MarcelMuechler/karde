@@ -470,6 +470,9 @@ fn text(
                 }
                 TokenKind::Bracket => format!(r"\[[ \t]*{}[ \t]*\]", b.group(&name, ".*?")),
                 TokenKind::Angle => format!("<{}>", b.group(&name, r"\d+")),
+                TokenKind::Location => {
+                    format!(r"{}\]", b.group(&name, r"[^ \t|\[]+\.[^ \t|\[]*:\d+"))
+                }
                 TokenKind::Quoted => format!(r#""{}""#, b.group(&name, QUOTED_BODY)),
                 TokenKind::Colon => format!("{}:", b.group(&name, r"[^ \t|]*")),
                 // Mostly `-`, but a header of the same length aligns whatever is there.
