@@ -184,7 +184,7 @@ pub fn detect_explained(sample: &[&str]) -> (Option<Detection>, Vec<(Format, f32
 }
 
 /// Most schemas per source (#62).
-const MAX_SCHEMAS: usize = 4;
+pub(crate) const MAX_SCHEMAS: usize = 4;
 /// Fewest lines of one layout a further text or logfmt schema is derived from (#62). Formats
 /// whose syntax defines the fields (JSON, syslog, CEF, …) need no minimum.
 // ponytail: fixed; calibration belongs to #63.

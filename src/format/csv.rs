@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::{FormatParser, Record};
 use crate::lines::RawLine;
-use crate::model::{DataType, Format, ParserSpec, Value};
+use crate::model::{Confidence, DataType, Format, ParserSpec, Value};
 use crate::tokens;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -294,6 +294,81 @@ pub(crate) fn declared_records<'a>(
             }
             matches && !line.starts_with('#') && !line.trim().is_empty()
         })
+        .collect()
+}
+
+pub(crate) fn space_w3c_columns(spec: &ParserSpec) -> Option<&[String]> {
+    let ParserSpec::Csv {
+        delimiter: ' ',
+        names,
+        header: Some(header),
+    } = spec
+    else {
+        return None;
+    };
+    header.starts_with("#Fields:").then_some(names)
+}
+
+/// Additional space-delimited W3C layouts require evidence in a contiguous sample prefix.
+pub(crate) fn additional_w3c_layouts<'a>(
+    head: &'a [RawLine],
+    primary: &ParserSpec,
+    limit: usize,
+) -> Vec<(Csv, Confidence, Vec<&'a str>)> {
+    let Some(primary_names) = space_w3c_columns(primary) else {
+        return Vec::new();
+    };
+
+    let mut ids = HashMap::new();
+    let mut layouts: Vec<(&str, Vec<&str>)> = Vec::new();
+    let mut active: Option<usize> = None;
+    for raw in head {
+        let Some(line) = raw.text().filter(|_| !raw.truncated()) else {
+            if starts_directive(raw) {
+                active = None;
+            }
+            continue;
+        };
+        if let Some(observed) = directive(line) {
+            active = None;
+            if observed.marker == "#Fields:" {
+                let names = directive_names(observed.columns, ' ');
+                if names != primary_names {
+                    active = Some(*ids.entry(names).or_insert_with(|| {
+                        let id = layouts.len();
+                        layouts.push((line, Vec::new()));
+                        id
+                    }));
+                }
+            }
+        } else if let Some(id) = active
+            && !line.starts_with('#')
+            && !line.trim().is_empty()
+        {
+            layouts[id].1.push(line);
+        }
+    }
+
+    layouts
+        .into_iter()
+        .filter_map(|(header, rows)| {
+            let names = directive_names(directive(header)?.columns, ' ')
+                .into_iter()
+                .map(str::to_string)
+                .collect();
+            let csv = Csv::from_spec(&ParserSpec::Csv {
+                delimiter: ' ',
+                names,
+                header: Some(header.to_string()),
+            })?;
+            let fits = rows.iter().filter(|row| csv.parse(row).is_some()).count();
+            if fits < 3 {
+                return None;
+            }
+            let score = fits as f32 / rows.len() as f32;
+            (score >= MIN_CONSISTENT).then(|| (csv, Confidence::new(score).unwrap(), rows))
+        })
+        .take(limit)
         .collect()
 }
 

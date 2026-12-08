@@ -33,6 +33,7 @@ pub struct Sampled {
     sample_sizes: Vec<Option<usize>>,
     sample_ended: bool,
     head: Vec<RawLine>,
+    head_within_budget: usize,
     rest: Lines<Box<dyn BufRead>>,
 }
 
@@ -126,12 +127,13 @@ impl Sampled {
             sample_sizes,
             sample_ended,
             head,
+            head_within_budget: within,
             rest,
         })
     }
 
     pub(crate) fn head(&self) -> &[RawLine] {
-        &self.head
+        &self.head[..self.head_within_budget]
     }
 
     pub(crate) fn sample_ended(&self) -> bool {

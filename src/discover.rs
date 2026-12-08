@@ -105,18 +105,27 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
                 _ => {}
             }
         }
-        let mut schema = format::infer_schema(d.parser.format(), d.confidence, &records);
+        let schema = infer_schema(d, spec, &records, &check);
         if i == 0 {
             explanation.fields = format::evidence(&schema, &records);
         }
-        schema.parser = spec;
-        format::mark_thread(&mut schema);
-        format::validate(&check, &mut schema);
-        schema.message = match d.parser.message_field() {
-            Some(m) => schema.fields.iter().position(|f| f.name == m),
-            None => format::message_by_name(&schema.fields, &records),
-        };
         schemas.push(schema);
+    }
+    if let [primary] = schemas.as_slice() {
+        let layouts = format::csv::additional_w3c_layouts(
+            sampled.head(),
+            &primary.parser,
+            format::MAX_SCHEMAS - 1,
+        );
+        for (csv, confidence, rows) in layouts {
+            let records: Vec<_> = rows.iter().filter_map(|text| csv.parse(text)).collect();
+            let d = Detection {
+                parser: Box::new(csv),
+                confidence,
+            };
+            schemas.push(infer_schema(&d, d.parser.spec(), &records, &rows));
+            detections.push(d);
+        }
     }
     let structure = Structure {
         source: sampled.source.clone(),
@@ -133,6 +142,18 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
     let lines = Box::new(sampled.lines().map(|line| line.map(InputItem::Line)));
     let events = Events::new(parsers, lines, grouper, explanation);
     Ok((structure, events))
+}
+
+fn infer_schema(d: &Detection, spec: ParserSpec, records: &[Record], check: &[&str]) -> Schema {
+    let mut schema = format::infer_schema(d.parser.format(), d.confidence, records);
+    schema.parser = spec;
+    format::mark_thread(&mut schema);
+    format::validate(check, &mut schema);
+    schema.message = match d.parser.message_field() {
+        Some(m) => schema.fields.iter().position(|f| f.name == m),
+        None => format::message_by_name(&schema.fields, records),
+    };
+    schema
 }
 
 /// Why the structure is what it is (#48): scores of the formats tried on the sample, best
@@ -260,8 +281,7 @@ pub struct Events {
     lines: Box<dyn Iterator<Item = io::Result<InputItem>>>,
     /// Parser and schema per schema id; a line belongs to the first one it fits (#62).
     parsers: Vec<EventParser>,
-    /// CSV schemas that agree with the latest column declaration. An empty
-    /// vector means the stream has not declared a layout so far.
+    /// CSV schemas eligible at the current position. An empty vector allows all schemas.
     active_layouts: Vec<bool>,
     drain: Drain,
     /// Last structured event; continuation lines may still extend it.
@@ -479,7 +499,7 @@ impl Events {
         grouper: Option<Grouper>,
         explanation: Explanation,
     ) -> Self {
-        Self {
+        let mut events = Self {
             lines,
             parsers,
             active_layouts: Vec::new(),
@@ -494,6 +514,22 @@ impl Events {
             pending_json_group: false,
             held: None,
             record: Vec::new(),
+        };
+        events.reset_layouts();
+        events
+    }
+
+    fn reset_layouts(&mut self) {
+        self.active_layouts.clear();
+        // A sample may begin mid-section. Only the primary W3C layout has a default.
+        if self.parsers.len() > 1
+            && self
+                .parsers
+                .iter()
+                .all(|p| format::csv::space_w3c_columns(&p.schema.parser).is_some())
+        {
+            self.active_layouts.resize(self.parsers.len(), false);
+            self.active_layouts[0] = true;
         }
     }
 
@@ -714,7 +750,7 @@ impl Iterator for Events {
                         .first()
                         .is_some_and(|parser| parser.schema.format == Format::JsonLines);
                     self.grouper = self.initial_grouper.filter(|_| !self.pending_json_group);
-                    self.active_layouts.clear();
+                    self.reset_layouts();
                     continue;
                 }
                 // A followed file is idle: what is pending is complete for now.
@@ -789,8 +825,12 @@ impl Iterator for Events {
                 );
             }
             // Secondary layouts may split a continuation only when a directive selected them.
-            let may_continue =
-                self.last.is_some() && text.is_some_and(|t| evidence(t) != Evidence::None);
+            // For a declared CSV layout, indentation is part of the row syntax.
+            let may_continue = self.last.as_ref().is_some_and(|(_, event)| {
+                event
+                    .schema
+                    .is_some_and(|id| !format::csv::has_directive(&self.parsers[id].schema.parser))
+            }) && text.is_some_and(|t| evidence(t) != Evidence::None);
             let event = match precomputed {
                 Some(event) => event.schema.is_some().then_some(event),
                 None => text.and_then(|t| {
@@ -801,10 +841,7 @@ impl Iterator for Events {
                 // Cap the pending continuation buffer.
                 let room = self.block.len() < MAX_RECORD_LINES
                     && self.block_bytes + line.bytes.len() <= MAX_RECORD_BYTES;
-                if self.last.is_some()
-                    && room
-                    && text.is_some_and(|t| evidence(t) != Evidence::None)
-                {
+                if room && may_continue {
                     self.block_bytes += line.bytes.len();
                     self.block.push(line);
                 } else {
@@ -883,6 +920,81 @@ mod tests {
         );
         let input = Input::from_reader("t", &data[..]).unwrap();
         let (_, replay) = with_schemas(input, structure.schemas).unwrap();
+        assert_eq!(
+            replay.map(|item| item.unwrap().1).collect::<Vec<_>>(),
+            events
+        );
+    }
+
+    #[test]
+    fn w3c_discovers_additional_layouts_in_declaration_order() {
+        let data = b"#Fields: source destination\nalpha beta\n\
+            #Fields: destination source\nleft right\n  left right\nleft right\n\
+            left right\nleft right\nleft right\nleft right\nleft right\nleft right\n  broken\n\
+            #Fields: unseen source\nignored row\n\
+            #Fields: destination   source\nother value\n\
+            #Fields: source destination\nnext row\n";
+        let (structure, events) = run(data);
+        assert_eq!(structure.schemas.len(), 2);
+        assert_eq!(
+            events.iter().map(|event| event.schema).collect::<Vec<_>>(),
+            [
+                None,
+                Some(0),
+                None,
+                Some(1),
+                Some(1),
+                Some(1),
+                Some(1),
+                Some(1),
+                Some(1),
+                Some(1),
+                Some(1),
+                Some(1),
+                None,
+                None,
+                None,
+                None,
+                Some(1),
+                None,
+                Some(0)
+            ]
+        );
+        assert_eq!(structure.schemas[1].fields[0].name, "destination");
+        assert_eq!(structure.schemas[1].fields[1].name, "source");
+        assert_eq!(
+            events[4].values,
+            [
+                Some(Value::Str("left".into())),
+                Some(Value::Str("right".into()))
+            ]
+        );
+        let (_, replay) = with_schemas(
+            Input::from_reader("t", &data[..]).unwrap(),
+            structure.schemas,
+        )
+        .unwrap();
+        assert_eq!(
+            replay.map(|item| item.unwrap().1).collect::<Vec<_>>(),
+            events
+        );
+    }
+
+    #[test]
+    fn a_secondary_w3c_layout_requires_its_declaration() {
+        let data = b"metadata words here\n#Fields: source destination\n\
+            alpha beta\nalpha beta\nalpha beta\nalpha beta\nalpha beta\n\
+            alpha beta\nalpha beta\nalpha beta\nalpha beta\n\
+            #Fields: destination source status\nleft right 200\nleft right 201\nleft right 202\n";
+        let (structure, events) = run(data);
+        assert_eq!(structure.schemas.len(), 2);
+        assert_eq!(events[0].schema, None);
+        assert!(events[12..].iter().all(|event| event.schema == Some(1)));
+        let (_, replay) = with_schemas(
+            Input::from_reader("t", &data[..]).unwrap(),
+            structure.schemas,
+        )
+        .unwrap();
         assert_eq!(
             replay.map(|item| item.unwrap().1).collect::<Vec<_>>(),
             events
