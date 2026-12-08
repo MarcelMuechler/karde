@@ -440,9 +440,14 @@ fn text(
             .collect();
         let name = field(slot);
         let value = if c.split {
-            b.note("name[x] / name@n / time #n suffixes are matched approximately");
+            b.note("name[x] / name@n / time #n / time level suffixes are matched approximately");
+            // Only a bracket can hold a blank before its suffix (`[time LVL]`).
+            let blank = match c.token {
+                TokenKind::Bracket => r"| ",
+                _ => "",
+            };
             let suffix = format!(
-                r"(?:(?:[\[@]| \#){}\]?)?",
+                r"(?:(?:[\[@]| \#{blank}){}\]?)?",
                 b.group(&field(slot + 1), r"[0-9A-Za-z_.:-]*")
             );
             match c.token {

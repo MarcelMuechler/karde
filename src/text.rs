@@ -321,6 +321,13 @@ fn split_suffix(v: &str) -> Option<(&str, &str)> {
             tokens::classify(time) == DataType::Timestamp && tokens::classify(id) == DataType::Int;
         return fits.then_some((time, id));
     }
+    // Serilog's `[time LVL]` (#406): exactly a time and a level word.
+    if let Some((time, word)) = v.rsplit_once(' ')
+        && tokens::classify(time) == DataType::Timestamp
+        && tokens::column_level(word).is_some()
+    {
+        return Some((time, word));
+    }
     let (name, id) = v.rsplit_once('@')?;
     let numeric = matches!(tokens::classify(id), DataType::Int | DataType::Hex);
     (!name.is_empty() && numeric).then_some((name, id))
@@ -1150,6 +1157,9 @@ mod tests {
             Some(("2026-12-07T19:00:00.123456", "1234"))
         );
         assert_eq!(split_suffix("issue #12"), None);
+        assert_eq!(split_suffix("10:00:00 INF"), Some(("10:00:00", "INF")));
+        assert_eq!(split_suffix("Sun Dec 04 04:47:44 2005"), None);
+        assert_eq!(split_suffix("upload error"), None);
         assert_eq!(split_suffix("user@example.com"), None);
         assert_eq!(split_suffix("@762"), None);
     }
