@@ -40,6 +40,8 @@ of the same format can be parsed without discovery, or exported as a regex, a Gr
 For a profile with more than one schema, pass `--schema-id 1` to export the second schema.
 The zero-based index is the same `schema` ID used in JSONL events.
 
+A worked example: [Veeam quickstart](docs/veeam-quickstart.md).
+
 The output contract (event keys, schema document, versioning and compatibility) is documented in
 [`src/output.rs`](src/output.rs).
 

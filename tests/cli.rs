@@ -822,3 +822,28 @@ fn params_rebuild_the_message_from_the_final_template() {
     assert_eq!(out.status.code(), Some(1));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// The edit and the second file of `docs/veeam-quickstart.md` (#400).
+#[test]
+fn veeam_quickstart_reuses_an_edited_profile() {
+    let profile =
+        std::env::temp_dir().join(format!("loglens-quickstart-{}.json", std::process::id()));
+    let path = profile.to_str().unwrap();
+    let sample = golden("veeam.log");
+    let saved = loglens(&["parse", sample.to_str().unwrap(), "--schema", path], b"");
+    assert!(saved.status.success());
+    let edited = std::fs::read_to_string(&profile).unwrap().replace(
+        r#""name": "field_1","#,
+        r#""name": "timestamp", "source": "field_1","#,
+    );
+    std::fs::write(&profile, edited).unwrap();
+    let next = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/veeam-next.log");
+    let output = loglens(&["parse", next.to_str().unwrap(), "--profile", path], b"");
+    std::fs::remove_file(&profile).unwrap();
+    let lines: Vec<&str> = text(&output.stdout).lines().collect();
+    assert_eq!(lines.len(), 4);
+    let documented = include_str!("../docs/veeam-quickstart.md");
+    for line in [lines[0], lines[3]] {
+        assert!(documented.contains(line), "not in the quickstart: {line}");
+    }
+}

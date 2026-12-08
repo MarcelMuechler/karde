@@ -1,2 +1,3 @@
 tests/golden/** -text
 benchmarks/corpus/** -text
+docs/*.log -text
