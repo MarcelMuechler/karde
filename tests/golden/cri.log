@@ -1,0 +1,6 @@
+2026-12-07T10:00:00.749456789Z stdout F Starting worker
+2026-12-07T10:00:01.102000001Z stdout F Listening on port 8080
+2026-12-07T10:00:02.500120000Z stderr F Failed to open file /var/lib/x
+2026-12-07T10:00:03.000000000Z stdout P A very long record that the runtime
+2026-12-07T10:00:03.000000100Z stdout F split into two parts
+2026-12-07T10:00:04.221000000Z stdout F Listening on port 8081

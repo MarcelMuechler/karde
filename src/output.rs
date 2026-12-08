@@ -14,6 +14,9 @@
 //! not occur in the discovery sample, verbatim and without type: a schema never changes while
 //! streaming. Only formats that name their fields in every line have it (JSON, XML, logfmt,
 //! CEF/LEEF, MySQL slow-query logs). A line without a required field or with a value of the wrong type stays raw.
+//! The check is on the kind of value, not on its text (#405): a string is kept verbatim in any
+//! scalar type but `bool`, so a rare `"N/A"` in an `int` field does not cost the whole event its
+//! structure. A consumer must not assume that every value of a typed field converts.
 //!
 //! `normalized` holds normalized forms of field values where they are understood, keyed like
 //! `fields` (#14): timestamps as `{"value": ISO 8601, "status": "complete" | "partial" |

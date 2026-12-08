@@ -1,0 +1,143 @@
+{
+  "version": 1,
+  "source": {
+    "name": "cri.log",
+    "encoding": "UTF-8"
+  },
+  "schemas": [
+    {
+      "format": "text",
+      "confidence": 1.0,
+      "validation": {
+        "lines": 3,
+        "fit": 1.0
+      },
+      "message": "message",
+      "fields": [
+        {
+          "name": "field_1",
+          "type": "timestamp",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0,
+          "semantic": {
+            "meaning": "timestamp",
+            "confidence": 1.0
+          }
+        },
+        {
+          "name": "field_2",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "field_3",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "message",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        }
+      ],
+      "parser": {
+        "boundary": {
+          "count": 3
+        },
+        "columns": [
+          {
+            "token": "word",
+            "type": "timestamp",
+            "optional": false,
+            "split": false,
+            "extras_before": 0,
+            "separators": [],
+            "words": 1
+          },
+          {
+            "token": "word",
+            "type": "string",
+            "optional": false,
+            "split": false,
+            "extras_before": 0,
+            "separators": [],
+            "words": 1
+          },
+          {
+            "token": "word",
+            "type": "string",
+            "optional": false,
+            "split": false,
+            "extras_before": 0,
+            "separators": [],
+            "words": 1
+          }
+        ],
+        "extras_after": 0,
+        "trailing": []
+      }
+    }
+  ],
+  "templates": [
+    {
+      "id": 0,
+      "template": "Starting worker",
+      "params": [],
+      "names": [],
+      "events": 1,
+      "fingerprint": "59d1ae76707419e5",
+      "structure_fingerprint": "59d1ae76707419e5"
+    },
+    {
+      "id": 1,
+      "template": "Listening on port <*>",
+      "params": [
+        "int"
+      ],
+      "names": [
+        "port"
+      ],
+      "events": 2,
+      "fingerprint": "e32ed61984bbdb8b",
+      "structure_fingerprint": "88ef514891bf64d8"
+    },
+    {
+      "id": 2,
+      "template": "Failed to open file <*>",
+      "params": [
+        "path"
+      ],
+      "names": [
+        "file"
+      ],
+      "events": 1,
+      "fingerprint": "68454aae05a1a130",
+      "structure_fingerprint": "3028c40c374591e5"
+    },
+    {
+      "id": 3,
+      "template": "A very long record that the runtime",
+      "params": [],
+      "names": [],
+      "events": 1,
+      "fingerprint": "f0627bccae77e373",
+      "structure_fingerprint": "f0627bccae77e373"
+    },
+    {
+      "id": 4,
+      "template": "split into two parts",
+      "params": [],
+      "names": [],
+      "events": 1,
+      "fingerprint": "fdb547cdf4fc9d5b",
+      "structure_fingerprint": "fdb547cdf4fc9d5b"
+    }
+  ]
+}

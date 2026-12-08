@@ -34,6 +34,8 @@ pub struct Export {
 
 /// Blank-delimited word as the text tokenizer sees it: a word ending with `:` is a colon token.
 const WORD: &str = r"[^ \t|]*[^ \t|:]";
+/// Bracket content with up to two levels of nested brackets.
+const BALANCED: &str = r"(?:[^\[\]]|\[(?:[^\[\]]|\[[^\[\]]*\])*\])*?";
 const QUOTED_BODY: &str = r#"(?:[^"\\]|\\.)*"#;
 
 struct Builder {
@@ -424,8 +426,16 @@ fn text(
         .first()
         .is_some_and(|c| python(c) && c.value == DataType::Level)
         && columns.get(1).is_none_or(python);
+    // A last bracket may touch a message starting with `[` (`[info][main] x`, #156), so its
+    // content has to be balanced for the pattern to end where the token does.
+    let mut closing_bracket = false;
     for (i, c) in columns.iter().enumerate() {
         let glued = python && i < 2;
+        closing_bracket = i + 1 == columns.len()
+            && c.token == TokenKind::Bracket
+            && !c.split
+            && extras_after == 0
+            && trailing.is_empty();
         extra(b, &mut atoms, c.extras_before, &mut slot);
         let mut parts: Vec<Atom> = c
             .separators
@@ -440,9 +450,14 @@ fn text(
             .collect();
         let name = field(slot);
         let value = if c.split {
-            b.note("name[x] / name@n / time #n suffixes are matched approximately");
+            b.note("name[x] / name@n / time #n / time level suffixes are matched approximately");
+            // Only a bracket can hold a blank before its suffix (`[time LVL]`).
+            let blank = match c.token {
+                TokenKind::Bracket => r"| ",
+                _ => "",
+            };
             let suffix = format!(
-                r"(?:(?:[\[@]| \#){}\]?)?",
+                r"(?:(?:[\[@]| \#{blank}){}\]?)?",
                 b.group(&field(slot + 1), r"[0-9A-Za-z_.:-]*")
             );
             match c.token {
@@ -468,7 +483,10 @@ fn text(
                         _ => b.group(&name, &format!("{WORD}{more}")),
                     }
                 }
-                TokenKind::Bracket => format!(r"\[[ \t]*{}[ \t]*\]", b.group(&name, ".*?")),
+                TokenKind::Bracket => {
+                    let content = if closing_bracket { BALANCED } else { ".*?" };
+                    format!(r"\[[ \t]*{}[ \t]*\]", b.group(&name, content))
+                }
                 TokenKind::Angle => format!("<{}>", b.group(&name, r"\d+")),
                 TokenKind::Location => {
                     format!(r"{}\]", b.group(&name, r"[^ \t|\[]+\.[^ \t|\[]*:\d+"))
@@ -540,7 +558,7 @@ fn text(
     }
     // A header token ends at a blank (or a `|`), so the message cannot start right after it.
     let glue = match atoms.last() {
-        Some(a) if a.pipe || a.glued => r"[ \t]*",
+        Some(a) if a.pipe || a.glued || closing_bracket => r"[ \t]*",
         _ => r"(?:[ \t]+|$)",
     };
     out += &format!("{glue}{}$", b.group("message", ".*"));
