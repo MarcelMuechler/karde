@@ -60,6 +60,7 @@ fn exported_regex_agrees_with_the_parser() {
         "cri",
         "ruby",
         "serilog",
+        "envoy",
     ] {
         let path = dir.join(format!("{name}.log"));
         let mut data = Vec::new();

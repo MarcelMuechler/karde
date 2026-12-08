@@ -130,7 +130,13 @@ pub fn find_boundary(sample: &[&str]) -> Option<Boundary> {
                         let (Some(from), Some(to)) = (earlier.find(t), boundary.find(t)) else {
                             return false;
                         };
-                        t[from..to].iter().any(|&t| plain_word(t.value(l)))
+                        // A bracket touching the one before is part of that header
+                        // (`[warning][main]`, #411).
+                        let glued =
+                            |t: Token| t.kind == Kind::Bracket && l[..t.start].ends_with(']');
+                        t[from..to]
+                            .iter()
+                            .any(|&t| !glued(t) && plain_word(t.value(l)))
                     })
                     .count();
                 if share(worded, ends.len()) > 0.5 {

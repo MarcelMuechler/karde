@@ -1,0 +1,175 @@
+{
+  "version": 1,
+  "source": {
+    "name": "envoy.log",
+    "encoding": "UTF-8"
+  },
+  "schemas": [
+    {
+      "format": "text",
+      "confidence": 1.0,
+      "validation": {
+        "lines": 3,
+        "fit": 1.0
+      },
+      "message": "message",
+      "fields": [
+        {
+          "name": "field_1",
+          "type": "timestamp",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0,
+          "semantic": {
+            "meaning": "timestamp",
+            "confidence": 1.0
+          }
+        },
+        {
+          "name": "field_2",
+          "type": "int",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "field_3",
+          "type": "level",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0,
+          "semantic": {
+            "meaning": "level",
+            "confidence": 1.0
+          }
+        },
+        {
+          "name": "field_4",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "field_5",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "message",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        }
+      ],
+      "parser": {
+        "boundary": {
+          "after": "bracket",
+          "k": 5
+        },
+        "columns": [
+          {
+            "token": "bracket",
+            "type": "timestamp",
+            "optional": false,
+            "split": false,
+            "extras_before": 0,
+            "separators": [],
+            "words": 2
+          },
+          {
+            "token": "bracket",
+            "type": "int",
+            "optional": false,
+            "split": false,
+            "extras_before": 0,
+            "separators": [],
+            "words": 1
+          },
+          {
+            "token": "bracket",
+            "type": "level",
+            "optional": false,
+            "split": false,
+            "extras_before": 0,
+            "separators": [],
+            "words": 1
+          },
+          {
+            "token": "bracket",
+            "type": "string",
+            "optional": false,
+            "split": false,
+            "extras_before": 0,
+            "separators": [],
+            "words": 1
+          },
+          {
+            "token": "bracket",
+            "type": "string",
+            "optional": false,
+            "split": false,
+            "extras_before": 0,
+            "separators": [],
+            "words": 1
+          }
+        ],
+        "extras_after": 0,
+        "trailing": []
+      }
+    }
+  ],
+  "templates": [
+    {
+      "id": 0,
+      "template": "Connection closed by peer",
+      "params": [],
+      "names": [],
+      "events": 1,
+      "fingerprint": "5a797ed6e07cf9ce",
+      "structure_fingerprint": "5a797ed6e07cf9ce"
+    },
+    {
+      "id": 1,
+      "template": "Added cluster number <*>",
+      "params": [
+        "int"
+      ],
+      "names": [
+        "number"
+      ],
+      "events": 2,
+      "fingerprint": "fad18dcadfbfc869",
+      "structure_fingerprint": "feb358f9145df21e"
+    },
+    {
+      "id": 2,
+      "template": "Failed to open file <*>",
+      "params": [
+        "path"
+      ],
+      "names": [
+        "file"
+      ],
+      "events": 1,
+      "fingerprint": "68454aae05a1a130",
+      "structure_fingerprint": "3028c40c374591e5"
+    },
+    {
+      "id": 3,
+      "template": "Starting worker <*>",
+      "params": [
+        "int"
+      ],
+      "names": [
+        "worker"
+      ],
+      "events": 2,
+      "fingerprint": "ab95e970e3297892",
+      "structure_fingerprint": "5960fde60823abc7"
+    }
+  ]
+}
