@@ -37,7 +37,7 @@ called `timestamp`, which the parser does not produce, and every line stays raw.
 ## 3. Parse another file with the same layout
 
 ```
-loglens parse docs/veeam-next.log --profile veeam.json
+loglens parse docs/veeam-next.log --profile veeam.json > out.jsonl
 ```
 
 First line of the output:
@@ -66,3 +66,4 @@ shows `lines: 4 (3 structured, 1 raw)`. In the JSONL, raw events have `raw` inst
 
 `grep '"raw":' out.jsonl` lists them with their line numbers. A few are normal (free text without
 a header); if most lines are raw, the file has another layout than the profile.
+`loglens inspect docs/veeam-next.log --profile veeam.json --explain` says why lines stayed raw.

@@ -372,3 +372,15 @@ fn vrl_programs_run_in_vector() {
     unchanged(&events[1], "@@ nonsense");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A hyphenated Python logger name is one column in the parser and in the pattern (#397).
+#[test]
+fn hyphenated_logger_names_export() {
+    let data = b"INFO:my-app:started now\nERROR:root:failed\nINFO:my-app:done\n";
+    let input = Input::from_reader("x", &data[..]).unwrap();
+    let schema = discover(input).unwrap().0.schemas.remove(0);
+    let exported = export(&schema, Dialect::Regex).unwrap();
+    let re = Regex::new(&exported.pattern).unwrap();
+    let captures = re.captures("INFO:my-app:started now").unwrap();
+    assert_eq!(&captures["field_2"], "my-app");
+}

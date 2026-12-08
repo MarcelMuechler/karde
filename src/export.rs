@@ -451,7 +451,7 @@ fn text(
                 _ => format!(r"{}{suffix}", b.group(&name, r"[^ \t|]+?")),
             }
         } else if glued {
-            format!("{}:", b.group(&name, r"[0-9A-Za-z_.]*"))
+            format!("{}:", b.group(&name, r"[0-9A-Za-z_.-]*"))
         } else {
             match c.token {
                 TokenKind::Word => {
