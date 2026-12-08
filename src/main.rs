@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufWriter, IsTerminal, Seek, Write};
@@ -552,11 +553,23 @@ fn inspect(args: &Args) -> io::Result<()> {
     let mut progress = Progress::new(&structure);
     // Only counted: serializing events nobody reads cost ~20 % of the time (#90).
     let mut counts = Counts::default();
-    for item in &mut events {
+    // Count and first line numbers per reason, for --explain (#398).
+    let mut reasons: BTreeMap<String, (u64, Vec<u64>)> = BTreeMap::new();
+    while let Some(item) = events.next() {
         progress.update(&item);
-        match item?.1.schema {
+        let (lines, event) = item?;
+        match event.schema {
             Some(_) => counts.structured += 1,
-            None => counts.raw += 1,
+            None => {
+                counts.raw += 1;
+                if args.explain {
+                    let reason = reasons.entry(events.raw_reason(&lines[0])).or_default();
+                    reason.0 += 1;
+                    if reason.1.len() < 5 {
+                        reason.1.push(event.span.line);
+                    }
+                }
+            }
         }
     }
     progress.done();
@@ -572,6 +585,22 @@ fn inspect(args: &Args) -> io::Result<()> {
             "{}",
             explain(&structure, events.explanation(), args.profile.is_some())
         )?;
+        if !reasons.is_empty() {
+            writeln!(out, "\nwhy lines stayed raw:")?;
+        }
+        for (reason, (count, lines)) in &reasons {
+            let lines: Vec<String> = lines.iter().map(u64::to_string).collect();
+            let more = if *count > lines.len() as u64 {
+                ", …"
+            } else {
+                ""
+            };
+            writeln!(
+                out,
+                "  {count} × {reason} (line {}{more})",
+                lines.join(", ")
+            )?;
+        }
     }
     Ok(())
 }

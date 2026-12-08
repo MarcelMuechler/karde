@@ -6,7 +6,9 @@ use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 
 use super::{Record, WIDE};
-use crate::model::{DataType, Event, FieldDef, FieldSource, Format, Schema, SchemaId, Span, Value};
+use crate::model::{
+    DataType, Event, FieldDef, FieldSource, Format, ModelError, Schema, SchemaId, Span, Value,
+};
 
 fn needs_correction(data_type: &DataType) -> bool {
     match data_type {
@@ -158,9 +160,27 @@ pub(crate) fn to_event_with_index(
         span,
         template: None,
     };
-    let Some(record) = record else {
-        return raw;
-    };
+    match record.map(|record| fit(schema, record, cached)) {
+        Some(Ok((values, extra))) => Event {
+            schema: Some(id),
+            values,
+            extra,
+            ..raw
+        },
+        _ => raw,
+    }
+}
+
+/// Values and extra keys of a record under a schema.
+type Fit = (Vec<Option<Value>>, Vec<(String, Value)>);
+
+/// The record under the schema, or why it does not fit: a field that fails the check, or
+/// `None` for keys the schema does not have.
+pub(crate) fn fit(
+    schema: &Schema,
+    record: Record,
+    cached: Option<&FieldIndex>,
+) -> Result<Fit, Option<ModelError>> {
     let mut values = vec![None; schema.fields.len()];
     let mut extra = Vec::new();
     let local;
@@ -191,18 +211,13 @@ pub(crate) fn to_event_with_index(
         match i {
             Some(i) => values[i] = Some(value),
             None if self_describing(schema.format) => extra.push((key, value)),
-            None => return raw,
+            None => return Err(None),
         }
     }
     let unrelated = !extra.is_empty() && values.iter().all(Option::is_none);
-    if unrelated || schema.check(&values).is_err() {
-        return raw;
+    if unrelated {
+        return Err(None);
     }
-    Event {
-        schema: Some(id),
-        values,
-        extra,
-        span,
-        template: None,
-    }
+    schema.check(&values).map_err(Some)?;
+    Ok((values, extra))
 }

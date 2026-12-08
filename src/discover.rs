@@ -636,6 +636,41 @@ impl Events {
         fallback
     }
 
+    /// Why the line of a raw event did not fit the schemas (#398), re-read on request so
+    /// that parsing pays nothing for it. Names schema fields, never contents of the line.
+    pub fn raw_reason(&self, line: &RawLine) -> String {
+        if self.parsers.is_empty() {
+            return "no format detected".into();
+        }
+        if line.truncated() {
+            return "line over the analysis limit".into();
+        }
+        let Some(text) = line.text() else {
+            return "line is invalid in the encoding".into();
+        };
+        if self.grouper.is_some() {
+            return "part of a multiline record that did not fit".into();
+        }
+        let mut reasons = Vec::new();
+        for parser in &self.parsers {
+            let Some(record) = parser.parser.parse(text) else {
+                continue;
+            };
+            let record = format::correct(&parser.schema, record);
+            reasons.push(match format::fit(&parser.schema, record, None) {
+                Err(Some(error)) => error.to_string(),
+                Err(None) => "fields the schema does not have".into(),
+                Ok(_) => "fits a schema, but not at this position".into(),
+            });
+        }
+        reasons.dedup();
+        match reasons.len() {
+            0 => "not recognized by the parser".into(),
+            1 => reasons.remove(0),
+            _ => "several schemas read it, none fits".into(),
+        }
+    }
+
     fn mine_message(&mut self, event: &mut Event) {
         if let Some(id) = event.schema
             && let Some(i) = self.parsers[id].schema.message

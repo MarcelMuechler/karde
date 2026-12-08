@@ -847,3 +847,35 @@ fn veeam_quickstart_reuses_an_edited_profile() {
         assert!(documented.contains(line), "not in the quickstart: {line}");
     }
 }
+
+/// Raw reasons with a saved profile (#398): counts add up and no line content is shown.
+#[test]
+fn explain_with_a_profile_says_why_lines_stayed_raw() {
+    let profile = std::env::temp_dir().join(format!("loglens-reasons-{}.json", std::process::id()));
+    let path = profile.to_str().unwrap();
+    let saved = loglens(
+        &["parse", "-", "--schema", path],
+        b"{\"a\":1,\"b\":\"x\"}\n{\"a\":2,\"b\":\"y\"}\n",
+    );
+    assert!(saved.status.success());
+    let output = loglens(
+        &["inspect", "-", "--profile", path, "--explain"],
+        br#"{"a":4,"b":"w"}
+{"a":{"secret":1},"b":"w"}
+{"b":"only"}
+free text
+more text
+"#,
+    );
+    std::fs::remove_file(&profile).unwrap();
+    let report = text(&output.stdout);
+    assert!(report.contains("(1 structured, 4 raw)"), "{report}");
+    for expected in [
+        "1 × value does not match the type of a (line 2)",
+        "1 × required field a is missing (line 3)",
+        "2 × not recognized by the parser (line 4, 5)",
+    ] {
+        assert!(report.contains(expected), "{report}");
+    }
+    assert!(!report.contains("secret"), "{report}");
+}
