@@ -1,0 +1,6 @@
+[2026-12-07 10:00:00.286][9][warning][main] [source/server/server.cc:694] Connection closed by peer
+[2026-12-07 10:00:01.102][9][info][upstream] [source/server/config.cc:41] Added cluster number 3
+[2026-12-07 10:00:02.500][7][error][main] [source/server/server.cc:812] Failed to open file /var/lib/x
+[2026-12-07 10:00:03.000][7][info][main] [source/server/server.cc:101] Starting worker 1
+[2026-12-07 10:00:04.221][9][info][upstream] [source/server/config.cc:41] Added cluster number 4
+[2026-12-07 10:00:05.400][9][info][main] [source/server/server.cc:101] Starting worker 2
