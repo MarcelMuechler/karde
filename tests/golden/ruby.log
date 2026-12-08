@@ -1,0 +1,6 @@
+I, [2026-12-07T19:00:00.123456 #1234]  INFO -- : Request 1 handled
+W, [2026-12-07T19:00:01.223456 #1234]  WARN -- : Retrying in 5 seconds
+E, [2026-12-07T19:00:02.323456 #1234] ERROR -- : Failed to open file /var/lib/x
+D, [2026-12-07T19:00:03.423456 #1301] DEBUG -- : Cache miss
+I, [2026-12-07T19:00:04.523456 #1301]  INFO -- : Request 2 handled
+F, [2026-12-07T19:00:05.623456 #1301] FATAL -- : Shutting down

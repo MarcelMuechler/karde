@@ -1,0 +1,177 @@
+{
+  "version": 1,
+  "source": {
+    "name": "ruby.log",
+    "encoding": "UTF-8"
+  },
+  "schemas": [
+    {
+      "format": "text",
+      "confidence": 1.0,
+      "validation": {
+        "lines": 3,
+        "fit": 1.0
+      },
+      "message": "message",
+      "fields": [
+        {
+          "name": "field_1",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "field_2",
+          "type": "timestamp",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0,
+          "semantic": {
+            "meaning": "timestamp",
+            "confidence": 1.0
+          }
+        },
+        {
+          "name": "field_3",
+          "type": "int",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "field_4",
+          "type": "level",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0,
+          "semantic": {
+            "meaning": "level",
+            "confidence": 1.0
+          }
+        },
+        {
+          "name": "field_5",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "message",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        }
+      ],
+      "parser": {
+        "boundary": {
+          "after": "colon",
+          "k": 1
+        },
+        "columns": [
+          {
+            "token": "word",
+            "type": "string",
+            "optional": false,
+            "split": false,
+            "extras_before": 0,
+            "separators": [],
+            "words": 1
+          },
+          {
+            "token": "bracket",
+            "type": "string",
+            "optional": false,
+            "split": true,
+            "extras_before": 0,
+            "separators": [],
+            "words": 2
+          },
+          {
+            "token": "word",
+            "type": "level",
+            "optional": false,
+            "split": false,
+            "extras_before": 0,
+            "separators": [],
+            "words": 1
+          },
+          {
+            "token": "word",
+            "type": "string",
+            "optional": false,
+            "split": false,
+            "extras_before": 0,
+            "separators": [],
+            "words": 1
+          }
+        ],
+        "extras_after": 0,
+        "trailing": [
+          "colon"
+        ]
+      }
+    }
+  ],
+  "templates": [
+    {
+      "id": 0,
+      "template": "Request <*> handled",
+      "params": [
+        "int"
+      ],
+      "names": [
+        "Request"
+      ],
+      "events": 2,
+      "fingerprint": "8bbf091ab9829451",
+      "structure_fingerprint": "e4b9142c0122e46a"
+    },
+    {
+      "id": 1,
+      "template": "Retrying in <*> seconds",
+      "params": [
+        "int"
+      ],
+      "names": [
+        null
+      ],
+      "events": 1,
+      "fingerprint": "8145dfd7178ffad0",
+      "structure_fingerprint": "d7a98ae795960c2f"
+    },
+    {
+      "id": 2,
+      "template": "Failed to open file <*>",
+      "params": [
+        "path"
+      ],
+      "names": [
+        "file"
+      ],
+      "events": 1,
+      "fingerprint": "68454aae05a1a130",
+      "structure_fingerprint": "3028c40c374591e5"
+    },
+    {
+      "id": 3,
+      "template": "Cache miss",
+      "params": [],
+      "names": [],
+      "events": 1,
+      "fingerprint": "6c58fd633b12e8f3",
+      "structure_fingerprint": "6c58fd633b12e8f3"
+    },
+    {
+      "id": 4,
+      "template": "Shutting down",
+      "params": [],
+      "names": [],
+      "events": 1,
+      "fingerprint": "61cb92dd171ed285",
+      "structure_fingerprint": "61cb92dd171ed285"
+    }
+  ]
+}

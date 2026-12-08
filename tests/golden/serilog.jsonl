@@ -1,0 +1,6 @@
+{"line":1,"offset":0,"len":32,"schema":0,"fields":{"field_1":"19:00:00","field_2":"INF","message":"Request 1 handled"},"normalized":{"field_1":{"value":"19:00:00","status":"partial"},"field_2":"info"},"template":0}
+{"line":2,"offset":33,"len":36,"schema":0,"fields":{"field_1":"19:00:01","field_2":"WRN","message":"Retrying in 5 seconds"},"normalized":{"field_1":{"value":"19:00:01","status":"partial"},"field_2":"warning"},"template":1}
+{"line":3,"offset":70,"len":45,"schema":0,"fields":{"field_1":"19:00:02","field_2":"ERR","message":"Failed to open file /var/lib/x"},"normalized":{"field_1":{"value":"19:00:02","status":"partial"},"field_2":"error"},"template":2}
+{"line":4,"offset":116,"len":25,"schema":0,"fields":{"field_1":"19:00:03","field_2":"DBG","message":"Cache miss"},"normalized":{"field_1":{"value":"19:00:03","status":"partial"},"field_2":"debug"},"template":3}
+{"line":5,"offset":142,"len":32,"schema":0,"fields":{"field_1":"19:00:04","field_2":"INF","message":"Request 2 handled"},"normalized":{"field_1":{"value":"19:00:04","status":"partial"},"field_2":"info"},"template":0}
+{"line":6,"offset":175,"len":28,"schema":0,"fields":{"field_1":"19:00:05","field_2":"FTL","message":"Shutting down"},"normalized":{"field_1":{"value":"19:00:05","status":"partial"},"field_2":"critical"},"template":4}

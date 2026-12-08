@@ -58,6 +58,8 @@ fn exported_regex_agrees_with_the_parser() {
         "veeam",
         "klog",
         "cri",
+        "ruby",
+        "serilog",
     ] {
         let path = dir.join(format!("{name}.log"));
         let mut data = Vec::new();
