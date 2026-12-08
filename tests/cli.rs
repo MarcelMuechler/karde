@@ -14,7 +14,10 @@ fn loglens(args: &[&str], stdin: &[u8]) -> Output {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    child.stdin.take().unwrap().write_all(stdin).unwrap();
+    // A command that fails early exits without reading its input.
+    if let Err(e) = child.stdin.take().unwrap().write_all(stdin) {
+        assert_eq!(e.kind(), std::io::ErrorKind::BrokenPipe, "{e}");
+    }
     child.wait_with_output().unwrap()
 }
 
@@ -821,4 +824,61 @@ fn params_rebuild_the_message_from_the_final_template() {
     let out = loglens(&["parse", "-", "--params"], b"");
     assert_eq!(out.status.code(), Some(1));
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The edit and the second file of `docs/veeam-quickstart.md` (#400).
+#[test]
+fn veeam_quickstart_reuses_an_edited_profile() {
+    let profile =
+        std::env::temp_dir().join(format!("loglens-quickstart-{}.json", std::process::id()));
+    let path = profile.to_str().unwrap();
+    let sample = golden("veeam.log");
+    let saved = loglens(&["parse", sample.to_str().unwrap(), "--schema", path], b"");
+    assert!(saved.status.success());
+    let edited = std::fs::read_to_string(&profile).unwrap().replace(
+        r#""name": "field_1","#,
+        r#""name": "timestamp", "source": "field_1","#,
+    );
+    std::fs::write(&profile, edited).unwrap();
+    let next = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/veeam-next.log");
+    let output = loglens(&["parse", next.to_str().unwrap(), "--profile", path], b"");
+    std::fs::remove_file(&profile).unwrap();
+    let lines: Vec<&str> = text(&output.stdout).lines().collect();
+    assert_eq!(lines.len(), 4);
+    let documented = include_str!("../docs/veeam-quickstart.md");
+    for line in [lines[0], lines[3]] {
+        assert!(documented.contains(line), "not in the quickstart: {line}");
+    }
+}
+
+/// Raw reasons with a saved profile (#398): counts add up and no line content is shown.
+#[test]
+fn explain_with_a_profile_says_why_lines_stayed_raw() {
+    let profile = std::env::temp_dir().join(format!("loglens-reasons-{}.json", std::process::id()));
+    let path = profile.to_str().unwrap();
+    let saved = loglens(
+        &["parse", "-", "--schema", path],
+        b"{\"a\":1,\"b\":\"x\"}\n{\"a\":2,\"b\":\"y\"}\n",
+    );
+    assert!(saved.status.success());
+    let output = loglens(
+        &["inspect", "-", "--profile", path, "--explain"],
+        br#"{"a":4,"b":"w"}
+{"a":{"secret":1},"b":"w"}
+{"b":"only"}
+free text
+more text
+"#,
+    );
+    std::fs::remove_file(&profile).unwrap();
+    let report = text(&output.stdout);
+    assert!(report.contains("(1 structured, 4 raw)"), "{report}");
+    for expected in [
+        "1 × value does not match the type of a (line 2)",
+        "1 × required field a is missing (line 3)",
+        "2 × not recognized by the parser (line 4, 5)",
+    ] {
+        assert!(report.contains(expected), "{report}");
+    }
+    assert!(!report.contains("secret"), "{report}");
 }

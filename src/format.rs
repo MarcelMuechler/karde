@@ -17,7 +17,7 @@ pub mod xml;
 use std::collections::HashMap;
 use std::mem::{Discriminant, discriminant};
 
-pub(crate) use event::{FieldIndex, to_event_with_index};
+pub(crate) use event::{FieldIndex, fit, to_event_with_index};
 pub use event::{correct, to_event};
 
 use crate::model::{

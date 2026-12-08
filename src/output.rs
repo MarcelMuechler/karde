@@ -542,6 +542,7 @@ pub fn token_kind_name(kind: TokenKind) -> &'static str {
         TokenKind::Word => "word",
         TokenKind::Bracket => "bracket",
         TokenKind::Angle => "angle",
+        TokenKind::Location => "location",
         TokenKind::Quoted => "quoted",
         TokenKind::Colon => "colon",
         TokenKind::Dash => "dash",

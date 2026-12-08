@@ -198,7 +198,7 @@ fn simple_type(name: &str) -> Result<DataType> {
 
 fn token_kind(name: &str) -> Result<TokenKind> {
     use TokenKind::*;
-    [Word, Bracket, Angle, Quoted, Colon, Dash, Pipe]
+    [Word, Bracket, Angle, Quoted, Colon, Location, Dash, Pipe]
         .into_iter()
         .find(|k| token_kind_name(*k) == name)
         .ok_or_else(|| format!("unknown token kind {name:?}"))

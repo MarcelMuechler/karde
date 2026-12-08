@@ -1,0 +1,6 @@
+I1207 19:00:00.123456       1 reflector.go:390] Waiting for caches to sync
+I1207 19:00:00.224001       1 reflector.go:395] Caches are synced for 3 informers
+W1207 19:00:02.000917       1 server.go:78] Request 17 took 350 ms
+E1207 19:00:03.512000       1 main.go:212] Failed to connect to host 10.0.0.5
+I1207 19:00:04.100000       1 server.go:78] Request 18 took 12 ms
+E1207 19:00:05.000100       1 main.go:212] Failed to connect to host 10.0.0.9

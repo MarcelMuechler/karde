@@ -19,6 +19,8 @@ pub enum Kind {
     Quoted,
     /// Token ending with `:` (`sshd[42]:`, `dfs.DataNode:`), or a lone `:`.
     Colon,
+    /// `file.go:12]` without an opening bracket: where klog/glog headers end (#395).
+    Location,
     /// Lone `-`, or any `|` (also without spaces around it).
     Sep(u8),
 }
@@ -41,7 +43,7 @@ impl Token {
             Kind::Bracket => trim_color(&text[1..text.len() - 1]),
             Kind::Angle => &text[1..text.len() - 1],
             Kind::Quoted => &text[1..text.len() - 1],
-            Kind::Colon => &text[..text.len() - 1],
+            Kind::Colon | Kind::Location => &text[..text.len() - 1],
         }
     }
 }
@@ -145,6 +147,16 @@ fn quote_end(b: &[u8], start: usize) -> Option<usize> {
     None
 }
 
+/// `reflector.go:390]`: a file with an extension, a line number and a closing bracket.
+fn location(word: &str) -> bool {
+    word.strip_suffix(']')
+        .filter(|w| !w.contains('['))
+        .and_then(|w| w.rsplit_once(':'))
+        .is_some_and(|(file, line)| {
+            file.contains('.') && !line.is_empty() && line.bytes().all(|c| c.is_ascii_digit())
+        })
+}
+
 /// Splits the start of a line into header tokens. Stops after [`MAX_HEADER_TOKENS`].
 pub fn tokenize(line: &str) -> Vec<Token> {
     tokenize_until(line, |_| false)
@@ -238,7 +250,7 @@ fn raw_tokens(line: &str) -> impl Iterator<Item = Token> + '_ {
                 let logger = !head.is_empty()
                     && head
                         .bytes()
-                        .all(|c| c.is_ascii_alphanumeric() || b"._".contains(&c));
+                        .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c));
                 if (first && tokens::level(head).is_some()) || (glued && logger) {
                     end = i + n + 1;
                 }
@@ -249,6 +261,7 @@ fn raw_tokens(line: &str) -> impl Iterator<Item = Token> + '_ {
                 ":" => Kind::Colon,
                 // `fe80::` is an address, not a field end.
                 w if w.ends_with(':') && tokens::classify(w) != DataType::Ipv6 => Kind::Colon,
+                w if location(w) => Kind::Location,
                 _ => Kind::Word,
             };
             (kind, end)
@@ -328,8 +341,13 @@ mod tests {
                 (Word, "x:443"),
             ]
         );
+        // A hyphen is part of a logger name (#397).
+        assert_eq!(toks("ERROR:my-app:boom")[1], (Colon, "my-app"));
         // Only a leading level starts the chain; a glued word without it stays one token.
         assert_eq!(toks("user:root:x y")[0], (Word, "user:root:x"));
+        // A source location ends a klog header (#395); other closing brackets are words.
+        assert_eq!(toks("1 main.go:12] up")[1], (Location, "main.go:12"));
+        assert_eq!(toks("1 12:30] up")[1], (Word, "12:30]"));
         // A comma after a timestamp is punctuation (#176).
         assert_eq!(
             toks("2026-12-02 08:00:00, Info  CSI  Ending"),

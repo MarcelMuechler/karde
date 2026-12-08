@@ -92,7 +92,13 @@ pub fn find_boundary(sample: &[&str]) -> Option<Boundary> {
         .filter(|l| !l.trim().is_empty())
         .map(|&l| (l, tokenize(l)))
         .collect();
-    let kinds = [Kind::Colon, Kind::Bracket, Kind::Sep(b'-'), Kind::Sep(b'|')];
+    let kinds = [
+        Kind::Colon,
+        Kind::Bracket,
+        Kind::Location,
+        Kind::Sep(b'-'),
+        Kind::Sep(b'|'),
+    ];
     // Latest consistent marker, latest marker at all.
     let mut consistent: Option<(usize, Boundary)> = None;
     let mut best = None;
@@ -308,6 +314,12 @@ fn split_suffix(v: &str) -> Option<(&str, &str)> {
     if let Some(inner) = v.strip_suffix(']') {
         let open = inner.rfind('[')?;
         return (open > 0).then(|| (&inner[..open], &inner[open + 1..]));
+    }
+    // Ruby Logger's `[time #pid]` (#396).
+    if let Some((time, id)) = v.rsplit_once(" #") {
+        let fits =
+            tokens::classify(time) == DataType::Timestamp && tokens::classify(id) == DataType::Int;
+        return fits.then_some((time, id));
     }
     let (name, id) = v.rsplit_once('@')?;
     let numeric = matches!(tokens::classify(id), DataType::Int | DataType::Hex);
@@ -578,6 +590,7 @@ impl Kind {
             Kind::Word => TokenKind::Word,
             Kind::Bracket => TokenKind::Bracket,
             Kind::Angle => TokenKind::Angle,
+            Kind::Location => TokenKind::Location,
             Kind::Quoted => TokenKind::Quoted,
             Kind::Colon => TokenKind::Colon,
             Kind::Sep(b'-') => TokenKind::Dash,
@@ -590,6 +603,7 @@ impl Kind {
             TokenKind::Word => Kind::Word,
             TokenKind::Bracket => Kind::Bracket,
             TokenKind::Angle => Kind::Angle,
+            TokenKind::Location => Kind::Location,
             TokenKind::Quoted => Kind::Quoted,
             TokenKind::Colon => Kind::Colon,
             TokenKind::Dash => Kind::Sep(b'-'),
@@ -1131,6 +1145,11 @@ mod tests {
             split_suffix("RecvWorker:1:Q$R@762"),
             Some(("RecvWorker:1:Q$R", "762"))
         );
+        assert_eq!(
+            split_suffix("2026-12-07T19:00:00.123456 #1234"),
+            Some(("2026-12-07T19:00:00.123456", "1234"))
+        );
+        assert_eq!(split_suffix("issue #12"), None);
         assert_eq!(split_suffix("user@example.com"), None);
         assert_eq!(split_suffix("@762"), None);
     }

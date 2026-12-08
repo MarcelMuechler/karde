@@ -1,0 +1,157 @@
+{
+  "version": 1,
+  "source": {
+    "name": "klog.log",
+    "encoding": "UTF-8"
+  },
+  "schemas": [
+    {
+      "format": "text",
+      "confidence": 1.0,
+      "validation": {
+        "lines": 3,
+        "fit": 1.0
+      },
+      "message": "message",
+      "fields": [
+        {
+          "name": "field_1",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "field_2",
+          "type": "timestamp",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0,
+          "semantic": {
+            "meaning": "timestamp",
+            "confidence": 1.0
+          }
+        },
+        {
+          "name": "field_3",
+          "type": "int",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "field_4",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        },
+        {
+          "name": "message",
+          "type": "string",
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        }
+      ],
+      "parser": {
+        "boundary": {
+          "after": "location",
+          "k": 1
+        },
+        "columns": [
+          {
+            "token": "word",
+            "type": "string",
+            "optional": false,
+            "split": false,
+            "extras_before": 0,
+            "separators": [],
+            "words": 1
+          },
+          {
+            "token": "word",
+            "type": "timestamp",
+            "optional": false,
+            "split": false,
+            "extras_before": 0,
+            "separators": [],
+            "words": 1
+          },
+          {
+            "token": "word",
+            "type": "int",
+            "optional": false,
+            "split": false,
+            "extras_before": 0,
+            "separators": [],
+            "words": 1
+          },
+          {
+            "token": "location",
+            "type": "string",
+            "optional": false,
+            "split": false,
+            "extras_before": 0,
+            "separators": [],
+            "words": 1
+          }
+        ],
+        "extras_after": 0,
+        "trailing": []
+      }
+    }
+  ],
+  "templates": [
+    {
+      "id": 0,
+      "template": "Waiting for caches to sync",
+      "params": [],
+      "names": [],
+      "events": 1,
+      "fingerprint": "ce6506260ea000d8",
+      "structure_fingerprint": "ce6506260ea000d8"
+    },
+    {
+      "id": 1,
+      "template": "Caches are synced for <*> informers",
+      "params": [
+        "int"
+      ],
+      "names": [
+        null
+      ],
+      "events": 1,
+      "fingerprint": "0388e1d9204063b3",
+      "structure_fingerprint": "97718cad2bb58092"
+    },
+    {
+      "id": 2,
+      "template": "Request <*> took <*> ms",
+      "params": [
+        "int",
+        "int"
+      ],
+      "names": [
+        "Request",
+        "took"
+      ],
+      "events": 2,
+      "fingerprint": "d249e3b498c12675",
+      "structure_fingerprint": "d94f9a9c66fcb4e5"
+    },
+    {
+      "id": 3,
+      "template": "Failed to connect to host <*>",
+      "params": [
+        "ipv4"
+      ],
+      "names": [
+        "host"
+      ],
+      "events": 2,
+      "fingerprint": "62f8c80c11c6cd35",
+      "structure_fingerprint": "70548dd0d307d71c"
+    }
+  ]
+}

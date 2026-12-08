@@ -163,6 +163,8 @@ pub enum TokenKind {
     Quoted,
     /// Word ending with `:`, or a lone `:`.
     Colon,
+    /// Source location closing a header, `file.go:12]` (klog/glog, #395).
+    Location,
     /// Lone `-`.
     Dash,
     /// `|`, also without blanks around it.

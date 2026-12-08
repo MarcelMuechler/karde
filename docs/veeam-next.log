@@ -1,0 +1,4 @@
+[02.12.2026 22:00:01] <03> Info     Starting job session 'Backup Job 2'
+[02.12.2026 22:00:04] <03> Info     Processing VM 'srv-sql01' with 4 disks
+[02.12.2026 22:00:09] <15> Warning  Retry 1 of 5 for disk 'srv-sql01_2.vmdk'
+Job session finished with warnings

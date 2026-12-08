@@ -17,7 +17,7 @@ Input may be UTF-8, UTF-16 or Latin-1, plain or gzip/zstd compressed. Lines with
 events.
 
 ```
-loglens inspect app.log [--explain]                      # What is in this file (and why)?
+loglens inspect app.log [--explain]                      # What is in this file (and why, also for raw lines)?
 loglens parse app.log --schema schema.json               # Structured events as JSON Lines on stdout
 loglens parse app.log --params                           # ... with template parameter values per event
 loglens parse other.log --profile schema.json            # Reuse the schema, no discovery
@@ -39,6 +39,8 @@ of the same format can be parsed without discovery, or exported as a regex, a Gr
 (differences to loglens' own parsing are reported as notes).
 For a profile with more than one schema, pass `--schema-id 1` to export the second schema.
 The zero-based index is the same `schema` ID used in JSONL events.
+
+A worked example: [Veeam quickstart](docs/veeam-quickstart.md).
 
 The output contract (event keys, schema document, versioning and compatibility) is documented in
 [`src/output.rs`](src/output.rs).

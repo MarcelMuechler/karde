@@ -65,6 +65,29 @@ jobs:
           test "$("$work/install/bin/loglens" --version)" = "loglens $version"
           "$work/install/bin/loglens" --help
 
+  # Exported VRL programs in a real, pinned Vector (#401). Not a build dependency.
+  vector:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VECTOR_VERSION: "0.63.0"
+      VECTOR_SHA256: f69d412daca83eb4bd7bf561c92202b2ddf29123a8766412866a3d3a9a11f2cf
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Download Vector
+        run: |
+          archive="vector-$VECTOR_VERSION-x86_64-unknown-linux-musl.tar.gz"
+          cd "$RUNNER_TEMP"
+          curl -sSfLO "https://github.com/vectordotdev/vector/releases/download/v$VECTOR_VERSION/$archive"
+          echo "$VECTOR_SHA256  $archive" | sha256sum --check
+          tar -xzf "$archive"
+          echo "VECTOR=$RUNNER_TEMP/vector-x86_64-unknown-linux-musl/bin/vector" >> "$GITHUB_ENV"
+      - run: cargo test --locked --test export vrl_programs_run_in_vector -- --ignored
+
   benchmark:
     runs-on: ubuntu-latest
     timeout-minutes: 30
