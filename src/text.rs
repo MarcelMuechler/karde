@@ -309,6 +309,12 @@ fn split_suffix(v: &str) -> Option<(&str, &str)> {
         let open = inner.rfind('[')?;
         return (open > 0).then(|| (&inner[..open], &inner[open + 1..]));
     }
+    // Ruby Logger's `[time #pid]` (#396).
+    if let Some((time, id)) = v.rsplit_once(" #") {
+        let fits =
+            tokens::classify(time) == DataType::Timestamp && tokens::classify(id) == DataType::Int;
+        return fits.then_some((time, id));
+    }
     let (name, id) = v.rsplit_once('@')?;
     let numeric = matches!(tokens::classify(id), DataType::Int | DataType::Hex);
     (!name.is_empty() && numeric).then_some((name, id))
@@ -1131,6 +1137,11 @@ mod tests {
             split_suffix("RecvWorker:1:Q$R@762"),
             Some(("RecvWorker:1:Q$R", "762"))
         );
+        assert_eq!(
+            split_suffix("2026-12-07T19:00:00.123456 #1234"),
+            Some(("2026-12-07T19:00:00.123456", "1234"))
+        );
+        assert_eq!(split_suffix("issue #12"), None);
         assert_eq!(split_suffix("user@example.com"), None);
         assert_eq!(split_suffix("@762"), None);
     }

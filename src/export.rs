@@ -429,9 +429,9 @@ fn text(
             .collect();
         let name = field(slot);
         let value = if c.split {
-            b.note("name[x] / name@n suffixes are matched approximately");
+            b.note("name[x] / name@n / time #n suffixes are matched approximately");
             let suffix = format!(
-                r"(?:[\[@]{}\]?)?",
+                r"(?:(?:[\[@]| \#){}\]?)?",
                 b.group(&field(slot + 1), r"[0-9A-Za-z_.:-]*")
             );
             match c.token {
