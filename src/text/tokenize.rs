@@ -238,7 +238,7 @@ fn raw_tokens(line: &str) -> impl Iterator<Item = Token> + '_ {
                 let logger = !head.is_empty()
                     && head
                         .bytes()
-                        .all(|c| c.is_ascii_alphanumeric() || b"._".contains(&c));
+                        .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c));
                 if (first && tokens::level(head).is_some()) || (glued && logger) {
                     end = i + n + 1;
                 }
@@ -328,6 +328,8 @@ mod tests {
                 (Word, "x:443"),
             ]
         );
+        // A hyphen is part of a logger name (#397).
+        assert_eq!(toks("ERROR:my-app:boom")[1], (Colon, "my-app"));
         // Only a leading level starts the chain; a glued word without it stays one token.
         assert_eq!(toks("user:root:x y")[0], (Word, "user:root:x"));
         // A comma after a timestamp is punctuation (#176).
