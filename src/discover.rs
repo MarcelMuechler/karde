@@ -596,7 +596,7 @@ impl Events {
         let text = Grouper::text(lines.iter().filter_map(RawLine::text));
         let mut span = first.span;
         span.len = last.span.offset + last.span.len - span.offset;
-        let Some(mut event) = self.select_schema(&text, span, self.parsers.len(), &[]) else {
+        let Some(mut event) = self.select_schema(&text, span, false, &[]) else {
             for line in lines {
                 let event = line.raw_event();
                 self.ready.push_back(Ok((vec![line], event)));
@@ -621,12 +621,18 @@ impl Events {
         &self,
         text: &str,
         span: Span,
-        tries: usize,
+        may_continue: bool,
         active_layouts: &[bool],
     ) -> Option<Event> {
         let mut fallback = None;
-        for (id, parser) in self.parsers.iter().enumerate().take(tries) {
-            if active_layouts.get(id) == Some(&false) {
+        for (id, parser) in self.parsers.iter().enumerate() {
+            let active = active_layouts.get(id);
+            if active == Some(&false)
+                || (may_continue
+                    && id > 0
+                    && !(active == Some(&true)
+                        && format::csv::has_directive(&parser.schema.parser)))
+            {
                 continue;
             }
             let event = parser.parse_event(text, span, id);
@@ -773,7 +779,8 @@ impl Iterator for Events {
                 return Some(Ok((vec![line], event)));
             }
             let text = line.text().filter(|_| !line.truncated());
-            if let Some(directive) = text.and_then(format::csv::directive) {
+            let directive = text.and_then(format::csv::directive);
+            if directive.is_some() || (text.is_none() && format::csv::starts_directive(&line)) {
                 self.active_layouts.clear();
                 self.active_layouts.extend(
                     self.parsers
@@ -781,16 +788,14 @@ impl Iterator for Events {
                         .map(|p| format::csv::matches_directive(&p.schema.parser, directive)),
                 );
             }
-            // A line that may continue the pending event is only tried against the first
-            // schema, so that a further schema (#62) cannot split a stack trace.
-            let continues =
+            // Secondary layouts may split a continuation only when a directive selected them.
+            let may_continue =
                 self.last.is_some() && text.is_some_and(|t| evidence(t) != Evidence::None);
-            let tries = if continues { 1 } else { self.parsers.len() };
             let event = match precomputed {
                 Some(event) => event.schema.is_some().then_some(event),
-                None => {
-                    text.and_then(|t| self.select_schema(t, line.span, tries, &self.active_layouts))
-                }
+                None => text.and_then(|t| {
+                    self.select_schema(t, line.span, may_continue, &self.active_layouts)
+                }),
             };
             let Some(mut event) = event else {
                 // Cap the pending continuation buffer.
@@ -885,6 +890,42 @@ mod tests {
     }
 
     #[test]
+    fn unreadable_csv_declarations_clear_the_previous_layout() {
+        let header = "#Fields: source destination\n";
+        let good = "alpha beta\n";
+        let (structure, _) = run(b"#Fields: source destination\nalpha beta\ngamma delta\n");
+        let oversized = format!("#Fields: {}\n", "x".repeat(DEFAULT_MAX_LINE_LEN));
+        let broken = "#Fields: destination source \u{fffd}\n";
+        let data = format!(
+            "\u{feff}{broken}delta gamma\n{header}{good}{oversized}delta gamma\n{header}{good}"
+        );
+        let invalid = |unit| if unit == 0xfffd { 0xd800 } else { unit };
+        for data in [
+            data.replace('\u{fffd}', "\0")
+                .bytes()
+                .map(|b| if b == 0 { 0xff } else { b })
+                .collect::<Vec<_>>(),
+            data.encode_utf16()
+                .map(invalid)
+                .flat_map(u16::to_le_bytes)
+                .collect(),
+            data.encode_utf16()
+                .map(invalid)
+                .flat_map(u16::to_be_bytes)
+                .collect(),
+        ] {
+            let input = Input::from_reader("t", io::Cursor::new(data)).unwrap();
+            let (_, events) = with_schemas(input, structure.schemas.clone()).unwrap();
+            assert_eq!(
+                events
+                    .map(|item| item.unwrap().1.schema)
+                    .collect::<Vec<_>>(),
+                [None, None, None, Some(0), None, None, None, Some(0)]
+            );
+        }
+    }
+
+    #[test]
     fn a_profile_can_supply_two_declared_csv_layouts() {
         let left = b"#fields\tsource\tdestination\nalpha\tbeta\ngamma\tdelta\n";
         let right = b"#fields\tdestination\tsource\ntheta\tepsilon\nomega\tsigma\n";
@@ -908,6 +949,27 @@ mod tests {
                 Some(0),
                 Some(0)
             ]
+        );
+    }
+
+    #[test]
+    fn a_secondary_declared_csv_layout_accepts_indented_rows() {
+        let left = b"#Fields: source destination\nalpha beta\n";
+        let right = b"#Fields: destination source\ngamma delta\n  epsilon zeta\n";
+        let mut schemas = run(left).0.schemas;
+        schemas.extend(run(right).0.schemas);
+        assert_eq!(schemas.len(), 2);
+        let data = [left.as_slice(), right.as_slice()].concat();
+        let (_, events) = with_schemas(
+            Input::from_reader("t", io::Cursor::new(data)).unwrap(),
+            schemas,
+        )
+        .unwrap();
+        assert_eq!(
+            events
+                .map(|item| item.unwrap().1.schema)
+                .collect::<Vec<_>>(),
+            [None, Some(0), None, Some(1), Some(1)]
         );
     }
 

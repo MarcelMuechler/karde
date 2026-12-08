@@ -111,6 +111,33 @@ impl RawLine {
         })
     }
 
+    /// An ASCII marker can survive an encoding error later in the line.
+    pub(crate) fn starts_with_ascii(&self, marker: &str) -> bool {
+        if self.encoding.is_utf16() {
+            let mut units = self.bytes.as_chunks::<2>().0.iter().peekable();
+            if self.span.offset == 0
+                && units
+                    .peek()
+                    .is_some_and(|pair| self.encoding.unit(**pair) == 0xfeff)
+            {
+                units.next();
+            }
+            return marker.bytes().all(|byte| {
+                units
+                    .next()
+                    .is_some_and(|pair| self.encoding.unit(*pair) == u16::from(byte))
+            });
+        }
+        let bytes = if self.span.offset == 0 && self.encoding == Encoding::Utf8 {
+            self.bytes
+                .strip_prefix(b"\xef\xbb\xbf")
+                .unwrap_or(&self.bytes)
+        } else {
+            &self.bytes
+        };
+        bytes.starts_with(marker.as_bytes())
+    }
+
     /// Event without detected structure; content only via the span.
     pub fn raw_event(&self) -> Event {
         Event {

@@ -9,6 +9,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::{FormatParser, Record};
+use crate::lines::RawLine;
 use crate::model::{DataType, Format, ParserSpec, Value};
 use crate::tokens;
 
@@ -226,13 +227,25 @@ impl Directive<'_> {
     }
 }
 
+const DIRECTIVE_MARKERS: [&str; 2] = ["#Fields:", "#fields\t"];
+
 pub(crate) fn directive(line: &str) -> Option<Directive<'_>> {
-    ["#Fields:", "#fields\t"].into_iter().find_map(|marker| {
+    DIRECTIVE_MARKERS.into_iter().find_map(|marker| {
         Some(Directive {
             marker,
             columns: line.strip_prefix(marker)?.trim(),
         })
     })
+}
+
+pub(crate) fn starts_directive(line: &RawLine) -> bool {
+    DIRECTIVE_MARKERS
+        .into_iter()
+        .any(|marker| line.starts_with_ascii(marker))
+}
+
+pub(crate) fn has_directive(spec: &ParserSpec) -> bool {
+    matches!(spec, ParserSpec::Csv { header: Some(header), .. } if directive(header).is_some())
 }
 
 fn directive_names(body: &str, delimiter: char) -> Vec<&str> {
@@ -244,7 +257,8 @@ fn directive_names(body: &str, delimiter: char) -> Vec<&str> {
     names
 }
 
-pub(crate) fn matches_directive(spec: &ParserSpec, observed: Directive<'_>) -> bool {
+/// An unreadable declaration has no known columns, so no declared layout can claim it.
+pub(crate) fn matches_directive(spec: &ParserSpec, observed: Option<Directive<'_>>) -> bool {
     let ParserSpec::Csv {
         delimiter,
         names,
@@ -256,7 +270,9 @@ pub(crate) fn matches_directive(spec: &ParserSpec, observed: Directive<'_>) -> b
     header
         .as_deref()
         .and_then(directive)
-        .is_none_or(|expected| expected.matches(observed, *delimiter, names))
+        .is_none_or(|expected| {
+            observed.is_some_and(|line| expected.matches(line, *delimiter, names))
+        })
 }
 
 /// Keep data belonging to this layout when the sample contains several declared sections.
