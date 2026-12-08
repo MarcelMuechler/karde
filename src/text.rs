@@ -269,6 +269,23 @@ fn column_boundary(lines: &[(&str, Vec<Token>)]) -> Option<Boundary> {
             last_typed = Some(i);
         }
     }
+    // Stream and tag of a container log (CRI `stdout F`, #408). One letter alone is no
+    // evidence (`A user …`), the pair is. A small file has too few lines to count the stream
+    // as low cardinality, so it may not be in the header yet.
+    let column = |i: usize, either: [&str; 2]| {
+        let n = lines
+            .iter()
+            .filter(|(l, t)| t.get(i).is_some_and(|t| either.contains(&t.value(l))))
+            .count();
+        share(n, lines.len()) >= MIN_SHARE
+    };
+    if header > 0
+        && let Some(stream) = [header - 1, header]
+            .into_iter()
+            .find(|&i| column(i, ["stdout", "stderr"]) && column(i + 1, ["F", "P"]))
+    {
+        header = stream + 2;
+    }
     (header > 0 && typed).then_some(Boundary::Count(header))
 }
 
