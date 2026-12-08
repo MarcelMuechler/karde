@@ -1869,20 +1869,26 @@ mod tests {
     fn profiled_tail_of_an_empty_file_groups_multiline_xml() {
         let path =
             std::env::temp_dir().join(format!("loglens-tail-xml-{}.log", std::process::id()));
-        let golden = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
-        let data = std::fs::read(golden.join("xml-pretty.log")).unwrap();
-        let (st, _) =
-            discover(Input::from_reader("x", std::io::Cursor::new(data.clone())).unwrap())
-                .map(|(st, events)| (st, events.count()))
-                .unwrap();
+        let data = br#"<Events>
+  <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+    <System><EventID>1</EventID></System>
+  </Event>
+  <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+    <System><EventID>2</EventID></System>
+  </Event>
+</Events>
+"#;
+        let (st, _) = run(data);
         std::fs::write(&path, "").unwrap();
-        let (_, mut events) = follow(&path, Some(st.schemas)).unwrap();
+        let (_, events) = follow(&path, Some(st.schemas)).unwrap();
         std::fs::write(&path, data).unwrap();
-        let mut structured = 0;
-        while structured < 2 {
-            let (_, event) = events.next().unwrap().unwrap();
-            structured += usize::from(event.schema.is_some());
-        }
+        assert_eq!(
+            events
+                .take(4)
+                .map(|item| item.unwrap().1.schema)
+                .collect::<Vec<_>>(),
+            [None, Some(0), Some(0), None]
+        );
         std::fs::remove_file(path).unwrap();
     }
 
