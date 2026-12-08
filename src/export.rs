@@ -251,6 +251,8 @@ pub fn export(schema: &Schema, dialect: Dialect) -> Result<Export, String> {
 
 /// VRL: JSON Lines and logfmt have parse functions; every other format is the exported regex.
 fn vrl(schema: &Schema) -> Result<Export, String> {
+    // What else must hold before the parsed object is merged.
+    let mut guard = String::new();
     let (call, mut limitations) = match schema.format {
         Format::JsonLines => (
             "parse_json(.message)".to_string(),
@@ -259,7 +261,16 @@ fn vrl(schema: &Schema) -> Result<Export, String> {
                     .to_string(),
             ],
         ),
-        Format::Logfmt => ("parse_logfmt(.message)".to_string(), Vec::new()),
+        Format::Logfmt => {
+            // VRL also reads bare words and keys with blanks; loglens keeps such lines raw
+            // (#401), so only a line of two or more pairs is merged.
+            let pair = format!(r#"[^ \t="]+=(?:"{QUOTED_BODY}"|[^ \t"]*)"#);
+            guard = format!(r"&& match(string!(.message), r'^[ \t]*{pair}(?:[ \t]+{pair})+[ \t]*$') ");
+            (
+                r#"parse_key_value(.message, whitespace: "strict")"#.to_string(),
+                Vec::new(),
+            )
+        }
         Format::Xml => (
             "parse_xml(.message)".to_string(),
             vec![
@@ -297,7 +308,7 @@ fn vrl(schema: &Schema) -> Result<Export, String> {
         program += &format!("# note: {note}\n");
     }
     program += &format!(
-        "parsed, err = {call}\nif err == null && is_object(parsed) {{\n  . = merge(., object!(parsed))\n}}"
+        "parsed, err = {call}\nif err == null && is_object(parsed) {guard}{{\n  . = merge(., object!(parsed))\n}}"
     );
     Ok(Export {
         pattern: program,

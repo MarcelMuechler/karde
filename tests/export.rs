@@ -262,7 +262,7 @@ fn csv_capture_names_remain_unique_after_normalization() {
 }
 
 /// VRL (#54): parse functions for key-value formats, the exported regex for the others.
-/// Checked by hand with `vector vrl` (Vector 0.62) on the golden files.
+/// [`vrl_programs_run_in_vector`] executes them.
 #[test]
 fn vrl_programs() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
@@ -285,7 +285,7 @@ fn vrl_programs() {
     let logfmt = export(&schema_of("logfmt.log"), Dialect::Vrl)
         .unwrap()
         .pattern;
-    assert!(logfmt.contains("parse_logfmt(.message)"), "{logfmt}");
+    assert!(logfmt.contains("parse_key_value(.message"), "{logfmt}");
 
     let schema = schema_of("text.log");
     let regex = export(&schema, Dialect::Regex).unwrap();
@@ -297,4 +297,77 @@ fn vrl_programs() {
     assert!(vrl.pattern.starts_with("# note: "), "{}", vrl.pattern);
     assert!(vrl.pattern.ends_with("  . = merge(., object!(parsed))\n}"));
     assert_eq!(vrl.limitations, regex.limitations);
+}
+
+/// Exported programs in a real Vector (#401). Opt-in, CI runs it with a pinned release:
+/// `VECTOR=/path/to/vector cargo test --test export -- --ignored`
+#[test]
+#[ignore = "needs a Vector binary in $VECTOR"]
+fn vrl_programs_run_in_vector() {
+    let vector = std::env::var("VECTOR").expect("$VECTOR names the Vector binary");
+    let dir = std::env::temp_dir().join(format!("loglens-vrl-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let run = |log: &str, lines: &[&str]| -> Vec<serde_json::Value> {
+        let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
+        let input = Input::from_reader("x", File::open(golden.join(log)).unwrap()).unwrap();
+        let schema = discover(input).unwrap().0.schemas.remove(0);
+        let program = dir.join(format!("{log}.vrl"));
+        let events = dir.join(format!("{log}.in"));
+        std::fs::write(&program, export(&schema, Dialect::Vrl).unwrap().pattern).unwrap();
+        let input: String = lines
+            .iter()
+            .map(|line| format!("{}\n", serde_json::json!({ "message": line })))
+            .collect();
+        std::fs::write(&events, input).unwrap();
+        let output = std::process::Command::new(&vector)
+            .args(["vrl", "--quiet", "--print-object", "--program"])
+            .arg(&program)
+            .arg("--input")
+            .arg(&events)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(output.status.success(), "{log}: {stdout}");
+        // Vector logs its own start-up line to stdout.
+        let events: Vec<serde_json::Value> = stdout
+            .lines()
+            .filter(|line| line.starts_with('{'))
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(events.len(), lines.len(), "{log}: {stdout}");
+        events
+    };
+    let unchanged = |event: &serde_json::Value, line: &str| {
+        assert_eq!(*event, serde_json::json!({ "message": line }));
+    };
+
+    let line = r#"{"level":"info","msg":"server started","port":8080}"#;
+    let events = run("jsonl.log", &[line, "@@ nonsense"]);
+    assert_eq!(events[0]["msg"], "server started");
+    assert_eq!(events[0]["port"], 8080);
+    unchanged(&events[1], "@@ nonsense");
+
+    let line = r#"level=warn msg="slow \"GET /api\"" user= port=8080"#;
+    let raw = [
+        "@@ nonsense",
+        "INFO user=bob action=login",
+        "a=1 b=2 trailing",
+        "a=1",
+    ];
+    let events = run("logfmt.log", &[&[line][..], &raw].concat());
+    assert_eq!(events[0]["msg"], r#"slow "GET /api""#);
+    assert_eq!(events[0]["user"], "");
+    assert_eq!(events[0]["port"], "8080");
+    for (event, line) in events[1..].iter().zip(raw) {
+        unchanged(event, line);
+    }
+
+    let line = "2026-11-24 20:01:01 host sshd[123]: Accepted publickey for bob";
+    let events = run("text.log", &[line, "@@ nonsense"]);
+    assert_eq!(events[0]["field_1"], "2026-11-24 20:01:01");
+    assert_eq!(events[0]["field_3"], "sshd");
+    assert_eq!(events[0]["field_4"], "123");
+    assert_eq!(events[0]["message"], "Accepted publickey for bob");
+    unchanged(&events[1], "@@ nonsense");
+    std::fs::remove_dir_all(&dir).unwrap();
 }
