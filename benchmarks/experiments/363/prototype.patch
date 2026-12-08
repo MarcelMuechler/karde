@@ -1,0 +1,59 @@
+diff --git a/src/discover.rs b/src/discover.rs
+index bf35d0a..90b65e9 100644
+--- a/src/discover.rs
++++ b/src/discover.rs
+@@ -199,0 +200,2 @@ fn profile_events(
++    let json_local = matches!(grouping, Grouping::Detect)
++        && matches!(parsers.as_slice(), [p] if p.schema.format == Format::JsonLines);
+@@ -218 +220,2 @@ fn profile_events(
+-    let events = Events::new(parsers, lines, grouper, Explanation::default());
++    let mut events = Events::new(parsers, lines, grouper, Explanation::default());
++    events.json_local = json_local && grouper.is_none();
+@@ -277,0 +281 @@ pub struct Events {
++    json_local: bool,
+@@ -494,0 +499 @@ impl Events {
++            json_local: false,
+@@ -763,2 +768,20 @@ impl Iterator for Events {
+-                self.group(line);
+-                continue;
++                let restart = self.json_local
++                    && !self.record.is_empty()
++                    && record_line(&line)
++                        .is_some_and(|(text, _)| text.trim_start().starts_with('{'))
++                    && {
++                        let prefix = self.record.iter().filter_map(RawLine::text);
++                        let combined = prefix.chain(line.text()).collect::<Vec<_>>().join("\n");
++                        serde_json::from_str::<serde_core::de::IgnoredAny>(&combined)
++                            .is_err_and(|e| !e.is_eof())
++                    };
++                if restart {
++                    self.unfinished();
++                    self.grouper = None;
++                } else {
++                    self.group(line);
++                    if self.json_local && self.grouper.is_some_and(|g| !g.is_open()) {
++                        self.grouper = None;
++                    }
++                    continue;
++                }
+@@ -795,0 +819,11 @@ impl Iterator for Events {
++                if self.json_local
++                    && let Some(text) = text
++                    && text.trim_start().starts_with('{')
++                    && let Some(g) = Grouper::detect(&[text], |_| true)
++                    && g.syntax == Syntax::Json
++                {
++                    self.flush();
++                    self.grouper = Some(g);
++                    self.group(line);
++                    continue;
++                }
+diff --git a/src/records.rs b/src/records.rs
+index 9a03461..e939a00 100644
+--- a/src/records.rs
++++ b/src/records.rs
+@@ -163,0 +164,4 @@ impl Grouper {
++    pub(crate) fn is_open(&self) -> bool {
++        self.depth > self.base
++    }
++
