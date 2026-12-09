@@ -4,7 +4,7 @@ use std::fs;
 use std::ops::Range;
 use std::path::Path;
 
-use loglens::drain;
+use karde::drain;
 
 use super::groups;
 

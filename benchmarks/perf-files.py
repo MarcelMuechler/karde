@@ -149,13 +149,13 @@ def main():
 
     root = Path(__file__).resolve().parents[1]
     build = [
-        "cargo", "build", "--release", "--locked", "--bin", "loglens", "--message-format=json",
+        "cargo", "build", "--release", "--locked", "--bin", "karde", "--message-format=json",
     ]
     messages = subprocess.check_output(build, cwd=root, timeout=args.timeout)
     binary = next(
         artifact["executable"] for artifact in map(json.loads, messages.splitlines())
         if artifact.get("reason") == "compiler-artifact" and artifact.get("executable")
-        and artifact["target"]["kind"] == ["bin"] and artifact["target"]["name"] == "loglens"
+        and artifact["target"]["kind"] == ["bin"] and artifact["target"]["name"] == "karde"
     )
     cpu_info = Path("/proc/cpuinfo").read_text()
     cpu_model = re.search(r"^model name\s*:\s*(.+)", cpu_info, re.MULTILINE)
@@ -178,7 +178,7 @@ def main():
     }
 
     signal.signal(signal.SIGALRM, expired)
-    with tempfile.TemporaryDirectory(prefix="loglens-perf-", dir=directory) as work:
+    with tempfile.TemporaryDirectory(prefix="karde-perf-", dir=directory) as work:
         path = Path(work) / "events.log"
         usage_path = path.with_suffix(".usage")
         for workload in ("stable", "high-cardinality"):

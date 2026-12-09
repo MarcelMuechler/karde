@@ -1,11 +1,11 @@
-# loglens
+# karde
 
 Rust library and CLI for automatic structure discovery in arbitrary text-based log files.
 Goal: file in, structured events + schema out, with zero configuration.
 
-**Scope:** loglens *discovers structure* (format, fields, types, templates) and produces structured
+**Scope:** karde *discovers structure* (format, fields, types, templates) and produces structured
 events. Anything that draws conclusions from already structured data (statistics, anomalies,
-comparison, correlation) belongs to the future project **loganalyze**. GUI/search belong to the viewer.
+comparison, correlation) belongs to the future project **karde-analyze**. GUI/search belong to the viewer (**karde-view**).
 Binary formats (EVTX, binary journald), log shipping and embedding VRL are explicitly out of scope.
 
 ## Workflow

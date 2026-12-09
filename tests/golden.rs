@@ -7,11 +7,11 @@
 use std::fs::{self, File};
 use std::path::Path;
 
-use loglens::discover::discover;
-use loglens::input::Input;
-use loglens::output;
+use karde::discover::discover;
+use karde::input::Input;
+use karde::output;
 
-/// Events and schema exactly as `loglens parse` writes them.
+/// Events and schema exactly as `karde parse` writes them.
 fn render(path: &Path) -> (String, String) {
     // The file name, not the path, so the output is the same on every OS.
     let name = path.file_name().unwrap().to_str().unwrap();
@@ -64,9 +64,9 @@ fn schema_is_a_profile() {
         }
         let (jsonl, schema) = render(&path);
         let doc: serde_json::Value = serde_json::from_str(&schema).unwrap();
-        let schema = loglens::profile::read(&doc).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+        let schema = karde::profile::read(&doc).unwrap_or_else(|e| panic!("{path:?}: {e}"));
         let input = Input::from_reader("x", File::open(&path).unwrap()).unwrap();
-        let (structure, mut events) = loglens::discover::with_schema(input, schema).unwrap();
+        let (structure, mut events) = karde::discover::with_schema(input, schema).unwrap();
         let mut again = Vec::new();
         output::write_events(&mut again, &structure, &mut events, None).unwrap();
         assert_eq!(String::from_utf8(again).unwrap(), jsonl, "{path:?}");
@@ -96,9 +96,9 @@ fn corrected_profile() {
     pid["source"] = "field_4".into();
     *fields = vec![time, origin, pid, message];
 
-    let schema = loglens::profile::read(&doc).unwrap();
+    let schema = karde::profile::read(&doc).unwrap();
     let input = Input::from_reader("x", File::open(&path).unwrap()).unwrap();
-    let (structure, mut events) = loglens::discover::with_schema(input, schema).unwrap();
+    let (structure, mut events) = karde::discover::with_schema(input, schema).unwrap();
     let mut out = Vec::new();
     output::write_events(&mut out, &structure, &mut events, None).unwrap();
     let lines: Vec<serde_json::Value> = String::from_utf8(out)
@@ -118,7 +118,7 @@ fn corrected_profile() {
     let again = output::schema(&structure);
     assert_eq!(again["schemas"][0]["fields"][1]["join"], "/");
     assert_eq!(
-        loglens::profile::read(&again).unwrap().fields,
+        karde::profile::read(&again).unwrap().fields,
         structure.schemas[0].fields
     );
 }

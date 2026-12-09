@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use loglens::model::Value;
+use karde::model::Value;
 
 use super::{norm, norm_field, offered, parts, run};
 

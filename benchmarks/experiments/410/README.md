@@ -7,7 +7,7 @@ padding. Scopes have an additional marker. The formatter can also write a
 timestamp, ANSI level colors or the entire event on one line.
 [SimpleConsoleFormatter at .NET v10.0.0](https://github.com/dotnet/runtime/blob/v10.0.0/src/libraries/Microsoft.Extensions.Logging.Console/src/SimpleConsoleFormatter.cs)
 
-| Generated case | Current Loglens result |
+| Generated case | Current Karde result |
 | --- | --- |
 | Default, ANSI and timestamp | Three events. The category with its ID is the message field. The rendered message is in continuation. |
 | Single line | Three events. Each message field contains the category, ID and rendered message. |
@@ -58,14 +58,14 @@ docker run --rm --network none --user "$(id -u):$(id -g)" \
     cmp exception.log text.log
     cmp scope.log arrow.log
   '
-cargo build --locked --release --bin loglens
+cargo build --locked --release --bin karde
 for mode in default multiline single; do
-  target/release/loglens parse "$work/$mode.log" --params \
+  target/release/karde parse "$work/$mode.log" --params \
     --schema "$work/$mode.schema.json" > "$work/$mode.jsonl"
-  target/release/loglens parse "$work/$mode.log" --params \
+  target/release/karde parse "$work/$mode.log" --params \
     --profile "$work/$mode.schema.json" > "$work/$mode.replay.jsonl"
   cmp "$work/$mode.jsonl" "$work/$mode.replay.jsonl"
 done
-target/release/loglens export "$work/default.schema.json" --format regex
-target/release/loglens export "$work/default.schema.json" --format grok
+target/release/karde export "$work/default.schema.json" --format regex
+target/release/karde export "$work/default.schema.json" --format grok
 ```

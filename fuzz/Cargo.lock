@@ -114,6 +114,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "karde"
+version = "0.3.0"
+dependencies = [
+ "flate2",
+ "libc",
+ "memchr",
+ "quick-xml",
+ "ruzstd",
+ "same-file",
+ "serde_core",
+ "serde_json",
+]
+
+[[package]]
+name = "karde-fuzz"
+version = "0.0.0"
+dependencies = [
+ "karde",
+ "libfuzzer-sys",
+ "serde_json",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -127,29 +150,6 @@ checksum = "a9fd2f41a1cba099f79a0b6b6c35656cf7c03351a7bae8ff0f28f25270f929d2"
 dependencies = [
  "arbitrary",
  "cc",
-]
-
-[[package]]
-name = "loglens-fuzz"
-version = "0.0.0"
-dependencies = [
- "libfuzzer-sys",
- "loglens-rs",
- "serde_json",
-]
-
-[[package]]
-name = "loglens-rs"
-version = "0.3.0"
-dependencies = [
- "flate2",
- "libc",
- "memchr",
- "quick-xml",
- "ruzstd",
- "same-file",
- "serde_core",
- "serde_json",
 ]
 
 [[package]]

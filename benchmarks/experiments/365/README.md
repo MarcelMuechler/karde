@@ -1,7 +1,7 @@
 # Bounded multiline CSV with a saved profile (#365)
 
 The experiment uses a saved four-column comma-delimited profile and the existing
-Loglens CSV parser. For a row that fails to parse, the prototype checks whether
+Karde CSV parser. For a row that fails to parse, the prototype checks whether
 the first physical line ends inside a quoted field. It buffers up to 1,000
 lines and 1 MiB of line content. It passes the original UTF-8 byte slice,
 including the intervening LF or CRLF, to the CSV parser.
@@ -41,7 +41,7 @@ directory.
 work=$(mktemp -d)
 printf '%s\n' 'date-time,connector-id,sequence-number,context' \
   '1,a,6,seed' '2,b,7,seed' '3,a,8,seed' > "$work/seed.log"
-cargo run --locked --release --bin loglens -- parse "$work/seed.log" \
+cargo run --locked --release --bin karde -- parse "$work/seed.log" \
   --schema "$work/profile.json" >/dev/null
 cp "$experiment/csv_grouping.rs" examples/csv_grouping.rs
 cargo run --locked --release --example csv_grouping -- "$work/profile.json"

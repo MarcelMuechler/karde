@@ -1,6 +1,6 @@
 # Coverage-guided fuzzing (#310), run by hand before releases: fuzz/README.md.
 [package]
-name = "loglens-fuzz"
+name = "karde-fuzz"
 version = "0.0.0"
 edition = "2024"
 publish = false
@@ -10,7 +10,7 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
-loglens = { package = "loglens-rs", path = ".." }
+karde = { path = ".." }
 serde_json = "1"
 
 [[bin]]

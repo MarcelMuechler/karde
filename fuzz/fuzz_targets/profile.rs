@@ -5,10 +5,10 @@
 use std::io::Cursor;
 
 use libfuzzer_sys::fuzz_target;
-use loglens::discover::with_schemas;
-use loglens::export::{Dialect, export};
-use loglens::input::Input;
-use loglens::{output, profile};
+use karde::discover::with_schemas;
+use karde::export::{Dialect, export};
+use karde::input::Input;
+use karde::{output, profile};
 
 fuzz_target!(|data: &[u8]| {
     let split = data.iter().position(|&b| b == 0).unwrap_or(data.len());

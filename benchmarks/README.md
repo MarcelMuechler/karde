@@ -34,7 +34,7 @@ list a subset of the expected header values.
 `journald`, `pgbouncer`, `unreal`, `compose`, `cbs`, `zap`, `logcat`, `pylogging`, `dmesg`, `tomcat`, `prettyjson` and `log4jxml` are
 modeled on real logs of the holdout sweep (#181): each guards defects found there (#159–#180).
 They are generated, not copied, so no private data is committed; their truth comes from the
-generator, not from loglens' output.
+generator, not from karde's output.
 
 ## Quality: parameter spans
 
@@ -90,7 +90,7 @@ and commit the new baseline together with the change.
 ### Machine-readable quality results
 
 ```sh
-cargo run --locked --release --example benchmark -- --check --json /tmp/loglens-quality.json
+cargo run --locked --release --example benchmark -- --check --json /tmp/karde-quality.json
 ```
 
 The JSON report keeps the console tables and adds unrounded scores, baseline values and deltas.
@@ -107,13 +107,13 @@ that score with the baseline read by the same run.
 ### Known deviations from the ground truth
 
 - **Proxifier FA ≈ 0.82 by design:** the ground truth treats `chrome.exe *64` as one program
-  name; loglens makes `*64` a separate optional field. Separate fields can be joined downstream,
+  name; karde makes `*64` a separate optional field. Separate fields can be joined downstream,
   a wrongly merged field cannot be split again.
 - **OpenSSH FP = 0.75:** the process name (`sshd` of `sshd[24200]`) is a field in the line but
   no ground-truth column, so it counts as an extra field.
 - **Zookeeper FA/FR ≈ 0.67, FP = 0.75:** the ground truth splits
   `QuorumPeer[myid=1]/0:0:0:0:0:0:0:0:2181:FastLeaderElection` into node and component at the
-  last `:`; loglens keeps it as one field, as `:` also occurs inside the node.
+  last `:`; karde keeps it as one field, as `:` also occurs inside the node.
 
 ## Quality: Loghub-2.0 messages without header
 
@@ -161,8 +161,8 @@ checked in CI because shared runners are too noisy.
 On Linux with Python 3 and GNU time, run the file benchmark from the checkout:
 
 ```sh
-python3 benchmarks/perf-files.py --sizes-mib 1 --repetitions 1 > /tmp/loglens-smoke.json
-python3 benchmarks/perf-files.py --directory ./target > /tmp/loglens-files.json
+python3 benchmarks/perf-files.py --sizes-mib 1 --repetitions 1 > /tmp/karde-smoke.json
+python3 benchmarks/perf-files.py --directory ./target > /tmp/karde-files.json
 ```
 
 The driver builds the locked release CLI. By default it measures 10 MiB, 100 MiB and 1 GiB

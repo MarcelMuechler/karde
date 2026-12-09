@@ -75,12 +75,12 @@ jobs:
           version=${pkgid##*#}
           version=${version##*@}
           test "$GITHUB_REF_NAME" = "v$version"
-          binary="target/${{ matrix.target }}/release/loglens${{ matrix.ext }}"
+          binary="target/${{ matrix.target }}/release/karde${{ matrix.ext }}"
           if [[ "$RUNNER_ARCH" = "${{ matrix.arch }}" ]]; then
-            test "$("$binary" --version | tr -d '\r')" = "loglens $version"
+            test "$("$binary" --version | tr -d '\r')" = "karde $version"
             "$binary" --help >/dev/null
           fi
-          name="loglens-${GITHUB_REF_NAME}-${{ matrix.target }}${{ matrix.ext }}"
+          name="karde-${GITHUB_REF_NAME}-${{ matrix.target }}${{ matrix.ext }}"
           cp "$binary" "$name"
           test "$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
           gh release upload "$GITHUB_REF_NAME" "$name" --repo "$GITHUB_REPOSITORY" --clobber
@@ -95,7 +95,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          prefix="loglens-$GITHUB_REF_NAME"
+          prefix="karde-$GITHUB_REF_NAME"
           names=(
             "$prefix-aarch64-apple-darwin"
             "$prefix-x86_64-pc-windows-msvc.exe"

@@ -50,18 +50,18 @@ workloads, validates source spans and runs the timings.
 ```sh
 work=$(mktemp -d)
 cp "$experiment/perf.rs" examples/grouping_perf.rs
-cargo build --locked --release --bin loglens --example grouping_perf
-cp target/release/loglens "$work/control"
+cargo build --locked --release --bin karde --example grouping_perf
+cp target/release/karde "$work/control"
 cp target/release/examples/grouping_perf "$work/bench-control"
 
 git apply --unidiff-zero "$experiment/prototype.patch"
-cargo build --locked --release --bin loglens --example grouping_perf
-cp target/release/loglens "$work/local"
+cargo build --locked --release --bin karde --example grouping_perf
+cp target/release/karde "$work/local"
 cp target/release/examples/grouping_perf "$work/bench-local"
 
 sed -i '/let restart = self.json_local/,/};/c\                let restart = false;' src/discover.rs
-cargo build --locked --release --bin loglens --example grouping_perf
-cp target/release/loglens "$work/depth"
+cargo build --locked --release --bin karde --example grouping_perf
+cp target/release/karde "$work/depth"
 cp target/release/examples/grouping_perf "$work/bench-depth"
 
 python3 "$experiment/check.py" "$work"

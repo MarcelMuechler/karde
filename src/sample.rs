@@ -271,7 +271,7 @@ mod tests {
     #[test]
     fn regular_file_is_sampled_from_start_middle_and_end() {
         let n = 3 * SAMPLE_LINES;
-        let path = std::env::temp_dir().join(format!("loglens-sample-{}.log", std::process::id()));
+        let path = std::env::temp_dir().join(format!("karde-sample-{}.log", std::process::id()));
         File::create(&path)
             .unwrap()
             .write_all(numbered(n).as_bytes())
@@ -298,7 +298,7 @@ mod tests {
     fn short_regular_file_has_no_overlapping_regions() {
         // Fewer lines than the head budget: the head reaches the end, nothing is sampled twice.
         let path =
-            std::env::temp_dir().join(format!("loglens-sample-short-{}.log", std::process::id()));
+            std::env::temp_dir().join(format!("karde-sample-short-{}.log", std::process::id()));
         File::create(&path)
             .unwrap()
             .write_all(numbered(100).as_bytes())
@@ -311,7 +311,7 @@ mod tests {
     #[test]
     fn file_sampling_and_replay_stay_on_the_opened_file() {
         let root =
-            std::env::temp_dir().join(format!("loglens-sample-rotated-{}", std::process::id()));
+            std::env::temp_dir().join(format!("karde-sample-rotated-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         let path = root.join("active.log");
         let retired = root.join("rotated.log");
@@ -338,10 +338,8 @@ mod tests {
 
     #[test]
     fn sample_region_skips_only_a_partial_line() {
-        let path = std::env::temp_dir().join(format!(
-            "loglens-sample-boundary-{}.log",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("karde-sample-boundary-{}.log", std::process::id()));
         let source = "one\r\n\u{feff}two\r\nthree\n";
         for encoding in [Encoding::Utf8, Encoding::Utf16Le, Encoding::Utf16Be] {
             let bytes: Vec<_> = match encoding {

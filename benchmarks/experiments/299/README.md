@@ -1,11 +1,11 @@
 # Issue #299 — span-preserving lexical representation
 
 **Decision:** decline the eager shared representation. Continue targeted work under
-[#98](https://github.com/MarcelMuechler/loglens/issues/98). The prototype delivered identical
+[#98](https://github.com/MarcelMuechler/karde/issues/98). The prototype delivered identical
 quality and reduced median Loghub throughput by 3.8%. It leaves the standalone quoted-value
 boundary unresolved. A future alignment experiment under #98 should measure grouping as well as
 exact spans, especially on the OpenStack and Mac cases identified in
-[#301](https://github.com/MarcelMuechler/loglens/issues/301).
+[#301](https://github.com/MarcelMuechler/karde/issues/301).
 
 ## Comparison
 
@@ -44,7 +44,7 @@ literals. Both variants recovered 24 of 27 annotated ranges from 30 predictions.
 standalone quoted paths each became two ranges instead of one. The stable controls yielded zero
 predictions. The fixture has seven groups of three messages and provides a focused comparison.
 
-On a local systemd journal export from the current boot, `loglens parse --params` emitted
+On a local systemd journal export from the current boot, `karde parse --params` emitted
 10,000 byte-identical JSONL events in both variants. This is a differential check on real data,
 with no manual ground truth. The local export can contain private data and stays local.
 
@@ -63,8 +63,8 @@ the two JSON reports' `tables` arrays. Choose a different output path per varian
 
 ```sh
 cargo test --locked
-cargo run --locked --release --example benchmark -- --check --json /tmp/loglens-quality.json
-cargo build --locked --release --examples --bin loglens
+cargo run --locked --release --example benchmark -- --check --json /tmp/karde-quality.json
+cargo build --locked --release --examples --bin karde
 target/release/examples/perf
 ```
 
@@ -82,4 +82,4 @@ cargo run --locked --release --example lexical_replay -- \
 
 To repeat the real-data differential, export once with
 `journalctl -b -o short-iso --no-pager -n 10000 --quiet`. Feed the same file to both binaries
-with `loglens parse --params <file>` and compare the JSONL with `cmp`.
+with `karde parse --params <file>` and compare the JSONL with `cmp`.

@@ -1,4 +1,4 @@
-//! loglens: automatic structure discovery for text-based log files.
+//! karde: automatic structure discovery for text-based log files.
 pub mod discover;
 pub mod drain;
 pub mod export;

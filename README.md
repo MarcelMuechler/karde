@@ -1,10 +1,10 @@
-# loglens
+# karde
 
 Automatic structure discovery for arbitrary text-based log files – with zero configuration.
 
 The event and profile formats follow a versioned output contract.
 
-Give loglens a log file. It detects format, fields, data types and recurring message templates and
+Give karde a log file. It detects format, fields, data types and recurring message templates and
 emits structured events together with a schema. Every detection carries a confidence; anything not
 reliably recognized is preserved unchanged as raw text.
 
@@ -17,26 +17,26 @@ Input may be UTF-8, UTF-16 or Latin-1, plain or gzip/zstd compressed. Lines with
 events.
 
 ```
-loglens inspect app.log [--explain]                      # What is in this file (and why, also for raw lines)?
-loglens parse app.log --schema schema.json               # Structured events as JSON Lines on stdout
-loglens parse app.log --params                           # ... with template parameter values per event
-loglens parse other.log --profile schema.json            # Reuse the schema, no discovery
-loglens tail app.log                                     # Like parse, then follows appended lines
-loglens export schema.json --format regex|grok|vrl       # The parser for other tools
+karde inspect app.log [--explain]                      # What is in this file (and why, also for raw lines)?
+karde parse app.log --schema schema.json               # Structured events as JSON Lines on stdout
+karde parse app.log --params                           # ... with template parameter values per event
+karde parse other.log --profile schema.json            # Reuse the schema, no discovery
+karde tail app.log                                     # Like parse, then follows appended lines
+karde export schema.json --format regex|grok|vrl       # The parser for other tools
 ```
 
 Parameter extraction with `--params` reads a regular file twice. Both passes use the same open
-file. If its size or modification time changes during extraction, loglens reports an error and
+file. If its size or modification time changes during extraction, karde reports an error and
 skips writing the schema.
 
-Use `loglens tail app.log --follow-name` to follow an uncompressed log across rotation.
+Use `karde tail app.log --follow-name` to follow an uncompressed log across rotation.
 The source format and encoding should stay consistent. Each replacement or observed truncation
 increments `generation` and restarts line numbers and byte offsets. Truncation is observable
 when the file shrinks below the read position before it grows again.
 
 The schema document is also a profile: it holds a declarative description of the parser, so files
 of the same format can be parsed without discovery, or exported as a regex, a Grok pattern or a Vector (VRL) program
-(differences to loglens' own parsing are reported as notes).
+(differences to karde's own parsing are reported as notes).
 For a profile with more than one schema, pass `--schema-id 1` to export the second schema.
 The zero-based index is the same `schema` ID used in JSONL events.
 
@@ -54,18 +54,18 @@ schema stay raw.
 
 Detected fields can be corrected in the profile: change `name` or `type`, or say where a value
 comes from with `"source"` — another key (rename), a list of keys with `"join": " "` (merge), or a key
-with `"split": " ", "part": 1` (split). Loglens applies these corrections when parsing with the
+with `"split": " ", "part": 1` (split). Karde applies these corrections when parsing with the
 profile. Export notes identify corrections that the consuming tool needs to apply.
 
 ## Installation
 
 ```
-cargo install loglens-rs        # installs the `loglens` binary
+cargo install karde        # installs the `karde` binary
 ```
 
 Or download a binary for Linux, macOS or Windows from the
-[releases](https://github.com/MarcelMuechler/loglens/releases). As a library, depend on
-`loglens-rs` and `use loglens::…`.
+[releases](https://github.com/MarcelMuechler/karde/releases). As a library, depend on
+`karde` and `use karde::…`.
 
 When a release includes `SHA256SUMS`, download it alongside the binaries and verify them
 with `sha256sum --check SHA256SUMS`.
@@ -74,11 +74,11 @@ with `sha256sum --check SHA256SUMS`.
 
 | Part | Responsibility |
 |---|---|
-| **loglens** (this repo) | Discover structure: format, fields, types, templates, multiline events |
-| loganalyze (planned) | Evaluate structured events: statistics, anomalies, comparison, correlation |
-| Viewer (planned) | GUI, timeline, search |
+| **karde** (this repo) | Discover structure: format, fields, types, templates, multiline events |
+| karde-analyze (planned) | Evaluate structured events: statistics, anomalies, comparison, correlation |
+| karde-view (planned) | GUI, timeline, search |
 
-Not part of loglens: binary formats (EVTX, binary journald – use text exports such as
+Not part of karde: binary formats (EVTX, binary journald – use text exports such as
 `journalctl -o json`), log shipping and collector features.
 
 ## Development
