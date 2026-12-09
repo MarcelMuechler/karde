@@ -159,9 +159,7 @@ impl Events {
     pub fn explanation(&self) -> &Explanation {
         &self.explanation
     }
-}
 
-impl Events {
     /// Resolves the pending block: merged into `last` with enough evidence, else raw events.
     fn flush(&mut self) {
         self.block_bytes = 0;
@@ -182,9 +180,7 @@ impl Events {
             self.ready.push_back(Ok((vec![line], event)));
         }
     }
-}
 
-impl Events {
     /// A line of pretty-printed JSON (#182): records become one event each, spanning their
     /// lines; only the first line is returned, the fields hold the content.
     fn group(&mut self, line: RawLine) {
@@ -234,6 +230,48 @@ impl Events {
             let e = l.raw_event();
             self.ready.push_back(Ok((vec![l], e)));
         }
+    }
+
+    fn parse_line(&mut self, line: RawLine, precomputed: Option<Event>) {
+        let text = line.text().filter(|_| !line.truncated());
+        let directive = text.and_then(format::csv::directive);
+        if directive.is_some() || (text.is_none() && format::csv::starts_directive(&line)) {
+            self.active_layouts.clear();
+            self.active_layouts.extend(
+                self.parsers
+                    .iter()
+                    .map(|p| format::csv::matches_directive(&p.schema.parser, directive)),
+            );
+        }
+        // Secondary layouts may split a continuation only when a directive selected them.
+        // For a declared CSV layout, indentation is part of the row syntax.
+        let may_continue = self.last.as_ref().is_some_and(|(_, event)| {
+            event
+                .schema
+                .is_some_and(|id| !format::csv::has_directive(&self.parsers[id].schema.parser))
+        }) && text.is_some_and(|t| evidence(t) != Evidence::None);
+        let event = match precomputed {
+            Some(event) => event.schema.is_some().then_some(event),
+            None => text
+                .and_then(|t| self.select_schema(t, line.span, may_continue, &self.active_layouts)),
+        };
+        let Some(mut event) = event else {
+            // Cap the pending continuation buffer.
+            let room = self.block.len() < MAX_RECORD_LINES
+                && self.block_bytes + line.bytes.len() <= MAX_RECORD_BYTES;
+            if room && may_continue {
+                self.block_bytes += line.bytes.len();
+                self.block.push(line);
+            } else {
+                self.flush();
+                let event = line.raw_event();
+                self.ready.push_back(Ok((vec![line], event)));
+            }
+            return;
+        };
+        self.mine_message(&mut event);
+        self.flush();
+        self.last = Some((vec![line], event));
     }
 
     /// The event of a text under the first schema that fits it (exactly if possible, #91).
@@ -398,46 +436,7 @@ impl Iterator for Events {
                     .and_then(|t| self.drain.add(t));
                 return Some(Ok((vec![line], event)));
             }
-            let text = line.text().filter(|_| !line.truncated());
-            let directive = text.and_then(format::csv::directive);
-            if directive.is_some() || (text.is_none() && format::csv::starts_directive(&line)) {
-                self.active_layouts.clear();
-                self.active_layouts.extend(
-                    self.parsers
-                        .iter()
-                        .map(|p| format::csv::matches_directive(&p.schema.parser, directive)),
-                );
-            }
-            // Secondary layouts may split a continuation only when a directive selected them.
-            // For a declared CSV layout, indentation is part of the row syntax.
-            let may_continue = self.last.as_ref().is_some_and(|(_, event)| {
-                event
-                    .schema
-                    .is_some_and(|id| !format::csv::has_directive(&self.parsers[id].schema.parser))
-            }) && text.is_some_and(|t| evidence(t) != Evidence::None);
-            let event = match precomputed {
-                Some(event) => event.schema.is_some().then_some(event),
-                None => text.and_then(|t| {
-                    self.select_schema(t, line.span, may_continue, &self.active_layouts)
-                }),
-            };
-            let Some(mut event) = event else {
-                // Cap the pending continuation buffer.
-                let room = self.block.len() < MAX_RECORD_LINES
-                    && self.block_bytes + line.bytes.len() <= MAX_RECORD_BYTES;
-                if room && may_continue {
-                    self.block_bytes += line.bytes.len();
-                    self.block.push(line);
-                } else {
-                    self.flush();
-                    let event = line.raw_event();
-                    self.ready.push_back(Ok((vec![line], event)));
-                }
-                continue;
-            };
-            self.mine_message(&mut event);
-            self.flush();
-            self.last = Some((vec![line], event));
+            self.parse_line(line, precomputed);
         }
         self.ready.pop_front()
     }
