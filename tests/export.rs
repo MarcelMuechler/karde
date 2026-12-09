@@ -8,7 +8,7 @@ use std::path::Path;
 use karde::discover::discover;
 use karde::export::{Dialect, export};
 use karde::input::Input;
-use karde::model::{FieldSource, Value};
+use karde::model::{FieldSource, ParserSpec, Value};
 use regex::Regex;
 
 /// Share of structured events whose line the pattern splits into the same field values.
@@ -302,6 +302,19 @@ fn vrl_programs() {
     assert!(vrl.pattern.starts_with("# note: "), "{}", vrl.pattern);
     assert!(vrl.pattern.ends_with("  . = merge(., object!(parsed))\n}"));
     assert_eq!(vrl.limitations, regex.limitations);
+}
+
+#[test]
+fn every_dialect_rejects_an_invalid_parser_description() {
+    let input = Input::from_reader("x", &include_bytes!("golden/text.log")[..]).unwrap();
+    let mut schema = discover(input).unwrap().0.schemas.remove(0);
+    schema.parser = ParserSpec::Fixed;
+    for dialect in [Dialect::Regex, Dialect::Grok, Dialect::Vrl] {
+        assert_eq!(
+            export(&schema, dialect).unwrap_err(),
+            "the profile's parser description does not fit its format"
+        );
+    }
 }
 
 /// Exported programs in a real Vector (#401). Opt-in, CI runs it with a pinned release:

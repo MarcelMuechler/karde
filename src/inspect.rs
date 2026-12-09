@@ -1,0 +1,261 @@
+//! Inspect command and its text output.
+
+use std::collections::BTreeMap;
+use std::io::{self, Write};
+
+use super::{Args, Progress, open, read_profile, unmined};
+use karde::discover::Explanation;
+use karde::model::{Compression, Format, Schema, Structure};
+use karde::output::{self, Counts};
+
+/// Templates listed by `inspect`.
+const TOP_TEMPLATES: usize = 10;
+
+pub(super) fn inspect(args: &Args) -> io::Result<()> {
+    let profile = args.profile.map(read_profile).transpose()?;
+    let (mut structure, mut events, _) = open(args, None, profile)?;
+    let mut progress = Progress::new(&structure);
+    // Only counted: serializing events nobody reads cost ~20 % of the time (#90).
+    let mut counts = Counts::default();
+    // Count and first line numbers per reason, for --explain (#398).
+    let mut reasons: BTreeMap<String, (u64, Vec<u64>)> = BTreeMap::new();
+    while let Some(item) = events.next() {
+        progress.update(&item);
+        let (lines, event) = item?;
+        match event.schema {
+            Some(_) => counts.structured += 1,
+            None => {
+                counts.raw += 1;
+                if args.explain {
+                    let reason = reasons.entry(events.raw_reason(&lines[0])).or_default();
+                    reason.0 += 1;
+                    if reason.1.len() < 5 {
+                        reason.1.push(event.span.line);
+                    }
+                }
+            }
+        }
+    }
+    progress.done();
+    structure.templates = events.templates();
+    let mut out = io::stdout().lock();
+    write!(out, "{}", summary(&structure, counts))?;
+    if let Some(note) = unmined(&events) {
+        writeln!(out, "  {note}")?;
+    }
+    if args.explain {
+        write!(
+            out,
+            "{}",
+            explain(&structure, events.explanation(), args.profile.is_some())
+        )?;
+        if !reasons.is_empty() {
+            writeln!(out, "\nwhy lines stayed raw:")?;
+        }
+        for (reason, (count, lines)) in &reasons {
+            let lines: Vec<String> = lines.iter().map(u64::to_string).collect();
+            let more = if *count > lines.len() as u64 {
+                ", …"
+            } else {
+                ""
+            };
+            writeln!(
+                out,
+                "  {count} × {reason} (line {}{more})",
+                lines.join(", ")
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn explain(st: &Structure, e: &Explanation, from_profile: bool) -> String {
+    let mut s = String::from("\nwhy this format:\n");
+    if from_profile {
+        return s + "  taken from the profile, not discovered\n";
+    }
+    if !e.scores.is_empty() {
+        let scores: Vec<String> = e
+            .scores
+            .iter()
+            .map(|(f, sc)| format!("{} {sc:.2}", output::format_name(*f)))
+            .collect();
+        s += &format!(
+            "  share of sample lines each format parses: {}\n",
+            scores.join(", ")
+        );
+        s += "  a known format needs >= 0.90 and a lead of 0.10 over the next; otherwise the header\n";
+        s += "  structure of a text log is discovered; below 0.90 everything stays raw\n";
+    }
+    if e.excluded > 0 {
+        s += &format!(
+            "  {} sample lines left out: invalid in the encoding or over the analysis limit (kept raw)\n",
+            e.excluded
+        );
+    }
+    if e.scores.is_empty() {
+        return s + "  no sample lines available for format scoring\n";
+    }
+    if let Some(v) = st.schemas.first().and_then(|sc| sc.validation) {
+        s += &format!(
+            "  held-out check: a schema derived from half of the sample fits {:.0}% of the other {} lines\n",
+            v.fit.get() * 100.0,
+            v.lines
+        );
+    }
+    if st.schemas.is_empty() {
+        let text = e.scores.iter().any(|(f, _)| *f == Format::Text);
+        s += match text {
+            true => "  the discovered text structure fits too few lines: all lines stay raw\n",
+            false => "  no text header structure found either: all lines stay raw\n",
+        };
+    }
+    if e.fields.is_empty() {
+        return s;
+    }
+    s += "\nwhy these fields:\n";
+    let width = e.fields.iter().map(|f| f.name.len()).max().unwrap_or(0);
+    let types = st.schemas.first().map(|sc| &sc.fields);
+    for f in &e.fields {
+        let ty = types
+            .and_then(|t| t.iter().find(|d| d.name == f.name))
+            .map_or("?", |d| d.data_type.name());
+        s += &format!(
+            "  {:width$}  in {}/{} sample lines; {ty}: {}",
+            f.name,
+            f.present,
+            f.records,
+            quoted(&f.examples)
+        );
+        if !f.counter_examples.is_empty() {
+            s += &format!("; not {ty}: {}", quoted(&f.counter_examples));
+        }
+        s += "\n";
+    }
+    s
+}
+
+fn quoted(values: &[String]) -> String {
+    let shown: Vec<String> = values
+        .iter()
+        .map(|v| {
+            let v: String = v.chars().take(40).collect();
+            format!("{v:?}")
+        })
+        .collect();
+    shown.join(", ")
+}
+
+fn fields(schema: &Schema) -> String {
+    let mut s = String::new();
+    let width = schema
+        .fields
+        .iter()
+        .map(|f| f.name.len())
+        .max()
+        .unwrap_or(0)
+        .max(4);
+    let meaning = schema.fields.iter().any(|f| f.semantic.is_some());
+    s += &format!(
+        "  {:width$}  {:9}  {:8}  confidence{}\n",
+        "name",
+        "type",
+        "optional",
+        if meaning { "  meaning" } else { "" }
+    );
+    for f in &schema.fields {
+        let semantic = f.semantic.as_ref().map(|m| format!("  {}", m.meaning));
+        let line = format!(
+            "  {:width$}  {:9}  {:8}  {:<10.2}{}",
+            f.name,
+            output::type_name(&f.data_type),
+            if f.optional { "yes" } else { "no" },
+            f.type_confidence.get(),
+            semantic.unwrap_or_default()
+        );
+        s += line.trim_end();
+        s += "\n";
+    }
+    s
+}
+
+/// The most frequent templates.
+fn templates(st: &Structure) -> String {
+    let mut s = String::new();
+    if !st.templates.is_empty() {
+        let mut top: Vec<_> = st.templates.iter().collect();
+        top.sort_by_key(|t| std::cmp::Reverse(t.events));
+        s += &format!(
+            "\ntemplates: {} (top {})\n",
+            st.templates.len(),
+            top.len().min(TOP_TEMPLATES)
+        );
+        for t in top.iter().take(TOP_TEMPLATES) {
+            s += &format!("  {:>8}  {}\n", t.events, karde::drain::text(t));
+        }
+    }
+    s
+}
+
+fn summary(st: &Structure, counts: Counts) -> String {
+    let compression = match st.source.compression {
+        Compression::None => "",
+        Compression::Gzip => ", gzip",
+        Compression::Zstd => ", zstd",
+    };
+    let mut s = format!(
+        "source:  {} ({}{compression})\n",
+        st.source.name, st.source.encoding
+    );
+    let Some(schema) = st.schemas.first() else {
+        s += "format:  not detected, all lines kept raw\n";
+        s += &format!("lines:   {}\n", counts.raw);
+        s += &templates(st);
+        return s;
+    };
+    let total = counts.structured + counts.raw;
+    let lines = format!(
+        "lines:   {total} ({} structured, {} raw)\n",
+        counts.structured, counts.raw
+    );
+    // No format fits most lines (#336): naming the first schema's format would mislead.
+    if st.mixed {
+        s += "format:  mixed, no format fits most lines\n";
+        s += &lines;
+        for (i, schema) in st.schemas.iter().enumerate() {
+            s += &format!(
+                "\nschema {i}: {} (confidence {:.2})\n",
+                output::format_name(schema.format),
+                schema.confidence.get()
+            );
+            s += &fields(schema);
+        }
+        s += &templates(st);
+        return s;
+    }
+    s += &format!(
+        "format:  {} (confidence {:.2})\n",
+        output::format_name(schema.format),
+        schema.confidence.get()
+    );
+    if let Some(v) = schema.validation {
+        s += &format!(
+            "         validated on {} held-out sample lines: {:.0}% fit\n",
+            v.lines,
+            v.fit.get() * 100.0
+        );
+    }
+    s += &lines;
+    s += "\nfields:\n";
+    s += &fields(schema);
+    for (i, other) in st.schemas.iter().enumerate().skip(1) {
+        s += &format!(
+            "\nschema {i}: {} (confidence {:.2})\n",
+            output::format_name(other.format),
+            other.confidence.get()
+        );
+        s += &fields(other);
+    }
+    s += &templates(st);
+    s
+}
