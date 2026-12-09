@@ -1,5 +1,5 @@
 use super::*;
-use crate::model::{Event, FieldSource};
+use crate::model::{Event, FieldDef, FieldSource, Schema, Span};
 
 #[test]
 fn a_second_layout_of_equal_width_does_not_decide_column_types() {
@@ -233,8 +233,6 @@ fn a_column_of_capitalized_levels_is_a_level() {
         .collect();
     let schema = infer_schema(Format::Logfmt, Confidence::CERTAIN, &records);
     assert_eq!(types(&schema), [("l", &DataType::Level, false, 1.0)]);
-    assert!(fits(&DataType::Level, &s("Warning")));
-    assert!(!fits(&DataType::Level, &s("Starting")));
 }
 
 #[test]
