@@ -9,7 +9,8 @@
 use std::collections::{HashMap, HashSet};
 
 use super::{FormatParser, Record};
-use crate::model::{DataType, Format, ParserSpec, Value};
+use crate::lines::RawLine;
+use crate::model::{Confidence, DataType, Format, ParserSpec, Value};
 use crate::tokens;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -226,13 +227,25 @@ impl Directive<'_> {
     }
 }
 
+const DIRECTIVE_MARKERS: [&str; 2] = ["#Fields:", "#fields\t"];
+
 pub(crate) fn directive(line: &str) -> Option<Directive<'_>> {
-    ["#Fields:", "#fields\t"].into_iter().find_map(|marker| {
+    DIRECTIVE_MARKERS.into_iter().find_map(|marker| {
         Some(Directive {
             marker,
             columns: line.strip_prefix(marker)?.trim(),
         })
     })
+}
+
+pub(crate) fn starts_directive(line: &RawLine) -> bool {
+    DIRECTIVE_MARKERS
+        .into_iter()
+        .any(|marker| line.starts_with_ascii(marker))
+}
+
+pub(crate) fn has_directive(spec: &ParserSpec) -> bool {
+    matches!(spec, ParserSpec::Csv { header: Some(header), .. } if directive(header).is_some())
 }
 
 fn directive_names(body: &str, delimiter: char) -> Vec<&str> {
@@ -244,7 +257,8 @@ fn directive_names(body: &str, delimiter: char) -> Vec<&str> {
     names
 }
 
-pub(crate) fn matches_directive(spec: &ParserSpec, observed: Directive<'_>) -> bool {
+/// An unreadable declaration has no known columns, so no declared layout can claim it.
+pub(crate) fn matches_directive(spec: &ParserSpec, observed: Option<Directive<'_>>) -> bool {
     let ParserSpec::Csv {
         delimiter,
         names,
@@ -256,7 +270,9 @@ pub(crate) fn matches_directive(spec: &ParserSpec, observed: Directive<'_>) -> b
     header
         .as_deref()
         .and_then(directive)
-        .is_none_or(|expected| expected.matches(observed, *delimiter, names))
+        .is_none_or(|expected| {
+            observed.is_some_and(|line| expected.matches(line, *delimiter, names))
+        })
 }
 
 /// Keep data belonging to this layout when the sample contains several declared sections.
@@ -278,6 +294,81 @@ pub(crate) fn declared_records<'a>(
             }
             matches && !line.starts_with('#') && !line.trim().is_empty()
         })
+        .collect()
+}
+
+pub(crate) fn space_w3c_columns(spec: &ParserSpec) -> Option<&[String]> {
+    let ParserSpec::Csv {
+        delimiter: ' ',
+        names,
+        header: Some(header),
+    } = spec
+    else {
+        return None;
+    };
+    header.starts_with("#Fields:").then_some(names)
+}
+
+/// Additional space-delimited W3C layouts require evidence in a contiguous sample prefix.
+pub(crate) fn additional_w3c_layouts<'a>(
+    head: &'a [RawLine],
+    primary: &ParserSpec,
+    limit: usize,
+) -> Vec<(Csv, Confidence, Vec<&'a str>)> {
+    let Some(primary_names) = space_w3c_columns(primary) else {
+        return Vec::new();
+    };
+
+    let mut ids = HashMap::new();
+    let mut layouts: Vec<(&str, Vec<&str>)> = Vec::new();
+    let mut active: Option<usize> = None;
+    for raw in head {
+        let Some(line) = raw.text().filter(|_| !raw.truncated()) else {
+            if starts_directive(raw) {
+                active = None;
+            }
+            continue;
+        };
+        if let Some(observed) = directive(line) {
+            active = None;
+            if observed.marker == "#Fields:" {
+                let names = directive_names(observed.columns, ' ');
+                if names != primary_names {
+                    active = Some(*ids.entry(names).or_insert_with(|| {
+                        let id = layouts.len();
+                        layouts.push((line, Vec::new()));
+                        id
+                    }));
+                }
+            }
+        } else if let Some(id) = active
+            && !line.starts_with('#')
+            && !line.trim().is_empty()
+        {
+            layouts[id].1.push(line);
+        }
+    }
+
+    layouts
+        .into_iter()
+        .filter_map(|(header, rows)| {
+            let names = directive_names(directive(header)?.columns, ' ')
+                .into_iter()
+                .map(str::to_string)
+                .collect();
+            let csv = Csv::from_spec(&ParserSpec::Csv {
+                delimiter: ' ',
+                names,
+                header: Some(header.to_string()),
+            })?;
+            let fits = rows.iter().filter(|row| csv.parse(row).is_some()).count();
+            if fits < 3 {
+                return None;
+            }
+            let score = fits as f32 / rows.len() as f32;
+            (score >= MIN_CONSISTENT).then(|| (csv, Confidence::new(score).unwrap(), rows))
+        })
+        .take(limit)
         .collect()
 }
 

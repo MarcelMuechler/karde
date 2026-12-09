@@ -46,8 +46,11 @@ The output contract (event keys, schema document, versioning and compatibility) 
 [`src/output.rs`](src/output.rs).
 
 For W3C and Zeek logs, each column declaration sets the layout for the following rows.
-Discovery derives a schema for the first declared layout. A profile containing several such
-schemas can match additional layouts.
+Once discovery identifies a space-delimited W3C log, it can add layouts found near the start of
+the source in declaration order, up to four layouts total. An additional layout needs at least
+three matching rows and a 90% fit among its sampled rows. It applies after a matching declaration.
+A profile can supply layouts absent from the sample. Rows under a declaration without a matching
+schema stay raw.
 
 Detected fields can be corrected in the profile: change `name` or `type`, or say where a value
 comes from with `"source"` — another key (rename), a list of keys with `"join": " "` (merge), or a key

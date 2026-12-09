@@ -257,6 +257,11 @@ fn tail_by_name_marks_rotation_and_truncation() {
 
 #[test]
 fn live_profile_writes_a_pretty_json_record_before_stdin_closes() {
+    pretty_json_before_stdin_closes("");
+    pretty_json_before_stdin_closes("{\n  broken\n}\n");
+}
+
+fn pretty_json_before_stdin_closes(prefix: &str) {
     use std::io::{BufRead, BufReader, Write};
     use std::sync::mpsc::channel;
 
@@ -282,19 +287,30 @@ fn live_profile_writes_a_pretty_json_record_before_stdin_closes() {
     let record = record.split(|&b| b == b'\n').next().unwrap();
     let record: serde_json::Value = serde_json::from_slice(record).unwrap();
     let record = serde_json::to_string_pretty(&record).unwrap();
-    let events: Vec<_> = [1, 2]
-        .into_iter()
-        .map(|_| {
-            writeln!(stdin, "{record}").unwrap();
-            stdin.flush().unwrap();
-            receive.recv_timeout(Duration::from_secs(8))
-        })
-        .collect();
+    let read = || receive.recv_timeout(Duration::from_secs(8));
+    let events = (|| {
+        writeln!(stdin, "{prefix}{record}").unwrap();
+        stdin.flush().unwrap();
+        let raw = prefix
+            .lines()
+            .map(|_| read())
+            .collect::<Result<Vec<_>, _>>()?;
+        let first = read()?;
+        writeln!(stdin, "{record}").unwrap();
+        stdin.flush().unwrap();
+        Ok::<_, std::sync::mpsc::RecvTimeoutError>((raw, [first, read()?]))
+    })();
     let _ = child.kill();
     child.wait().unwrap();
+    let (raw, events) = events.unwrap();
     let lines = record.lines().count();
-    for (event, line) in events.into_iter().zip([1, 1 + lines]) {
-        let event: serde_json::Value = serde_json::from_str(&event.unwrap()).unwrap();
+    for (event, raw) in raw.into_iter().zip(prefix.lines()) {
+        let event: serde_json::Value = serde_json::from_str(&event).unwrap();
+        assert_eq!(event["raw"], raw);
+    }
+    let start = 1 + prefix.lines().count();
+    for (event, line) in events.into_iter().zip([start, start + lines]) {
+        let event: serde_json::Value = serde_json::from_str(&event).unwrap();
         assert_eq!(event["line"], line);
         assert!(event.get("raw").is_none(), "{event}");
     }

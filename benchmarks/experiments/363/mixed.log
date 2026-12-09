@@ -1,0 +1,17 @@
+{"message":"compact","value":1}
+{
+  "message": "pretty } [ and \"",
+  "value": 2
+}
+unrelated text
+{"message":"compact again","value":3}
+{
+  "broken": true
+{"message":"after an unclosed object","value":4}
+{"message":"nested","value":5,"items":[
+{"message":"child","value":6}
+]}
+{
+  "message": "unfinished array",
+  "items": [
+{"message":"possibly a child","value":7}

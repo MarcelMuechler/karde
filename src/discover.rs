@@ -51,16 +51,19 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
     let mut mixed = false;
     if detections.is_empty() {
         grouper = None;
-        // Continuation lines would lower the format score; they are only analyzed when
-        // nothing else is left (e.g. a file of indented lines).
+        // A declared CSV layout can include indented rows. Otherwise, leave possible
+        // continuations out of detection unless the sample has no unindented records.
         let headers: Vec<&str> = lines
             .iter()
             .copied()
             .filter(|t| evidence(t) == Evidence::None)
             .collect();
-        texts = match headers.iter().any(|t| !t.trim().is_empty()) {
-            true => headers,
-            false => lines,
+        texts = if headers.iter().any(|t| format::csv::directive(t).is_some()) {
+            sampled.declared_csv_lines().collect()
+        } else if !headers.iter().any(|t| !t.trim().is_empty()) {
+            lines
+        } else {
+            headers
         };
         (detections, scores, mixed) = format::detect_all(&texts);
     }
@@ -105,18 +108,27 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
                 _ => {}
             }
         }
-        let mut schema = format::infer_schema(d.parser.format(), d.confidence, &records);
+        let schema = infer_schema(d, spec, &records, &check);
         if i == 0 {
             explanation.fields = format::evidence(&schema, &records);
         }
-        schema.parser = spec;
-        format::mark_thread(&mut schema);
-        format::validate(&check, &mut schema);
-        schema.message = match d.parser.message_field() {
-            Some(m) => schema.fields.iter().position(|f| f.name == m),
-            None => format::message_by_name(&schema.fields, &records),
-        };
         schemas.push(schema);
+    }
+    if let [primary] = schemas.as_slice() {
+        let layouts = format::csv::additional_w3c_layouts(
+            sampled.head(),
+            &primary.parser,
+            format::MAX_SCHEMAS - 1,
+        );
+        for (csv, confidence, rows) in layouts {
+            let records: Vec<_> = rows.iter().filter_map(|text| csv.parse(text)).collect();
+            let d = Detection {
+                parser: Box::new(csv),
+                confidence,
+            };
+            schemas.push(infer_schema(&d, d.parser.spec(), &records, &rows));
+            detections.push(d);
+        }
     }
     let structure = Structure {
         source: sampled.source.clone(),
@@ -133,6 +145,18 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
     let lines = Box::new(sampled.lines().map(|line| line.map(InputItem::Line)));
     let events = Events::new(parsers, lines, grouper, explanation);
     Ok((structure, events))
+}
+
+fn infer_schema(d: &Detection, spec: ParserSpec, records: &[Record], check: &[&str]) -> Schema {
+    let mut schema = format::infer_schema(d.parser.format(), d.confidence, records);
+    schema.parser = spec;
+    format::mark_thread(&mut schema);
+    format::validate(check, &mut schema);
+    schema.message = match d.parser.message_field() {
+        Some(m) => schema.fields.iter().position(|f| f.name == m),
+        None => format::message_by_name(&schema.fields, records),
+    };
+    schema
 }
 
 /// Why the structure is what it is (#48): scores of the formats tried on the sample, best
@@ -260,8 +284,7 @@ pub struct Events {
     lines: Box<dyn Iterator<Item = io::Result<InputItem>>>,
     /// Parser and schema per schema id; a line belongs to the first one it fits (#62).
     parsers: Vec<EventParser>,
-    /// CSV schemas that agree with the latest column declaration. An empty
-    /// vector means the stream has not declared a layout so far.
+    /// CSV schemas eligible at the current position. An empty vector allows all schemas.
     active_layouts: Vec<bool>,
     drain: Drain,
     /// Last structured event; continuation lines may still extend it.
@@ -287,15 +310,15 @@ const GROUP_PEEK_BYTES: usize = 4 * MAX_RECORD_BYTES;
 
 /// Look at the same bounded prefix in discovery and profile runs. Return all consumed
 /// lines so a profile can replay them, including the line that crosses the byte cap.
-/// A `live` source may pause for good after a record, so its first closed multiline JSON record
-/// is all the evidence it waits for (#359); if that one does not parse, it keeps reading. Later
-/// broken input can therefore group differently from a file, which is judged on the whole head.
+/// A `live` source may pause after any record, so the first valid multiline JSON record is
+/// sufficient evidence (#359). A file is judged on the whole head instead.
 fn peek_group<T>(
     lines: impl Iterator<Item = T>,
     raw_line: impl Fn(&T) -> Option<&RawLine>,
     live: bool,
 ) -> (Vec<T>, Option<Grouper>) {
     let mut probe = None;
+    let mut record_start = 0;
     let mut head = Vec::new();
     let mut remaining = GROUP_PEEK_LINES;
     let mut bytes = 0;
@@ -317,7 +340,9 @@ fn peek_group<T>(
                 Some(Syntax::Json) => {
                     // The marker is outside a JSON array record's own line budget.
                     remaining = MAX_RECORD_LINES + usize::from(first == "[");
-                    probe = Grouper::detect(&[first], |_| true).filter(|_| live);
+                    probe = Grouper::detect(&[first], |_| true)
+                        .filter(|_| live)
+                        .map(|g| (g, g));
                 }
                 Some(Syntax::MysqlSlow) => remaining = MAX_RECORD_LINES + 1,
                 Some(Syntax::Xml) => {}
@@ -327,28 +352,30 @@ fn peek_group<T>(
                 }
             }
         }
-        let closed = probe
+        let step = probe
             .as_mut()
-            .zip(line.and_then(record_line))
-            .is_some_and(|(g, (text, _))| g.step(text) == Step::Close);
-        head.push(item);
-        if closed {
-            probe = None;
+            .and_then(|(_, g)| g.step_line(line.and_then(record_line)).step);
+        if step == Some(Step::Open) {
+            record_start = head.len();
         }
+        head.push(item);
         if bytes > GROUP_PEEK_BYTES {
             eof = false;
             break;
         }
         within += 1;
         remaining -= 1;
-        let enough = || {
-            let texts: Vec<_> = head
-                .iter()
-                .map(|item| record_line(raw_line(item)?))
-                .collect();
-            group(&texts, false).is_some()
-        };
-        if remaining == 0 || closed && enough() {
+        if step == Some(Step::Close) {
+            let record = Grouper::text(
+                head[record_start..]
+                    .iter()
+                    .filter_map(|item| raw_line(item)?.text()),
+            );
+            if format::json::JsonLines.parse(&record).is_some() {
+                return (head, probe.map(|(initial, _)| initial));
+            }
+        }
+        if remaining == 0 {
             eof = false;
             break;
         }
@@ -475,7 +502,7 @@ impl Events {
         grouper: Option<Grouper>,
         explanation: Explanation,
     ) -> Self {
-        Self {
+        let mut events = Self {
             lines,
             parsers,
             active_layouts: Vec::new(),
@@ -490,6 +517,22 @@ impl Events {
             pending_json_group: false,
             held: None,
             record: Vec::new(),
+        };
+        events.reset_layouts();
+        events
+    }
+
+    fn reset_layouts(&mut self) {
+        self.active_layouts.clear();
+        // A sample may begin mid-section. Only the primary W3C layout has a default.
+        if self.parsers.len() > 1
+            && self
+                .parsers
+                .iter()
+                .all(|p| format::csv::space_w3c_columns(&p.schema.parser).is_some())
+        {
+            self.active_layouts.resize(self.parsers.len(), false);
+            self.active_layouts[0] = true;
         }
     }
 
@@ -592,7 +635,7 @@ impl Events {
         let text = Grouper::text(lines.iter().filter_map(RawLine::text));
         let mut span = first.span;
         span.len = last.span.offset + last.span.len - span.offset;
-        let Some(mut event) = self.select_schema(&text, span, self.parsers.len(), &[]) else {
+        let Some(mut event) = self.select_schema(&text, span, false, &[]) else {
             for line in lines {
                 let event = line.raw_event();
                 self.ready.push_back(Ok((vec![line], event)));
@@ -617,12 +660,18 @@ impl Events {
         &self,
         text: &str,
         span: Span,
-        tries: usize,
+        may_continue: bool,
         active_layouts: &[bool],
     ) -> Option<Event> {
         let mut fallback = None;
-        for (id, parser) in self.parsers.iter().enumerate().take(tries) {
-            if active_layouts.get(id) == Some(&false) {
+        for (id, parser) in self.parsers.iter().enumerate() {
+            let active = active_layouts.get(id);
+            if active == Some(&false)
+                || (may_continue
+                    && id > 0
+                    && !(active == Some(&true)
+                        && format::csv::has_directive(&parser.schema.parser)))
+            {
                 continue;
             }
             let event = parser.parse_event(text, span, id);
@@ -704,7 +753,7 @@ impl Iterator for Events {
                         .first()
                         .is_some_and(|parser| parser.schema.format == Format::JsonLines);
                     self.grouper = self.initial_grouper.filter(|_| !self.pending_json_group);
-                    self.active_layouts.clear();
+                    self.reset_layouts();
                     continue;
                 }
                 // A followed file is idle: what is pending is complete for now.
@@ -769,7 +818,8 @@ impl Iterator for Events {
                 return Some(Ok((vec![line], event)));
             }
             let text = line.text().filter(|_| !line.truncated());
-            if let Some(directive) = text.and_then(format::csv::directive) {
+            let directive = text.and_then(format::csv::directive);
+            if directive.is_some() || (text.is_none() && format::csv::starts_directive(&line)) {
                 self.active_layouts.clear();
                 self.active_layouts.extend(
                     self.parsers
@@ -777,25 +827,24 @@ impl Iterator for Events {
                         .map(|p| format::csv::matches_directive(&p.schema.parser, directive)),
                 );
             }
-            // A line that may continue the pending event is only tried against the first
-            // schema, so that a further schema (#62) cannot split a stack trace.
-            let continues =
-                self.last.is_some() && text.is_some_and(|t| evidence(t) != Evidence::None);
-            let tries = if continues { 1 } else { self.parsers.len() };
+            // Secondary layouts may split a continuation only when a directive selected them.
+            // For a declared CSV layout, indentation is part of the row syntax.
+            let may_continue = self.last.as_ref().is_some_and(|(_, event)| {
+                event
+                    .schema
+                    .is_some_and(|id| !format::csv::has_directive(&self.parsers[id].schema.parser))
+            }) && text.is_some_and(|t| evidence(t) != Evidence::None);
             let event = match precomputed {
                 Some(event) => event.schema.is_some().then_some(event),
-                None => {
-                    text.and_then(|t| self.select_schema(t, line.span, tries, &self.active_layouts))
-                }
+                None => text.and_then(|t| {
+                    self.select_schema(t, line.span, may_continue, &self.active_layouts)
+                }),
             };
             let Some(mut event) = event else {
                 // Cap the pending continuation buffer.
                 let room = self.block.len() < MAX_RECORD_LINES
                     && self.block_bytes + line.bytes.len() <= MAX_RECORD_BYTES;
-                if self.last.is_some()
-                    && room
-                    && text.is_some_and(|t| evidence(t) != Evidence::None)
-                {
+                if room && may_continue {
                     self.block_bytes += line.bytes.len();
                     self.block.push(line);
                 } else {
@@ -881,6 +930,152 @@ mod tests {
     }
 
     #[test]
+    fn w3c_discovers_a_primary_layout_with_indented_rows() {
+        let data = b"#Fields: source destination\n  alpha beta\n  gamma delta\n";
+        let (structure, events) = run(data);
+        assert_eq!(structure.schemas.len(), 1);
+        assert_eq!(structure.schemas[0].format, Format::Csv);
+        assert_eq!(
+            events.iter().map(|event| event.schema).collect::<Vec<_>>(),
+            [None, Some(0), Some(0)]
+        );
+    }
+
+    #[test]
+    fn rows_after_an_unreadable_declaration_do_not_shape_the_schema() {
+        let mut data = b"\xef\xbb\xbf#Fields: source status\nalpha 200\nbeta 201\n\
+            #Fields: status source \xff\n"
+            .to_vec();
+        data.extend_from_slice(&b"500 overloaded\n".repeat(30));
+        data.extend_from_slice(b"#Fields: source status\ngamma 202\n");
+        let input = Input::from_reader("t", io::Cursor::new(data)).unwrap();
+        let (structure, events) = discover(input).unwrap();
+        let events: Vec<_> = events.map(|event| event.unwrap().1).collect();
+        let fields = &structure.schemas[0].fields;
+        assert_eq!(fields[0].data_type, DataType::String);
+        assert_eq!(fields[1].data_type, DataType::Int);
+        assert!(events[3..35].iter().all(|event| event.schema.is_none()));
+        assert_eq!(
+            events[35].values,
+            [
+                Some(Value::Str("gamma".into())),
+                Some(Value::Str("202".into()))
+            ]
+        );
+    }
+
+    #[test]
+    fn w3c_discovers_additional_layouts_in_declaration_order() {
+        let data = b"#Fields: source destination\nalpha beta\n\
+            #Fields: destination source\nleft right\n  left right\nleft right\n\
+            left right\nleft right\nleft right\nleft right\nleft right\nleft right\n  broken\n\
+            #Fields: unseen source\nignored row\n\
+            #Fields: destination   source\nother value\n\
+            #Fields: source destination\nnext row\n";
+        let (structure, events) = run(data);
+        assert_eq!(structure.schemas.len(), 2);
+        assert_eq!(
+            events.iter().map(|event| event.schema).collect::<Vec<_>>(),
+            [
+                None,
+                Some(0),
+                None,
+                Some(1),
+                Some(1),
+                Some(1),
+                Some(1),
+                Some(1),
+                Some(1),
+                Some(1),
+                Some(1),
+                Some(1),
+                None,
+                None,
+                None,
+                None,
+                Some(1),
+                None,
+                Some(0)
+            ]
+        );
+        assert_eq!(structure.schemas[1].fields[0].name, "destination");
+        assert_eq!(structure.schemas[1].fields[1].name, "source");
+        assert_eq!(
+            events[4].values,
+            [
+                Some(Value::Str("left".into())),
+                Some(Value::Str("right".into()))
+            ]
+        );
+        let (_, replay) = with_schemas(
+            Input::from_reader("t", &data[..]).unwrap(),
+            structure.schemas,
+        )
+        .unwrap();
+        assert_eq!(
+            replay.map(|item| item.unwrap().1).collect::<Vec<_>>(),
+            events
+        );
+    }
+
+    #[test]
+    fn a_secondary_w3c_layout_requires_its_declaration() {
+        let data = b"metadata words here\n#Fields: source destination\n\
+            alpha beta\nalpha beta\nalpha beta\nalpha beta\nalpha beta\n\
+            alpha beta\nalpha beta\nalpha beta\nalpha beta\n\
+            #Fields: destination source status\nleft right 200\nleft right 201\nleft right 202\n";
+        let (structure, events) = run(data);
+        assert_eq!(structure.schemas.len(), 2);
+        assert_eq!(events[0].schema, None);
+        assert!(events[12..].iter().all(|event| event.schema == Some(1)));
+        let (_, replay) = with_schemas(
+            Input::from_reader("t", &data[..]).unwrap(),
+            structure.schemas,
+        )
+        .unwrap();
+        assert_eq!(
+            replay.map(|item| item.unwrap().1).collect::<Vec<_>>(),
+            events
+        );
+    }
+
+    #[test]
+    fn unreadable_csv_declarations_clear_the_previous_layout() {
+        let header = "#Fields: source destination\n";
+        let good = "alpha beta\n";
+        let (structure, _) = run(b"#Fields: source destination\nalpha beta\ngamma delta\n");
+        let oversized = format!("#Fields: {}\n", "x".repeat(DEFAULT_MAX_LINE_LEN));
+        let broken = "#Fields: destination source \u{fffd}\n";
+        let data = format!(
+            "\u{feff}{broken}delta gamma\n{header}{good}{oversized}delta gamma\n{header}{good}"
+        );
+        let invalid = |unit| if unit == 0xfffd { 0xd800 } else { unit };
+        for data in [
+            data.replace('\u{fffd}', "\0")
+                .bytes()
+                .map(|b| if b == 0 { 0xff } else { b })
+                .collect::<Vec<_>>(),
+            data.encode_utf16()
+                .map(invalid)
+                .flat_map(u16::to_le_bytes)
+                .collect(),
+            data.encode_utf16()
+                .map(invalid)
+                .flat_map(u16::to_be_bytes)
+                .collect(),
+        ] {
+            let input = Input::from_reader("t", io::Cursor::new(data)).unwrap();
+            let (_, events) = with_schemas(input, structure.schemas.clone()).unwrap();
+            assert_eq!(
+                events
+                    .map(|item| item.unwrap().1.schema)
+                    .collect::<Vec<_>>(),
+                [None, None, None, Some(0), None, None, None, Some(0)]
+            );
+        }
+    }
+
+    #[test]
     fn a_profile_can_supply_two_declared_csv_layouts() {
         let left = b"#fields\tsource\tdestination\nalpha\tbeta\ngamma\tdelta\n";
         let right = b"#fields\tdestination\tsource\ntheta\tepsilon\nomega\tsigma\n";
@@ -904,6 +1099,27 @@ mod tests {
                 Some(0),
                 Some(0)
             ]
+        );
+    }
+
+    #[test]
+    fn a_secondary_declared_csv_layout_accepts_indented_rows() {
+        let left = b"#Fields: source destination\nalpha beta\n";
+        let right = b"#Fields: destination source\ngamma delta\n  epsilon zeta\n";
+        let mut schemas = run(left).0.schemas;
+        schemas.extend(run(right).0.schemas);
+        assert_eq!(schemas.len(), 2);
+        let data = [left.as_slice(), right.as_slice()].concat();
+        let (_, events) = with_schemas(
+            Input::from_reader("t", io::Cursor::new(data)).unwrap(),
+            schemas,
+        )
+        .unwrap();
+        assert_eq!(
+            events
+                .map(|item| item.unwrap().1.schema)
+                .collect::<Vec<_>>(),
+            [None, Some(0), None, Some(1), Some(1)]
         );
     }
 
@@ -1691,20 +1907,26 @@ mod tests {
     fn profiled_tail_of_an_empty_file_groups_multiline_xml() {
         let path =
             std::env::temp_dir().join(format!("loglens-tail-xml-{}.log", std::process::id()));
-        let golden = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
-        let data = std::fs::read(golden.join("xml-pretty.log")).unwrap();
-        let (st, _) =
-            discover(Input::from_reader("x", std::io::Cursor::new(data.clone())).unwrap())
-                .map(|(st, events)| (st, events.count()))
-                .unwrap();
+        let data = br#"<Events>
+  <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+    <System><EventID>1</EventID></System>
+  </Event>
+  <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+    <System><EventID>2</EventID></System>
+  </Event>
+</Events>
+"#;
+        let (st, _) = run(data);
         std::fs::write(&path, "").unwrap();
-        let (_, mut events) = follow(&path, Some(st.schemas)).unwrap();
+        let (_, events) = follow(&path, Some(st.schemas)).unwrap();
         std::fs::write(&path, data).unwrap();
-        let mut structured = 0;
-        while structured < 2 {
-            let (_, event) = events.next().unwrap().unwrap();
-            structured += usize::from(event.schema.is_some());
-        }
+        assert_eq!(
+            events
+                .take(4)
+                .map(|item| item.unwrap().1.schema)
+                .collect::<Vec<_>>(),
+            [None, Some(0), Some(0), None]
+        );
         std::fs::remove_file(path).unwrap();
     }
 

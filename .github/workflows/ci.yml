@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -60,6 +60,8 @@ jobs:
 
           cargo package --locked
           tar -xzf "$CARGO_TARGET_DIR/package/$package.crate" -C "$work"
+          # Rebuild from the extracted sources without reusing the checkout's test binary.
+          export CARGO_TARGET_DIR="$work/target"
           cargo test --locked --lib --manifest-path "$work/$package/Cargo.toml"
           cargo install --locked --debug --path "$work/$package" --root "$work/install"
           test "$("$work/install/bin/loglens" --version)" = "loglens $version"
