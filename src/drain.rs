@@ -625,11 +625,13 @@ impl Group {
     }
 }
 
+type GroupKey = (usize, Vec<String>);
+
 /// Online template miner.
 #[derive(Debug, Default)]
 pub struct Drain {
     clusters: Vec<Cluster>,
-    groups: HashMap<(usize, Vec<String>), Group>,
+    groups: HashMap<GroupKey, Group>,
     /// Slots over all clusters, bounded by [`MAX_SLOTS`].
     slots: usize,
     /// Bytes in retained literals and group keys.
@@ -709,98 +711,104 @@ impl Drain {
             });
         let id = match best {
             Some(id) => {
-                let cluster = &mut self.clusters[id];
-                let group = self.groups.get_mut(&key).expect("template of this group");
-                cluster.endpoints.retain(|(position, shape)| {
-                    let matched = Endpoint::parse(&units[*position].text)
-                        .is_some_and(|endpoint| shape.matches(&endpoint));
-                    if !matched {
-                        self.literal_bytes -= shape.bytes();
-                    }
-                    matched
-                });
-                cluster.projections.retain_mut(|(position, shape)| {
-                    if shape.observe(&units[*position].text) {
-                        true
-                    } else {
-                        self.literal_bytes -= shape.sample_bytes();
-                        false
-                    }
-                });
-                for (i, (slot, unit)) in cluster.slots.iter_mut().zip(&units).enumerate() {
-                    let current = slot.borrowed();
-                    let merged = merge(current, unit);
-                    if merged != current {
-                        self.literal_bytes =
-                            self.literal_bytes - slot.literal_bytes() + merged.literal_bytes();
-                        *slot = merged.owned();
-                        if i >= PREFIX {
-                            group.add_posting(id, i, slot);
-                        }
-                    }
-                }
+                self.update_cluster(id, &key, &units);
                 id
             }
-            None => {
-                if self.clusters.len() >= MAX_TEMPLATES || self.slots + units.len() > MAX_SLOTS {
-                    return None;
-                }
-                let mut bytes = units
-                    .iter()
-                    .map(|unit| unit.slot.literal_bytes())
-                    .sum::<usize>();
-                if !self.groups.contains_key(&key) {
-                    bytes += key.1.iter().map(String::len).sum::<usize>();
-                }
-                let endpoints: Vec<_> = units
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(i, unit)| {
-                        let endpoint = Endpoint::parse(&unit.text)?;
-                        let shape = EndpointShape {
-                            prefix: endpoint.prefix.to_owned(),
-                            suffix: endpoint.suffix.to_owned(),
-                            ipv6: endpoint.ipv6,
-                        };
-                        bytes += shape.bytes();
-                        Some((i, shape))
-                    })
-                    .collect();
-                let projections: Vec<_> = units
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(i, unit)| {
-                        if self.literal_bytes + bytes + unit.text.len() > MAX_LITERAL_BYTES {
-                            return None;
-                        }
-                        let shape = Projection::new(&unit.text, &unit.ty)?;
-                        bytes += shape.sample_bytes();
-                        Some((i, shape))
-                    })
-                    .collect();
-                if self.literal_bytes + bytes > MAX_LITERAL_BYTES {
-                    return None;
-                }
-                let id = self.clusters.len();
-                self.slots += units.len();
-                self.literal_bytes += bytes;
-                self.clusters.push(Cluster {
-                    slots: units.iter().map(|u| u.slot.owned()).collect(),
-                    types: vec![TypeCounts::default(); units.len()],
-                    endpoints,
-                    projections,
-                    count: 0,
-                });
-                let group = self.groups.entry(key).or_default();
-                group.push(id, &self.clusters);
-                id
-            }
+            None => self.create_cluster(key, &units)?,
         };
         let cluster = &mut self.clusters[id];
         cluster.count += 1;
         for (counts, unit) in cluster.types.iter_mut().zip(units) {
             counts.add(unit.ty);
         }
+        Some(id)
+    }
+
+    fn update_cluster(&mut self, id: usize, key: &GroupKey, units: &[Unit<'_>]) {
+        let cluster = &mut self.clusters[id];
+        let group = self.groups.get_mut(key).expect("template of this group");
+        cluster.endpoints.retain(|(position, shape)| {
+            let matched = Endpoint::parse(&units[*position].text)
+                .is_some_and(|endpoint| shape.matches(&endpoint));
+            if !matched {
+                self.literal_bytes -= shape.bytes();
+            }
+            matched
+        });
+        cluster.projections.retain_mut(|(position, shape)| {
+            if shape.observe(&units[*position].text) {
+                true
+            } else {
+                self.literal_bytes -= shape.sample_bytes();
+                false
+            }
+        });
+        for (i, (slot, unit)) in cluster.slots.iter_mut().zip(units).enumerate() {
+            let current = slot.borrowed();
+            let merged = merge(current, unit);
+            if merged != current {
+                self.literal_bytes =
+                    self.literal_bytes - slot.literal_bytes() + merged.literal_bytes();
+                *slot = merged.owned();
+                if i >= PREFIX {
+                    group.add_posting(id, i, slot);
+                }
+            }
+        }
+    }
+
+    fn create_cluster(&mut self, key: GroupKey, units: &[Unit<'_>]) -> Option<usize> {
+        if self.clusters.len() >= MAX_TEMPLATES || self.slots + units.len() > MAX_SLOTS {
+            return None;
+        }
+        let mut bytes = units
+            .iter()
+            .map(|unit| unit.slot.literal_bytes())
+            .sum::<usize>();
+        if !self.groups.contains_key(&key) {
+            bytes += key.1.iter().map(String::len).sum::<usize>();
+        }
+        let endpoints: Vec<_> = units
+            .iter()
+            .enumerate()
+            .filter_map(|(i, unit)| {
+                let endpoint = Endpoint::parse(&unit.text)?;
+                let shape = EndpointShape {
+                    prefix: endpoint.prefix.to_owned(),
+                    suffix: endpoint.suffix.to_owned(),
+                    ipv6: endpoint.ipv6,
+                };
+                bytes += shape.bytes();
+                Some((i, shape))
+            })
+            .collect();
+        let projections: Vec<_> = units
+            .iter()
+            .enumerate()
+            .filter_map(|(i, unit)| {
+                if self.literal_bytes + bytes + unit.text.len() > MAX_LITERAL_BYTES {
+                    return None;
+                }
+                let shape = Projection::new(&unit.text, &unit.ty)?;
+                bytes += shape.sample_bytes();
+                Some((i, shape))
+            })
+            .collect();
+        if self.literal_bytes + bytes > MAX_LITERAL_BYTES {
+            return None;
+        }
+        let id = self.clusters.len();
+        self.slots += units.len();
+        self.literal_bytes += bytes;
+        self.clusters.push(Cluster {
+            slots: units.iter().map(|u| u.slot.owned()).collect(),
+            types: vec![TypeCounts::default(); units.len()],
+            endpoints,
+            projections,
+            count: 0,
+        });
+        let group = self.groups.entry(key).or_default();
+        group.push(id, &self.clusters);
         Some(id)
     }
 
