@@ -8,7 +8,7 @@ use std::time::Duration;
 use super::{Events, InputItem, discover, with_schemas};
 use crate::input::{Input, follow_reader, open_follow_file, sniff_live, unsupported_follow_input};
 use crate::lines::{DEFAULT_MAX_LINE_LEN, Encoding, Lines};
-use crate::model::{Compression, Format, Schema, Structure};
+use crate::model::{Compression, Schema, Structure};
 
 /// After this long without a new line, a followed file is idle and the last event is complete.
 /// ponytail: continuation lines written later than this become raw events; adapt it if real
@@ -53,19 +53,6 @@ fn follow_file(
         Some(schemas) => with_schemas(input, schemas)?,
         None => discover(input)?,
     };
-    // The startup snapshot may end midway through the first JSON record.
-    events.pending_json_group = events.grouper.is_none()
-        && structure
-            .schemas
-            .first()
-            .is_some_and(|s| s.format == Format::JsonLines);
-    // XML needs more than the first line to tell where its records are.
-    events.held = (events.grouper.is_none()
-        && structure
-            .schemas
-            .first()
-            .is_some_and(|s| s.format == Format::Xml))
-    .then(Vec::new);
     // The size grows; progress would only be misleading.
     structure.source.capabilities.size = None;
     // The startup date cannot supply years for future events.
@@ -104,10 +91,13 @@ fn follow_file(
             generation += 1;
         }
     });
-    events.lines = Box::new(Followed {
-        lines: rx,
-        _stop: stop,
-    });
+    events.attach_live_reader(
+        Box::new(Followed {
+            lines: rx,
+            _stop: stop,
+        }),
+        structure.schemas.first().map(|schema| schema.format),
+    );
     Ok((structure, events))
 }
 
