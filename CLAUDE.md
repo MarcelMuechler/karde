@@ -81,5 +81,5 @@ cargo fmt --check
 benchmarks/fetch-loghub.sh && cargo run --release --example benchmark
 ```
 
-CI (`.github/workflows/ci.yml`) runs the first three on Linux, Windows and macOS, plus the
+CI (`.github/workflows/ci.yml`) runs the first three on Linux and Windows, plus the
 benchmark regression check on Linux.
