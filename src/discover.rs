@@ -51,16 +51,19 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
     let mut mixed = false;
     if detections.is_empty() {
         grouper = None;
-        // Continuation lines would lower the format score; they are only analyzed when
-        // nothing else is left (e.g. a file of indented lines).
+        // A declared CSV layout can include indented rows. Otherwise, leave possible
+        // continuations out of detection unless the sample has no unindented records.
         let headers: Vec<&str> = lines
             .iter()
             .copied()
             .filter(|t| evidence(t) == Evidence::None)
             .collect();
-        texts = match headers.iter().any(|t| !t.trim().is_empty()) {
-            true => headers,
-            false => lines,
+        texts = if headers.iter().any(|t| format::csv::directive(t).is_some())
+            || !headers.iter().any(|t| !t.trim().is_empty())
+        {
+            lines
+        } else {
+            headers
         };
         (detections, scores, mixed) = format::detect_all(&texts);
     }
@@ -923,6 +926,18 @@ mod tests {
         assert_eq!(
             replay.map(|item| item.unwrap().1).collect::<Vec<_>>(),
             events
+        );
+    }
+
+    #[test]
+    fn w3c_discovers_a_primary_layout_with_indented_rows() {
+        let data = b"#Fields: source destination\n  alpha beta\n  gamma delta\n";
+        let (structure, events) = run(data);
+        assert_eq!(structure.schemas.len(), 1);
+        assert_eq!(structure.schemas[0].format, Format::Csv);
+        assert_eq!(
+            events.iter().map(|event| event.schema).collect::<Vec<_>>(),
+            [None, Some(0), Some(0)]
         );
     }
 
