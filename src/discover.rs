@@ -58,9 +58,9 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
             .copied()
             .filter(|t| evidence(t) == Evidence::None)
             .collect();
-        texts = if headers.iter().any(|t| format::csv::directive(t).is_some())
-            || !headers.iter().any(|t| !t.trim().is_empty())
-        {
+        texts = if headers.iter().any(|t| format::csv::directive(t).is_some()) {
+            sampled.declared_csv_lines().collect()
+        } else if !headers.iter().any(|t| !t.trim().is_empty()) {
             lines
         } else {
             headers
@@ -938,6 +938,29 @@ mod tests {
         assert_eq!(
             events.iter().map(|event| event.schema).collect::<Vec<_>>(),
             [None, Some(0), Some(0)]
+        );
+    }
+
+    #[test]
+    fn rows_after_an_unreadable_declaration_do_not_shape_the_schema() {
+        let mut data = b"\xef\xbb\xbf#Fields: source status\nalpha 200\nbeta 201\n\
+            #Fields: status source \xff\n"
+            .to_vec();
+        data.extend_from_slice(&b"500 overloaded\n".repeat(30));
+        data.extend_from_slice(b"#Fields: source status\ngamma 202\n");
+        let input = Input::from_reader("t", io::Cursor::new(data)).unwrap();
+        let (structure, events) = discover(input).unwrap();
+        let events: Vec<_> = events.map(|event| event.unwrap().1).collect();
+        let fields = &structure.schemas[0].fields;
+        assert_eq!(fields[0].data_type, DataType::String);
+        assert_eq!(fields[1].data_type, DataType::Int);
+        assert!(events[3..35].iter().all(|event| event.schema.is_none()));
+        assert_eq!(
+            events[35].values,
+            [
+                Some(Value::Str("gamma".into())),
+                Some(Value::Str("202".into()))
+            ]
         );
     }
 

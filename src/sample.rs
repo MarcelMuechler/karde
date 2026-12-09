@@ -8,6 +8,7 @@
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 
+use crate::format::csv;
 use crate::input::Input;
 use crate::lines::{DEFAULT_MAX_LINE_LEN, Encoding, Lines, RawLine};
 use crate::model::Source;
@@ -30,11 +31,18 @@ pub struct Sampled {
     /// Sampled lines left out of [`Sampled::sample`]: invalid in the encoding, or longer than
     /// the analysis limit.
     pub excluded: usize,
-    sample_sizes: Vec<Option<usize>>,
+    sample_lines: Vec<SampleLine>,
     sample_ended: bool,
     head: Vec<RawLine>,
     head_within_budget: usize,
     rest: Lines<Box<dyn BufRead>>,
+}
+
+#[derive(Clone, Copy)]
+enum SampleLine {
+    Text(usize),
+    UnreadableDirective,
+    Unavailable,
 }
 
 /// Budget per region: lines and bytes.
@@ -72,11 +80,17 @@ fn text(line: &RawLine) -> Option<String> {
 }
 
 /// Adds the eligible lines to `sample`; returns how many were left out.
-fn add(lines: &[RawLine], sample: &mut Vec<String>, sizes: &mut Vec<Option<usize>>) -> usize {
+fn add(lines: &[RawLine], sample: &mut Vec<String>, positions: &mut Vec<SampleLine>) -> usize {
     let before = sample.len();
-    sizes.extend(lines.iter().map(|line| {
-        sample.push(text(line)?);
-        Some(line.bytes.len())
+    positions.extend(lines.iter().map(|line| {
+        if let Some(text) = text(line) {
+            sample.push(text);
+            SampleLine::Text(line.bytes.len())
+        } else if csv::starts_directive(line) {
+            SampleLine::UnreadableDirective
+        } else {
+            SampleLine::Unavailable
+        }
     }));
     lines.len() - (sample.len() - before)
 }
@@ -95,8 +109,8 @@ impl Sampled {
         let (ended, within) = fill(&mut rest, budget, &mut head)?;
         let mut sample_ended = ended;
         let mut sample = Vec::new();
-        let mut sample_sizes = Vec::new();
-        let mut excluded = add(&head[..within], &mut sample, &mut sample_sizes);
+        let mut sample_lines = Vec::new();
+        let mut excluded = add(&head[..within], &mut sample, &mut sample_lines);
 
         if let (false, Some(mut file), Some(size)) = (ended, sample_file, source.capabilities.size)
         {
@@ -114,8 +128,8 @@ impl Sampled {
                 }
                 let (region, ended) = sample_region(&mut file, start, budget, encoding)?;
                 sample_ended = ended;
-                sample_sizes.push(None); // A record cannot span separate sample regions.
-                excluded += add(&region, &mut sample, &mut sample_sizes);
+                sample_lines.push(SampleLine::Unavailable); // A record cannot span separate regions.
+                excluded += add(&region, &mut sample, &mut sample_lines);
                 start = region.last().map_or(start, |l| l.span.offset + l.span.len);
             }
             file.seek(SeekFrom::Start(position))?;
@@ -124,7 +138,7 @@ impl Sampled {
             source,
             sample,
             excluded,
-            sample_sizes,
+            sample_lines,
             sample_ended,
             head,
             head_within_budget: within,
@@ -143,9 +157,29 @@ impl Sampled {
     /// The sample in source order, preserving interruptions and original byte counts.
     pub(crate) fn record_lines(&self) -> impl Iterator<Item = Option<(&str, usize)>> {
         let mut texts = self.sample.iter();
-        self.sample_sizes.iter().map(move |&size| {
-            let size = size?;
-            Some((texts.next().unwrap().as_str(), size))
+        self.sample_lines.iter().map(move |line| match line {
+            SampleLine::Text(size) => Some((texts.next().unwrap().as_str(), *size)),
+            _ => None,
+        })
+    }
+
+    /// Rows below an unreadable declaration have no known layout until the next declaration.
+    pub(crate) fn declared_csv_lines(&self) -> impl Iterator<Item = &str> {
+        let mut texts = self.sample.iter();
+        let mut unknown_layout = false;
+        self.sample_lines.iter().filter_map(move |line| match line {
+            SampleLine::Text(_) => {
+                let text = texts.next().unwrap();
+                if unknown_layout {
+                    unknown_layout = csv::directive(text).is_none();
+                }
+                (!unknown_layout).then_some(text.as_str())
+            }
+            SampleLine::UnreadableDirective => {
+                unknown_layout = true;
+                None
+            }
+            SampleLine::Unavailable => None,
         })
     }
 
