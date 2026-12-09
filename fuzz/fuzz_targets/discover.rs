@@ -4,10 +4,10 @@
 use std::io::Cursor;
 
 use libfuzzer_sys::fuzz_target;
-use loglens::discover::{discover, with_schemas};
-use loglens::input::Input;
-use loglens::model::{Compression, Source};
-use loglens::{output, profile};
+use karde::discover::{discover, with_schemas};
+use karde::input::Input;
+use karde::model::{Compression, Source};
+use karde::{output, profile};
 
 fn line_endings(source: &Source) -> [&'static [u8]; 2] {
     match source.encoding.as_str() {
@@ -20,7 +20,7 @@ fn line_endings(source: &Source) -> [&'static [u8]; 2] {
 fuzz_target!(|data: &[u8]| {
     // Compare discovery and profile replay with the same input mode. A live stream may
     // determine encoding and grouping from fewer bytes than a file (#219, #359).
-    let path = std::env::temp_dir().join(format!("loglens-fuzz-{}", std::process::id()));
+    let path = std::env::temp_dir().join(format!("karde-fuzz-{}", std::process::id()));
     std::fs::write(&path, data).unwrap();
     // Broken compressed input is a legitimate I/O error.
     let Ok(input) = Input::open(&path) else {

@@ -1,4 +1,4 @@
-//! The compiled `loglens` binary as a process (#102): exit codes, stdin, usage errors, the schema
+//! The compiled `karde` binary as a process (#102): exit codes, stdin, usage errors, the schema
 //! sidecar and a closed stdout. The library behind it is tested elsewhere.
 
 use std::io::{Read, Write};
@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-fn loglens(args: &[&str], stdin: &[u8]) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_loglens"))
+fn karde(args: &[&str], stdin: &[u8]) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_karde"))
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -28,7 +28,7 @@ fn wait_for_test_child(mut child: Child) -> Output {
             // The process may have exited between the status check and the kill attempt.
             let _ = child.kill();
             child.wait().unwrap();
-            panic!("loglens did not exit within five seconds");
+            panic!("karde did not exit within five seconds");
         }
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -49,8 +49,8 @@ fn text(bytes: &[u8]) -> &str {
 fn parse_from_stdin_equals_parse_from_file() {
     let data = std::fs::read(golden("logfmt.log")).unwrap();
     let file = golden("logfmt.log");
-    let from_file = loglens(&["parse", file.to_str().unwrap()], b"");
-    let from_stdin = loglens(&["parse", "-"], &data);
+    let from_file = karde(&["parse", file.to_str().unwrap()], b"");
+    let from_stdin = karde(&["parse", "-"], &data);
     assert!(from_file.status.success() && from_stdin.status.success());
     let lines = |o: &Output| text(&o.stdout).lines().count();
     assert_eq!(lines(&from_file), lines(&from_stdin));
@@ -62,17 +62,17 @@ fn parse_from_stdin_equals_parse_from_file() {
 #[test]
 fn help_and_version_are_successful_commands() {
     for args in [&["--help"][..], &["parse", "-h"], &["export", "--help"]] {
-        let output = loglens(args, b"");
+        let output = karde(args, b"");
         assert!(output.status.success());
         assert!(output.stderr.is_empty());
         assert!(text(&output.stdout).starts_with("usage:"));
     }
-    let output = loglens(&["--version"], b"");
+    let output = karde(&["--version"], b"");
     assert!(output.status.success());
     assert!(output.stderr.is_empty());
     assert_eq!(
         text(&output.stdout),
-        format!("loglens {}\n", env!("CARGO_PKG_VERSION"))
+        format!("karde {}\n", env!("CARGO_PKG_VERSION"))
     );
 }
 
@@ -92,25 +92,23 @@ fn usage_errors_exit_2_and_io_errors_exit_1() {
         &["parse", "--", "a", "b"],
         &["export", "profile.json", "--format", "--nope"],
     ] {
-        let out = loglens(args, b"");
+        let out = karde(args, b"");
         assert_eq!(out.status.code(), Some(2), "{args:?}");
         assert!(text(&out.stderr).starts_with("usage:"), "{args:?}");
     }
-    let out = loglens(&["inspect", "/does/not/exist.log"], b"");
+    let out = karde(&["inspect", "/does/not/exist.log"], b"");
     assert_eq!(out.status.code(), Some(1));
-    assert!(text(&out.stderr).starts_with("loglens: "));
-    let out = loglens(&["parse", "-", "--timezone", "nowhere"], b"a=1\n");
+    assert!(text(&out.stderr).starts_with("karde: "));
+    let out = karde(&["parse", "-", "--timezone", "nowhere"], b"a=1\n");
     assert_eq!(out.status.code(), Some(1));
-    let out = loglens(&["parse", "-", "--timezone", "-01:30"], b"a=1\n");
+    let out = karde(&["parse", "-", "--timezone", "-01:30"], b"a=1\n");
     assert!(out.status.success());
 }
 
 #[test]
 fn malformed_profiles_report_the_path_before_emitting_events() {
-    let path = std::env::temp_dir().join(format!(
-        "loglens-invalid-profile-{}.json",
-        std::process::id()
-    ));
+    let path =
+        std::env::temp_dir().join(format!("karde-invalid-profile-{}.json", std::process::id()));
     let log = golden("w3c.log");
     let mut invalid: serde_json::Value =
         serde_json::from_slice(&std::fs::read(golden("w3c.schema.json")).unwrap()).unwrap();
@@ -120,7 +118,7 @@ fn malformed_profiles_report_the_path_before_emitting_events() {
         (invalid.to_string(), "delimiter"),
     ] {
         std::fs::write(&path, profile).unwrap();
-        let out = loglens(
+        let out = karde(
             &[
                 "parse",
                 log.to_str().unwrap(),
@@ -140,16 +138,16 @@ fn malformed_profiles_report_the_path_before_emitting_events() {
 
 #[test]
 fn corrupt_compressed_input_fails_without_emitting_events() {
-    let out = loglens(&["parse", "-"], &[0x1f, 0x8b, 8, 0, 1, 2]);
+    let out = karde(&["parse", "-"], &[0x1f, 0x8b, 8, 0, 1, 2]);
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty());
-    assert!(text(&out.stderr).starts_with("loglens: "));
+    assert!(text(&out.stderr).starts_with("karde: "));
 }
 
 #[test]
 fn unsupported_mysql_export_explains_the_multiline_limitation() {
     let schema = golden("mysql-slow.schema.json");
-    let export = loglens(
+    let export = karde(
         &["export", schema.to_str().unwrap(), "--format", "regex"],
         b"",
     );
@@ -160,10 +158,10 @@ fn unsupported_mysql_export_explains_the_multiline_limitation() {
 
 #[test]
 fn end_of_options_allows_a_dash_prefixed_input_path() {
-    let dir = std::env::temp_dir().join(format!("loglens-dash-path-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("karde-dash-path-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(golden("logfmt.log"), dir.join("--service.log")).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_loglens"))
+    let output = Command::new(env!("CARGO_BIN_EXE_karde"))
         .args([
             "parse",
             "--schema",
@@ -183,7 +181,7 @@ fn end_of_options_allows_a_dash_prefixed_input_path() {
 
 #[test]
 fn tail_rejects_stdin_while_the_pipe_is_still_open() {
-    let child = Command::new(env!("CARGO_BIN_EXE_loglens"))
+    let child = Command::new(env!("CARGO_BIN_EXE_karde"))
         .args(["tail", "-"])
         .stdin(Stdio::piped())
         .stderr(Stdio::piped())
@@ -199,12 +197,12 @@ fn tail_by_name_marks_rotation_and_truncation() {
     use std::io::{BufRead, BufReader};
     use std::sync::mpsc::channel;
 
-    let dir = std::env::temp_dir().join(format!("loglens-tail-name-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("karde-tail-name-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("app.log");
     let rotated = dir.join("app.log.1");
     std::fs::write(&path, "first generation line\nunfinished old line").unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_loglens"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_karde"))
         .arg("tail")
         .arg(&path)
         .arg("--follow-name")
@@ -265,7 +263,7 @@ fn pretty_json_before_stdin_closes(prefix: &str) {
     use std::io::{BufRead, BufReader, Write};
     use std::sync::mpsc::channel;
 
-    let mut child = Command::new(env!("CARGO_BIN_EXE_loglens"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_karde"))
         .args(["parse", "-", "--profile"])
         .arg(golden("jsonl.schema.json"))
         .stdin(Stdio::piped())
@@ -339,7 +337,7 @@ fn first_live_event(bytes: &[u8]) -> String {
     use std::sync::mpsc::channel;
 
     let profile = golden("logfmt.schema.json");
-    let mut child = Command::new(env!("CARGO_BIN_EXE_loglens"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_karde"))
         .args(["parse", "-", "--profile", profile.to_str().unwrap()])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -365,7 +363,7 @@ fn first_live_event(bytes: &[u8]) -> String {
 #[cfg(unix)]
 #[test]
 fn params_rejects_a_fifo_without_waiting_for_a_writer() {
-    let path = std::env::temp_dir().join(format!("loglens-params-{}.fifo", std::process::id()));
+    let path = std::env::temp_dir().join(format!("karde-params-{}.fifo", std::process::id()));
     assert!(
         Command::new("mkfifo")
             .arg(&path)
@@ -373,7 +371,7 @@ fn params_rejects_a_fifo_without_waiting_for_a_writer() {
             .unwrap()
             .success()
     );
-    let child = Command::new(env!("CARGO_BIN_EXE_loglens"))
+    let child = Command::new(env!("CARGO_BIN_EXE_karde"))
         .arg("parse")
         .arg(&path)
         .arg("--params")
@@ -389,7 +387,7 @@ fn params_rejects_a_fifo_without_waiting_for_a_writer() {
 #[cfg(unix)]
 #[test]
 fn parameter_replay_reads_a_profile_pipe_once() {
-    let dir = std::env::temp_dir().join(format!("loglens-params-profile-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("karde-params-profile-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let pipe = dir.join("profile");
     assert!(
@@ -408,7 +406,7 @@ fn parameter_replay_reads_a_profile_pipe_once() {
         ),
     )
     .unwrap();
-    let child = Command::new(env!("CARGO_BIN_EXE_loglens"))
+    let child = Command::new(env!("CARGO_BIN_EXE_karde"))
         .arg("parse")
         .arg(&source)
         .args(["--params", "--profile"])
@@ -433,7 +431,7 @@ fn parameter_replay_reads_a_profile_pipe_once() {
 #[cfg(unix)]
 #[test]
 fn a_failed_schema_write_keeps_the_previous_profile() {
-    let dir = std::env::temp_dir().join(format!("loglens-schema-limit-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("karde-schema-limit-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let schema = dir.join("profile.json");
     let previous = "previous profile\n".repeat(200);
@@ -442,7 +440,7 @@ fn a_failed_schema_write_keeps_the_previous_profile() {
     let output = Command::new("sh")
         .arg("-c")
         .arg("trap '' XFSZ; ulimit -f 1; exec \"$0\" parse \"$1\" --schema \"$2\" >/dev/null")
-        .arg(env!("CARGO_BIN_EXE_loglens"))
+        .arg(env!("CARGO_BIN_EXE_karde"))
         .arg(golden("logfmt.log"))
         .arg(&schema)
         .output()
@@ -457,14 +455,14 @@ fn a_failed_schema_write_keeps_the_previous_profile() {
 
 #[test]
 fn deeply_nested_profiles_round_trip_up_to_a_limit() {
-    let dir = std::env::temp_dir().join(format!("loglens-deep-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("karde-deep-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let schema = dir.join("profile.json");
     let schema = schema.to_str().unwrap();
     // The deepest object serde_json reads by default.
     let log = format!("{}1{}\n", "{\"x\":".repeat(127), "}".repeat(127));
-    let first = loglens(&["parse", "-", "--schema", schema], log.as_bytes());
-    let again = loglens(&["parse", "-", "--profile", schema], log.as_bytes());
+    let first = karde(&["parse", "-", "--schema", schema], log.as_bytes());
+    let again = karde(&["parse", "-", "--profile", schema], log.as_bytes());
     // Just inside the limit: read without recursion limit, even on a small main thread stack.
     let inside = format!(
         "{{\"version\":1,\"schemas\":{}{}}}",
@@ -472,10 +470,10 @@ fn deeply_nested_profiles_round_trip_up_to_a_limit() {
         "]".repeat(268)
     );
     std::fs::write(schema, inside).unwrap();
-    let deep = loglens(&["parse", "-", "--profile", schema], log.as_bytes());
+    let deep = karde(&["parse", "-", "--profile", schema], log.as_bytes());
     assert_eq!(deep.status.code(), Some(1), "{}", text(&deep.stderr));
     std::fs::write(schema, "[".repeat(100_000)).unwrap();
-    let hostile = loglens(&["parse", "-", "--profile", schema], log.as_bytes());
+    let hostile = karde(&["parse", "-", "--profile", schema], log.as_bytes());
     std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(again.status.code(), Some(0), "{}", text(&again.stderr));
     assert_eq!(first.stdout, again.stdout);
@@ -485,7 +483,7 @@ fn deeply_nested_profiles_round_trip_up_to_a_limit() {
 
 #[test]
 fn schema_output_cannot_overwrite_the_input_log() {
-    let dir = std::env::temp_dir().join(format!("loglens-schema-alias-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("karde-schema-alias-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let input = dir.join("input.log");
     let linked = dir.join("hard-linked.json");
@@ -501,7 +499,7 @@ fn schema_output_cannot_overwrite_the_input_log() {
         aliases.push(symlink);
     }
     for alias in aliases.drain(..) {
-        let output = loglens(
+        let output = karde(
             &[
                 "parse",
                 input.to_str().unwrap(),
@@ -515,7 +513,7 @@ fn schema_output_cannot_overwrite_the_input_log() {
         assert_eq!(std::fs::read(&input).unwrap(), data);
     }
 
-    let output = Command::new(env!("CARGO_BIN_EXE_loglens"))
+    let output = Command::new(env!("CARGO_BIN_EXE_karde"))
         .args(["parse", "-", "--schema"])
         .arg(&input)
         .stdin(std::fs::File::open(&input).unwrap())
@@ -527,7 +525,7 @@ fn schema_output_cannot_overwrite_the_input_log() {
 
     let schema = dir.join("schema.json");
     std::fs::write(&schema, "irrelevant old schema".repeat(1000)).unwrap();
-    let output = loglens(
+    let output = karde(
         &[
             "parse",
             input.to_str().unwrap(),
@@ -544,14 +542,13 @@ fn schema_output_cannot_overwrite_the_input_log() {
 
 #[test]
 fn raw_only_sidecar_round_trips_as_a_profile() {
-    let path =
-        std::env::temp_dir().join(format!("loglens-raw-profile-{}.json", std::process::id()));
+    let path = std::env::temp_dir().join(format!("karde-raw-profile-{}.json", std::process::id()));
     let sidecar = path.to_str().unwrap();
     let log = b"The sky is blue.\nHere is another sentence.\n";
-    let first = loglens(&["parse", "-", "--schema", sidecar], log);
-    let replay = loglens(&["parse", "-", "--profile", sidecar], log);
-    let export = loglens(&["export", sidecar, "--format", "regex"], b"");
-    let inspected = loglens(&["inspect", "-", "--profile", sidecar, "--explain"], b"");
+    let first = karde(&["parse", "-", "--schema", sidecar], log);
+    let replay = karde(&["parse", "-", "--profile", sidecar], log);
+    let export = karde(&["export", sidecar, "--format", "regex"], b"");
+    let inspected = karde(&["inspect", "-", "--profile", sidecar, "--explain"], b"");
     std::fs::remove_file(path).unwrap();
     assert!(first.status.success() && replay.status.success());
     assert_eq!(first.stdout, replay.stdout);
@@ -562,7 +559,7 @@ fn raw_only_sidecar_round_trips_as_a_profile() {
 
 #[test]
 fn inspect_empty_input_explains_the_missing_sample() {
-    let out = loglens(&["inspect", "-", "--explain"], b"");
+    let out = karde(&["inspect", "-", "--explain"], b"");
     assert!(out.status.success());
     let summary = text(&out.stdout);
     assert!(summary.contains("no sample lines available for format scoring"));
@@ -571,7 +568,7 @@ fn inspect_empty_input_explains_the_missing_sample() {
 
 #[test]
 fn adjacent_unrelated_timestamps_stay_separate() {
-    let out = loglens(
+    let out = karde(
         &["parse", "-"],
         br#"{"birth_date":"1990-03-04","job_start":"08:15:00Z"}"#,
     );
@@ -587,7 +584,7 @@ fn native_paths_work_for_inputs_profiles_and_sidecars() {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
 
-    let dir = std::env::temp_dir().join(format!("loglens-native-paths-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("karde-native-paths-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let input = dir.join(OsStr::from_bytes(b"input-\xff.log"));
     let profile = dir.join(OsStr::from_bytes(b"profile-\xfe.json"));
@@ -595,7 +592,7 @@ fn native_paths_work_for_inputs_profiles_and_sidecars() {
     std::fs::copy(golden("logfmt.log"), &input).unwrap();
     std::fs::copy(golden("logfmt.schema.json"), &profile).unwrap();
 
-    let output = Command::new(env!("CARGO_BIN_EXE_loglens"))
+    let output = Command::new(env!("CARGO_BIN_EXE_karde"))
         .arg("parse")
         .arg(&input)
         .arg("--profile")
@@ -607,7 +604,7 @@ fn native_paths_work_for_inputs_profiles_and_sidecars() {
     assert!(output.status.success(), "{}", text(&output.stderr));
     assert_eq!(
         output.stdout,
-        loglens(&["parse", golden("logfmt.log").to_str().unwrap()], b"").stdout
+        karde(&["parse", golden("logfmt.log").to_str().unwrap()], b"").stdout
     );
     let schema_json: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&schema).unwrap()).unwrap();
@@ -617,11 +614,11 @@ fn native_paths_work_for_inputs_profiles_and_sidecars() {
 
 #[test]
 fn schema_sidecar_is_a_profile_for_the_next_run() {
-    let dir = std::env::temp_dir().join(format!("loglens cli ü {}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("karde cli ü {}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let schema = dir.join("schema.json");
     let log = golden("text.log");
-    let first = loglens(
+    let first = karde(
         &[
             "parse",
             log.to_str().unwrap(),
@@ -631,7 +628,7 @@ fn schema_sidecar_is_a_profile_for_the_next_run() {
         b"",
     );
     assert!(first.status.success(), "{}", text(&first.stderr));
-    let again = loglens(
+    let again = karde(
         &[
             "parse",
             log.to_str().unwrap(),
@@ -643,7 +640,7 @@ fn schema_sidecar_is_a_profile_for_the_next_run() {
     assert!(again.status.success());
     let structured = |o: &Output| text(&o.stdout).matches("\"schema\":0").count();
     assert_eq!(structured(&first), structured(&again));
-    let regex = loglens(
+    let regex = karde(
         &["export", schema.to_str().unwrap(), "--format", "regex"],
         b"",
     );
@@ -653,7 +650,7 @@ fn schema_sidecar_is_a_profile_for_the_next_run() {
 
 #[test]
 fn raw_bytes_stay_raw_and_inspect_summarizes() {
-    let out = loglens(&["inspect", "-"], b"\xff\xfe\x00garbage\x80\n\x01\x02\n");
+    let out = karde(&["inspect", "-"], b"\xff\xfe\x00garbage\x80\n\x01\x02\n");
     assert!(out.status.success());
     assert!(text(&out.stdout).contains("not detected"));
 }
@@ -664,7 +661,7 @@ fn a_mixed_file_is_reported_as_mixed() {
     let log = b"{\"ts\":\"2026-12-01T09:47:07Z\",\"msg\":\"hello\"}\n\
 plain text line without structure\nrandom garbage 123\nkey=value other=thing\n\
 another free line\n{\"ts\":\"2026-12-01T09:47:11Z\",\"msg\":\"x\"}\n";
-    let out = loglens(&["inspect", "-"], log);
+    let out = karde(&["inspect", "-"], log);
     let summary = text(&out.stdout);
     assert!(
         summary.contains("format:  mixed, no format fits most lines"),
@@ -677,7 +674,7 @@ another free line\n{\"ts\":\"2026-12-01T09:47:11Z\",\"msg\":\"x\"}\n";
     );
     assert!(!summary.contains("held-out"), "{summary}");
     // A file in one format keeps its summary.
-    let out = loglens(&["inspect", golden("jsonl.log").to_str().unwrap()], b"");
+    let out = karde(&["inspect", golden("jsonl.log").to_str().unwrap()], b"");
     assert!(text(&out.stdout).contains("format:  jsonl"));
 }
 
@@ -691,17 +688,17 @@ fn export_selects_a_schema_by_its_event_id() {
         .as_array_mut()
         .unwrap()
         .push(read("syslog3164.schema.json")["schemas"][0].clone());
-    let path = std::env::temp_dir().join(format!("loglens-export-{}.json", std::process::id()));
+    let path = std::env::temp_dir().join(format!("karde-export-{}.json", std::process::id()));
     std::fs::write(&path, serde_json::to_vec(&profile).unwrap()).unwrap();
     let args = ["export", path.to_str().unwrap(), "--format", "regex"];
-    let run = |extra: &[&str]| loglens(&[args.as_slice(), extra].concat(), b"");
+    let run = |extra: &[&str]| karde(&[args.as_slice(), extra].concat(), b"");
     let first = run(&[]);
     let second = run(&["--schema-id", "1"]);
     assert!(first.status.success() && second.status.success());
     assert_eq!(first.stdout, run(&["--schema-id", "0"]).stdout);
     assert_eq!(
         second.stdout,
-        loglens(
+        karde(
             &[
                 "export",
                 golden("syslog3164.schema.json").to_str().unwrap(),
@@ -732,7 +729,7 @@ fn export_handles_a_closed_stdout() {
     let profile = golden("text.schema.json");
     let (reader, writer) = std::io::pipe().unwrap();
     drop(reader);
-    let output = Command::new(env!("CARGO_BIN_EXE_loglens"))
+    let output = Command::new(env!("CARGO_BIN_EXE_karde"))
         .args(["export", profile.to_str().unwrap(), "--format", "regex"])
         .stdout(writer)
         .output()
@@ -743,12 +740,12 @@ fn export_handles_a_closed_stdout() {
 #[test]
 fn closed_stdout_is_not_an_error() {
     // An interrupted stream writes no schema (#97): its templates would be incomplete.
-    let schema = std::env::temp_dir().join(format!("loglens closed {}.json", std::process::id()));
+    let schema = std::env::temp_dir().join(format!("karde closed {}.json", std::process::id()));
     let mut data = Vec::new();
     for i in 0..200_000 {
         data.extend(format!("ts=2026-11-24T20:01:01Z level=info n={i}\n").bytes());
     }
-    let mut child = Command::new(env!("CARGO_BIN_EXE_loglens"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_karde"))
         .args(["parse", "-", "--schema", schema.to_str().unwrap()])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -777,13 +774,13 @@ fn closed_stdout_is_not_an_error() {
 
 #[test]
 fn params_rebuild_the_message_from_the_final_template() {
-    let dir = std::env::temp_dir().join(format!("loglens params {}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("karde params {}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let schema = dir.join("schema.json");
     let mut checked = 0;
     for name in ["text.log", "jsonl.log", "syslog3164.log", "multiline.log"] {
         let log = golden(name);
-        let out = loglens(
+        let out = karde(
             &[
                 "parse",
                 log.to_str().unwrap(),
@@ -837,7 +834,7 @@ fn params_rebuild_the_message_from_the_final_template() {
     }
     assert!(checked > 20, "{checked}");
     // stdin cannot be read twice.
-    let out = loglens(&["parse", "-", "--params"], b"");
+    let out = karde(&["parse", "-", "--params"], b"");
     assert_eq!(out.status.code(), Some(1));
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -846,10 +843,10 @@ fn params_rebuild_the_message_from_the_final_template() {
 #[test]
 fn veeam_quickstart_reuses_an_edited_profile() {
     let profile =
-        std::env::temp_dir().join(format!("loglens-quickstart-{}.json", std::process::id()));
+        std::env::temp_dir().join(format!("karde-quickstart-{}.json", std::process::id()));
     let path = profile.to_str().unwrap();
     let sample = golden("veeam.log");
-    let saved = loglens(&["parse", sample.to_str().unwrap(), "--schema", path], b"");
+    let saved = karde(&["parse", sample.to_str().unwrap(), "--schema", path], b"");
     assert!(saved.status.success());
     let edited = std::fs::read_to_string(&profile).unwrap().replace(
         r#""name": "field_1","#,
@@ -857,7 +854,7 @@ fn veeam_quickstart_reuses_an_edited_profile() {
     );
     std::fs::write(&profile, edited).unwrap();
     let next = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/veeam-next.log");
-    let output = loglens(&["parse", next.to_str().unwrap(), "--profile", path], b"");
+    let output = karde(&["parse", next.to_str().unwrap(), "--profile", path], b"");
     std::fs::remove_file(&profile).unwrap();
     let lines: Vec<&str> = text(&output.stdout).lines().collect();
     assert_eq!(lines.len(), 4);
@@ -870,14 +867,14 @@ fn veeam_quickstart_reuses_an_edited_profile() {
 /// Raw reasons with a saved profile (#398): counts add up and no line content is shown.
 #[test]
 fn explain_with_a_profile_says_why_lines_stayed_raw() {
-    let profile = std::env::temp_dir().join(format!("loglens-reasons-{}.json", std::process::id()));
+    let profile = std::env::temp_dir().join(format!("karde-reasons-{}.json", std::process::id()));
     let path = profile.to_str().unwrap();
-    let saved = loglens(
+    let saved = karde(
         &["parse", "-", "--schema", path],
         b"{\"a\":1,\"b\":\"x\"}\n{\"a\":2,\"b\":\"y\"}\n",
     );
     assert!(saved.status.success());
-    let output = loglens(
+    let output = karde(
         &["inspect", "-", "--profile", path, "--explain"],
         br#"{"a":4,"b":"w"}
 {"a":{"secret":1},"b":"w"}

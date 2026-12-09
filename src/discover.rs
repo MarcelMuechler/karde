@@ -1784,7 +1784,7 @@ mod tests {
     #[test]
     fn follows_a_growing_file() {
         use std::io::Write;
-        let path = std::env::temp_dir().join(format!("loglens-follow-{}.log", std::process::id()));
+        let path = std::env::temp_dir().join(format!("karde-follow-{}.log", std::process::id()));
         let line = |i: u32| format!("a={i} b=x\n");
         let mut file = std::fs::File::create(&path).unwrap();
         for i in 0..10 {
@@ -1816,7 +1816,7 @@ mod tests {
         use std::io::Write;
 
         let path =
-            std::env::temp_dir().join(format!("loglens-empty-tail-{}.log", std::process::id()));
+            std::env::temp_dir().join(format!("karde-empty-tail-{}.log", std::process::id()));
         let (st, _) = run(b"{\"id\":1}\n");
         for (prefix, rest) in [("", "{\n  \"id\": 2\n}\n"), ("{\n", "  \"id\": 2\n}\n")] {
             std::fs::write(&path, prefix).unwrap();
@@ -1842,8 +1842,8 @@ mod tests {
             ("le", [0xff, 0xfe], u16::to_le_bytes as fn(u16) -> [u8; 2]),
             ("be", [0xfe, 0xff], u16::to_be_bytes),
         ] {
-            let path = std::env::temp_dir()
-                .join(format!("loglens-tail-{name}-{}.log", std::process::id()));
+            let path =
+                std::env::temp_dir().join(format!("karde-tail-{name}-{}.log", std::process::id()));
             let mut file = std::fs::File::create(&path).unwrap();
             let (st, _) = run(b"{\"a\":1}\n");
             let (_, mut events) = follow(&path, Some(st.schemas)).unwrap();
@@ -1893,7 +1893,7 @@ mod tests {
     #[test]
     fn tail_emits_a_lone_blank_line() {
         let path =
-            std::env::temp_dir().join(format!("loglens-tail-blank-{}.log", std::process::id()));
+            std::env::temp_dir().join(format!("karde-tail-blank-{}.log", std::process::id()));
         std::fs::write(&path, "").unwrap();
         let (_, mut events) = follow(&path, Some(Vec::new())).unwrap();
         std::fs::write(&path, "\n").unwrap();
@@ -1905,8 +1905,7 @@ mod tests {
 
     #[test]
     fn profiled_tail_of_an_empty_file_groups_multiline_xml() {
-        let path =
-            std::env::temp_dir().join(format!("loglens-tail-xml-{}.log", std::process::id()));
+        let path = std::env::temp_dir().join(format!("karde-tail-xml-{}.log", std::process::id()));
         let data = br#"<Events>
   <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
     <System><EventID>1</EventID></System>
@@ -1932,7 +1931,7 @@ mod tests {
 
     #[test]
     fn follows_only_regular_uncompressed_files() {
-        let path = std::env::temp_dir().join(format!("loglens-follow-{}.gz", std::process::id()));
+        let path = std::env::temp_dir().join(format!("karde-follow-{}.gz", std::process::id()));
         std::fs::write(
             &path,
             [

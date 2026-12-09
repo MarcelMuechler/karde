@@ -13,10 +13,10 @@ use std::fs;
 use std::io::{self, Cursor, Write};
 use std::path::Path;
 
-use loglens::discover::{discover, with_schemas};
-use loglens::input::Input;
-use loglens::model::Event;
-use loglens::{output, profile};
+use karde::discover::{discover, with_schemas};
+use karde::input::Input;
+use karde::model::Event;
+use karde::{output, profile};
 
 /// xorshift64*, enough for test input.
 struct Rng(u64);

@@ -1,10 +1,10 @@
 use std::io::Cursor;
 use std::time::Instant;
 
-use loglens::format::{FormatParser, Record, parser};
-use loglens::lines::{DEFAULT_MAX_LINE_LEN, Lines, RawLine};
-use loglens::model::{ParserSpec, Value};
-use loglens::profile;
+use karde::format::{FormatParser, Record, parser};
+use karde::lines::{DEFAULT_MAX_LINE_LEN, Lines, RawLine};
+use karde::model::{ParserSpec, Value};
+use karde::profile;
 
 const MAX_LINES: usize = 1000;
 const MAX_BYTES: usize = 1024 * 1024;

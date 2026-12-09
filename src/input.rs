@@ -490,7 +490,7 @@ mod tests {
         use std::time::Duration;
 
         let path =
-            std::env::temp_dir().join(format!("loglens-follow-cancel-{}.log", std::process::id()));
+            std::env::temp_dir().join(format!("karde-follow-cancel-{}.log", std::process::id()));
         std::fs::write(&path, b"incomplete line").unwrap();
         let (stop, cancelled) = channel();
         let mut reader = follow_reader(File::open(&path).unwrap(), cancelled, None).unwrap();
@@ -513,7 +513,7 @@ mod tests {
 
     #[test]
     fn regular_file_is_seekable_with_size() {
-        let path = std::env::temp_dir().join(format!("loglens-input-{}.log", std::process::id()));
+        let path = std::env::temp_dir().join(format!("karde-input-{}.log", std::process::id()));
         File::create(&path).unwrap().write_all(b"hello\n").unwrap();
         let input = Input::open(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
@@ -605,7 +605,7 @@ mod tests {
     #[test]
     fn compressed_file_is_not_sampled_by_seeking() {
         use flate2::{Compression as Level, write::GzEncoder};
-        let path = std::env::temp_dir().join(format!("loglens-input-{}.gz", std::process::id()));
+        let path = std::env::temp_dir().join(format!("karde-input-{}.gz", std::process::id()));
         let mut e = GzEncoder::new(File::create(&path).unwrap(), Level::default());
         e.write_all(b"hello\n").unwrap();
         e.finish().unwrap();

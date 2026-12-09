@@ -54,7 +54,7 @@ jobs:
           pkgid=$(cargo pkgid --locked)
           version=${pkgid##*#}
           version=${version##*@}
-          package="loglens-rs-$version"
+          package="karde-$version"
           work=$(mktemp -d)
           trap 'rm -rf "$work"' EXIT
 
@@ -64,8 +64,8 @@ jobs:
           export CARGO_TARGET_DIR="$work/target"
           cargo test --locked --lib --manifest-path "$work/$package/Cargo.toml"
           cargo install --locked --debug --path "$work/$package" --root "$work/install"
-          test "$("$work/install/bin/loglens" --version)" = "loglens $version"
-          "$work/install/bin/loglens" --help
+          test "$("$work/install/bin/karde" --version)" = "karde $version"
+          "$work/install/bin/karde" --help
 
   # Exported VRL programs in a real, pinned Vector (#401). Not a build dependency.
   vector:

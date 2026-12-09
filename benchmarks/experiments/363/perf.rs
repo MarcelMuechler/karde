@@ -2,7 +2,7 @@ use std::hint::black_box;
 use std::path::Path;
 use std::time::Instant;
 
-use loglens::{discover::with_schemas, input::Input, profile};
+use karde::{discover::with_schemas, input::Input, profile};
 
 fn main() {
     let args: Vec<_> = std::env::args_os().collect();

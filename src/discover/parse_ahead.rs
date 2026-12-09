@@ -32,7 +32,7 @@ impl ParseAhead {
         let (jobs, queue) = sync_channel::<Batch>(IN_FLIGHT);
         let (result, done) = sync_channel(IN_FLIGHT);
         let worker = thread::Builder::new()
-            .name("loglens-text-parser".into())
+            .name("karde-text-parser".into())
             .spawn(move || {
                 let parser = EventParser::new(Box::new(parser), schema);
                 for batch in queue {

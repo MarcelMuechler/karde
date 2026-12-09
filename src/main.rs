@@ -6,13 +6,13 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant, SystemTime};
 
-use loglens::discover::{Events, Explanation, discover, with_schemas};
-use loglens::export::{self, Dialect};
-use loglens::input::Input;
-use loglens::lines::RawLine;
-use loglens::model::{Compression, Event, Format, Schema, Structure};
-use loglens::output::{self, Counts};
-use loglens::profile;
+use karde::discover::{Events, Explanation, discover, with_schemas};
+use karde::export::{self, Dialect};
+use karde::input::Input;
+use karde::lines::RawLine;
+use karde::model::{Compression, Event, Format, Schema, Structure};
+use karde::output::{self, Counts};
+use karde::profile;
 use same_file::Handle;
 use serde_core::Deserialize;
 
@@ -20,11 +20,11 @@ use serde_core::Deserialize;
 const TOP_TEMPLATES: usize = 10;
 
 const USAGE: &str = "\
-usage: loglens inspect <file> [--profile <profile.json>] [--explain]
-       loglens parse <file> [--schema <out.json>] [--profile <profile.json>] [--timezone ±HH:MM]
+usage: karde inspect <file> [--profile <profile.json>] [--explain]
+       karde parse <file> [--schema <out.json>] [--profile <profile.json>] [--timezone ±HH:MM]
                     [--params]
-       loglens tail <file> [--profile <profile.json>] [--timezone ±HH:MM] [--follow-name]
-       loglens export <schema.json> --format regex|grok|vrl [--schema-id <id>]
+       karde tail <file> [--profile <profile.json>] [--timezone ±HH:MM] [--follow-name]
+       karde export <schema.json> --format regex|grok|vrl [--schema-id <id>]
 
 <file> may be `-` for stdin. Use `-- <file>` for a path starting with `--`.
 Prefix an option value starting with `--` with `./` when it is a relative path.
@@ -160,7 +160,7 @@ fn main() -> ExitCode {
     let result = if help {
         writeln!(io::stdout().lock(), "{USAGE}")
     } else if matches!(raw.as_slice(), [flag] if flag == "--version") {
-        writeln!(io::stdout().lock(), "loglens {}", env!("CARGO_PKG_VERSION"))
+        writeln!(io::stdout().lock(), "karde {}", env!("CARGO_PKG_VERSION"))
     } else {
         let Some(args) = args(&raw) else {
             eprintln!("{USAGE}");
@@ -174,10 +174,10 @@ fn main() -> ExitCode {
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
-        // `loglens parse x | head` is not an error.
+        // `karde parse x | head` is not an error.
         Err(e) if e.kind() == io::ErrorKind::BrokenPipe => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("loglens: {e}");
+            eprintln!("karde: {e}");
             ExitCode::FAILURE
         }
     }
@@ -206,7 +206,7 @@ fn read_profile(path: &Path) -> io::Result<Vec<Schema>> {
     profile::read_all(&doc).map_err(invalid)
 }
 
-/// What loglens writes for the deepest record serde_json reads. Not more: reading recurses, and
+/// What karde writes for the deepest record serde_json reads. Not more: reading recurses, and
 /// 510 levels overflow the 1 MB main thread stack of a Windows debug build.
 const MAX_PROFILE_DEPTH: usize = 270;
 
@@ -282,9 +282,9 @@ fn open(
     let path = args.file;
     if args.command == "tail" {
         let (structure, events) = if args.follow_name {
-            loglens::discover::follow_by_name(path, profile)?
+            karde::discover::follow_by_name(path, profile)?
         } else {
-            loglens::discover::follow(path, profile)?
+            karde::discover::follow(path, profile)?
         };
         return Ok((structure, events, None));
     }
@@ -442,7 +442,7 @@ fn parse(args: &Args) -> io::Result<()> {
         replay.check()?;
     }
     if let Some(z) = args.timezone {
-        let zone = loglens::time::parse_zone(z).ok_or_else(|| {
+        let zone = karde::time::parse_zone(z).ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!("--timezone {z:?}: expected Z or ±HH:MM"),
@@ -496,8 +496,8 @@ fn unmined(events: &Events) -> Option<String> {
     (n > 0).then(|| {
         format!(
             "{n} messages without template: over {} words, over {} bytes or the template memory limit reached",
-            loglens::drain::MAX_UNITS,
-            loglens::drain::MAX_MESSAGE_BYTES,
+            karde::drain::MAX_UNITS,
+            karde::drain::MAX_MESSAGE_BYTES,
         )
     })
 }
@@ -727,7 +727,7 @@ fn templates(st: &Structure) -> String {
             top.len().min(TOP_TEMPLATES)
         );
         for t in top.iter().take(TOP_TEMPLATES) {
-            s += &format!("  {:>8}  {}\n", t.events, loglens::drain::text(t));
+            s += &format!("  {:>8}  {}\n", t.events, karde::drain::text(t));
         }
     }
     s
@@ -803,8 +803,7 @@ mod tests {
 
     #[test]
     fn replay_uses_the_open_handle_and_detects_changes_to_it() {
-        let dir =
-            std::env::temp_dir().join(format!("loglens-params-replay-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("karde-params-replay-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("current.log");
         let rotated = dir.join("rotated.log");

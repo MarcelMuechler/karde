@@ -25,11 +25,11 @@ use std::io::{self, Cursor};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use loglens::discover::discover;
-use loglens::drain;
-use loglens::input::Input;
-use loglens::model::Structure;
-use loglens::output;
+use karde::discover::discover;
+use karde::drain;
+use karde::input::Input;
+use karde::model::Structure;
+use karde::output;
 
 /// Copies of each 2k file per throughput run (≈ 50k lines).
 const REPEAT: usize = 25;

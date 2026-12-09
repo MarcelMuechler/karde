@@ -46,12 +46,12 @@ mod report_json;
 use corpus::{CORPUS_METRICS, corpus_results};
 use params::{PARAMETER_METRICS, parameter_results};
 
-use loglens::discover::discover;
-use loglens::drain;
-use loglens::input::Input;
-use loglens::lines::{DEFAULT_MAX_LINE_LEN, Lines};
-use loglens::model::{Event, Structure, Value};
-use loglens::output;
+use karde::discover::discover;
+use karde::drain;
+use karde::input::Input;
+use karde::lines::{DEFAULT_MAX_LINE_LEN, Lines};
+use karde::model::{Event, Structure, Value};
+use karde::output;
 
 const METRICS: [&str; 12] = [
     "MA", "GA", "FGA", "PA", "FTA", "FA", "TA", "CGA", "CFGA", "FP", "FR", "FF1",
@@ -160,7 +160,7 @@ const EXPECTED_TYPES: &[(&str, &[(&str, &str)])] = &[
 /// Columns of the Loghub CSVs that are not header fields.
 const NOT_HEADER: [&str; 4] = ["LineId", "Content", "EventId", "EventTemplate"];
 
-/// What loglens produced for one line.
+/// What karde produced for one line.
 struct Prediction {
     message: String,
     template: String,

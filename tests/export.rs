@@ -1,14 +1,14 @@
-//! The exported pattern (#52) splits lines like loglens does: for every structured event, the
+//! The exported pattern (#52) splits lines like karde does: for every structured event, the
 //! pattern matches its line and each field value is the capture of the same name.
 
 use std::fs::{self, File};
 use std::io::Cursor;
 use std::path::Path;
 
-use loglens::discover::discover;
-use loglens::export::{Dialect, export};
-use loglens::input::Input;
-use loglens::model::{FieldSource, Value};
+use karde::discover::discover;
+use karde::export::{Dialect, export};
+use karde::input::Input;
+use karde::model::{FieldSource, Value};
 use regex::Regex;
 
 /// Share of structured events whose line the pattern splits into the same field values.
@@ -156,7 +156,7 @@ fn access_export_keeps_missing_appended_positions() {
     let mut schema = discover(input).unwrap().0.schemas.remove(0);
     assert!(schema.fields.iter().all(|field| field.name != "field_10"));
 
-    let check = |schema: &loglens::model::Schema| {
+    let check = |schema: &karde::model::Schema| {
         let pattern = export(schema, Dialect::Regex).unwrap().pattern;
         let re = Regex::new(&pattern).unwrap();
         let captures = re.captures(line).unwrap();
@@ -225,7 +225,7 @@ fn ordinary_csv_header_can_start_with_hash() {
     assert_eq!(events.next().unwrap().unwrap().1.schema, None);
     let (lines, event) = events.next().unwrap().unwrap();
     assert_eq!(
-        loglens::output::event(&structure, &lines, &event)["fields"]["status"],
+        karde::output::event(&structure, &lines, &event)["fields"]["status"],
         "-"
     );
     let exported = export(&structure.schemas[0], Dialect::Regex).unwrap();
@@ -310,7 +310,7 @@ fn vrl_programs() {
 #[ignore = "needs a Vector binary in $VECTOR"]
 fn vrl_programs_run_in_vector() {
     let vector = std::env::var("VECTOR").expect("$VECTOR names the Vector binary");
-    let dir = std::env::temp_dir().join(format!("loglens-vrl-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("karde-vrl-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let run = |log: &str, lines: &[&str]| -> Vec<serde_json::Value> {
         let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");

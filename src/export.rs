@@ -1,5 +1,5 @@
 //! Export of a schema's parser description (#56) as a regular expression (#52), a Grok
-//! pattern (#53) or a Vector Remap Language program (#54), for tools that cannot run loglens.
+//! pattern (#53) or a Vector Remap Language program (#54), for tools that cannot run karde.
 //!
 //! The pattern describes the most common line shape. What it cannot express exactly is reported
 //! as a limitation instead of being silently approximated; formats without a fixed field order
@@ -28,7 +28,7 @@ pub enum Dialect {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Export {
     pub pattern: String,
-    /// Where the pattern differs from what loglens does.
+    /// Where the pattern differs from what karde does.
     pub limitations: Vec<String>,
 }
 
@@ -259,12 +259,12 @@ fn vrl(schema: &Schema) -> Result<Export, String> {
         Format::JsonLines => (
             "parse_json(.message)".to_string(),
             vec![
-                "parse_json uses VRL numeric handling. loglens emits JSON integers outside the signed 64-bit range as exact decimal strings"
+                "parse_json uses VRL numeric handling. karde emits JSON integers outside the signed 64-bit range as exact decimal strings"
                     .to_string(),
             ],
         ),
         Format::Logfmt => {
-            // VRL also reads bare words and keys with blanks; loglens keeps such lines raw
+            // VRL also reads bare words and keys with blanks; karde keeps such lines raw
             // (#401), so only a line of two or more pairs is merged.
             let pair = format!(r#"[^ \t="]+=(?:"{QUOTED_BODY}"|[^ \t"]*)"#);
             guard = format!(r"&& match(string!(.message), r'^[ \t]*{pair}(?:[ \t]+{pair})+[ \t]*$') ");
@@ -276,7 +276,7 @@ fn vrl(schema: &Schema) -> Result<Export, String> {
         Format::Xml => (
             "parse_xml(.message)".to_string(),
             vec![
-                "parse_xml nests the root element and names text `text`; loglens drops the root, \
+                "parse_xml nests the root element and names text `text`; karde drops the root, \
                  uses `#text` and maps `<Data Name=\"n\">` children to `n`"
                     .to_string(),
             ],
@@ -401,8 +401,8 @@ fn text(
     extras_after: usize,
     trailing: &[TokenKind],
 ) -> String {
-    b.note("describes the most common header layout; loglens also aligns other header lengths");
-    b.note("ANSI color codes in the header, which loglens skips, are not handled");
+    b.note("describes the most common header layout; karde also aligns other header lengths");
+    b.note("ANSI color codes in the header, which karde skips, are not handled");
     if let TextBoundary::After { .. } = boundary {
         b.note("the header boundary is fixed to this layout, not searched per line");
     }

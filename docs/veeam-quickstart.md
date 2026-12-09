@@ -1,12 +1,12 @@
 # Veeam quickstart: inspect, edit, reuse a profile
 
-All data here is synthetic. Run from the repository root with `loglens` installed (or replace
-`loglens` with `cargo run --release --`).
+All data here is synthetic. Run from the repository root with `karde` installed (or replace
+`karde` with `cargo run --release --`).
 
 ## 1. Look at a file
 
 ```
-loglens inspect tests/golden/veeam.log
+karde inspect tests/golden/veeam.log
 ```
 
 It reports `format: text`, `5 structured, 0 raw` and the fields `field_1` (timestamp), `field_2`
@@ -15,7 +15,7 @@ It reports `format: text`, `5 structured, 0 raw` and the fields `field_1` (times
 ## 2. Save the profile and name the timestamp
 
 ```
-loglens parse tests/golden/veeam.log --schema veeam.json > veeam.jsonl
+karde parse tests/golden/veeam.log --schema veeam.json > veeam.jsonl
 ```
 
 In `veeam.json`, change the first field from
@@ -37,7 +37,7 @@ called `timestamp`, which the parser does not produce, and every line stays raw.
 ## 3. Parse another file with the same layout
 
 ```
-loglens parse docs/veeam-next.log --profile veeam.json > out.jsonl
+karde parse docs/veeam-next.log --profile veeam.json > out.jsonl
 ```
 
 First line of the output:
@@ -47,14 +47,14 @@ First line of the output:
 ```
 
 `fields` holds the text as written. `status: partial` means the log has a local time without a
-time zone, and loglens does not guess one. If you know the offset of the Veeam server, pass it:
+time zone, and karde does not guess one. If you know the offset of the Veeam server, pass it:
 `--timezone +01:00` yields `"value":"2026-12-02T22:00:01+01:00","status":"supplemented"`.
 The offset is fixed for the whole file, so mind daylight saving time.
 
 ## 4. Find the lines that did not fit
 
 ```
-loglens inspect docs/veeam-next.log --profile veeam.json
+karde inspect docs/veeam-next.log --profile veeam.json
 ```
 
 shows `lines: 4 (3 structured, 1 raw)`. In the JSONL, raw events have `raw` instead of
@@ -66,4 +66,4 @@ shows `lines: 4 (3 structured, 1 raw)`. In the JSONL, raw events have `raw` inst
 
 `grep '"raw":' out.jsonl` lists them with their line numbers. A few are normal (free text without
 a header); if most lines are raw, the file has another layout than the profile.
-`loglens inspect docs/veeam-next.log --profile veeam.json --explain` says why lines stayed raw.
+`karde inspect docs/veeam-next.log --profile veeam.json --explain` says why lines stayed raw.
