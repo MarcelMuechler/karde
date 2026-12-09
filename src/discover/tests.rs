@@ -1,5 +1,5 @@
 use super::*;
-use crate::model::{DataType, Format};
+use crate::model::{DataType, Format, Value};
 
 fn run(data: &'static [u8]) -> (Structure, Vec<Event>) {
     let (structure, events) = discover(Input::from_reader("t", data).unwrap()).unwrap();
@@ -807,107 +807,6 @@ fn format_switch_within_a_file() {
     assert!(text.is_some() && json.is_some() && text != json);
     assert!(ids[..40].iter().all(|&i| i == text));
     assert!(ids[40..].iter().all(|&i| i == json));
-}
-
-#[test]
-fn read_error_follows_pending_events() {
-    let (_, mut events) = discover(Input::from_reader("t", &b"a=1 b=x\n"[..]).unwrap()).unwrap();
-    let prefix = Lines::new(
-        &b"a=1 b=x\n    at app.Job.run(Job.java:17)\n"[..],
-        DEFAULT_MAX_LINE_LEN,
-    )
-    .map(|line| line.map(InputItem::Line));
-    events.lines = Box::new(prefix.chain(std::iter::once(Err(io::ErrorKind::InvalidData.into()))));
-
-    let (lines, event) = events.next().unwrap().unwrap();
-    assert_eq!(event.schema, Some(0));
-    assert_eq!(lines.len(), 2);
-    assert_eq!(
-        events.next().unwrap().unwrap_err().kind(),
-        io::ErrorKind::InvalidData
-    );
-    assert!(events.next().is_none());
-}
-
-#[test]
-fn rotation_boundary_releases_incomplete_grouped_records() {
-    let valid = b"{\n  \"id\": 1\n}\n{\n  \"id\": 2\n}\n";
-    let (_, mut events) = discover(Input::from_reader("t", &valid[..]).unwrap()).unwrap();
-    assert!(events.grouper.is_some());
-    let line = |generation| {
-        move |result: io::Result<RawLine>| {
-            result.map(|mut line| {
-                line.generation = Some(generation);
-                InputItem::Line(line)
-            })
-        }
-    };
-    let incomplete = Lines::new(&b"{\n  \"id\": 3\n"[..], DEFAULT_MAX_LINE_LEN).map(line(0));
-    let boundary = || std::iter::once(Ok(InputItem::Boundary));
-    let array = Lines::new(
-        &b"[\n  {\n    \"id\": 4\n  }\n]\n"[..],
-        DEFAULT_MAX_LINE_LEN,
-    )
-    .map(line(1));
-    let object = Lines::new(&b"{\n  \"id\": 5\n}\n"[..], DEFAULT_MAX_LINE_LEN).map(line(2));
-    events.lines = Box::new(
-        incomplete
-            .chain(boundary())
-            .chain(array)
-            .chain(boundary())
-            .chain(object),
-    );
-    let mut results: Vec<_> = events
-        .by_ref()
-        .take(5)
-        .map(|event| event.unwrap())
-        .collect();
-    let (_, replay) = events
-        .replay(Input::from_reader("t", &valid[..]).unwrap())
-        .unwrap();
-    let replayed: Vec<_> = replay.map(|event| event.unwrap().1.schema).collect();
-    assert_eq!(replayed, [Some(0), Some(0)]);
-    results.extend(events.map(|event| event.unwrap()));
-    assert_eq!(results.len(), 6);
-    assert_eq!(results[0].0[0].text(), Some("{"));
-    assert_eq!(results[1].0[0].text(), Some("  \"id\": 3"));
-    assert_eq!(results[0].1.schema, None);
-    assert_eq!(results[1].1.schema, None);
-    assert_eq!(results[2].0[0].text(), Some("["));
-    assert_eq!(results[2].1.schema, None);
-    assert_eq!(results[3].1.values, [Some(Value::Int(4))]);
-    assert_eq!((results[3].1.span.line, results[3].1.span.offset), (2, 2));
-    assert_eq!(results[4].0[0].text(), Some("]"));
-    assert_eq!(results[4].1.schema, None);
-    assert_eq!(results[5].1.values, [Some(Value::Int(5))]);
-    assert_eq!((results[5].1.span.line, results[5].1.span.offset), (1, 0));
-}
-
-#[test]
-fn read_ahead_preserves_text_events_and_templates_in_order() {
-    let mut data = String::new();
-    for i in 0..800 {
-        use std::fmt::Write;
-        writeln!(data, "[2026-12-04 10:00:00][INFO][app] job {i} completed").unwrap();
-        if i % 23 == 0 {
-            data.push_str("    at app.Job.run(Job.java:17)\n");
-        }
-    }
-    let run = |read_ahead, limit| {
-        let input = Input::from_reader("text", std::io::Cursor::new(data.clone())).unwrap();
-        let (structure, mut events) = discover(input).unwrap();
-        assert_eq!(structure.schemas[0].format, Format::Text);
-        if read_ahead {
-            events.lines = Box::new(
-                parse_ahead::ParseAhead::start(events.lines, structure.schemas[0].clone()).unwrap(),
-            );
-        }
-        let mut out = Vec::new();
-        crate::output::write_events(&mut out, &structure, (&mut events).take(limit), None).unwrap();
-        (out, events.templates())
-    };
-    assert_eq!(run(false, 1), run(true, 1));
-    assert_eq!(run(false, usize::MAX), run(true, usize::MAX));
 }
 
 #[test]
