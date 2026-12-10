@@ -244,6 +244,21 @@ fn quoted_assignments_keep_fixed_text_and_project_varying_values() {
 }
 
 #[test]
+fn quoted_assignment_keeps_a_sentence_period_outside_the_parameter() {
+    let mut drain = Drain::default();
+    let first = r#"Authenticated name="Rémi Lee"."#;
+    let second = r#"Authenticated name="Ada Patel"."#;
+    let id = drain.add(first).unwrap();
+    assert_eq!(drain.add(second), Some(id));
+    assert_eq!(text(&drain.templates()[id]), r#"Authenticated name="<*>"."#);
+    for (message, value) in [(first, "Rémi Lee"), (second, "Ada Patel")] {
+        let spans = drain.params(id, message).unwrap();
+        assert_eq!(spans.len(), 1);
+        assert_eq!(&message[spans[0].clone()], value);
+    }
+}
+
+#[test]
 fn parenthesized_numbers_keep_fixed_literals_and_preserve_varying_spans() {
     let mut miner = Drain::default();
     let fixed = "policy deny(1) on outbound requests";
