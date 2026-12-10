@@ -5,7 +5,7 @@ use std::io;
 
 use super::{
     EventParser, Evidence, Explanation, GROUP_PEEK_BYTES, GROUP_PEEK_LINES, Grouping, InputItem,
-    evidence, group, parse_ahead, profile_events, record_line,
+    complete_xml, evidence, group, parse_ahead, profile_events, record_line,
 };
 use crate::drain::Drain;
 use crate::format;
@@ -39,8 +39,10 @@ pub struct Events {
     grouper: Option<Grouper>,
     initial_grouper: Option<Grouper>,
     pending_json_group: bool,
-    /// First lines of a followed XML file, until its record grouping is decided (#377).
+    /// First lines of a followed XML generation, until its record grouping is decided (#377).
     held: Option<Vec<RawLine>>,
+    /// Lines to reprocess after detecting XML grouping, followed by any boundary or error.
+    buffered: VecDeque<io::Result<InputItem>>,
     record: Vec<RawLine>,
 }
 
@@ -84,6 +86,7 @@ impl Events {
             initial_grouper: grouper,
             pending_json_group: false,
             held: None,
+            buffered: VecDeque::new(),
             record: Vec::new(),
         };
         events.reset_layouts();
@@ -122,10 +125,12 @@ impl Events {
         let held = self.held.take().unwrap_or_default();
         let texts: Vec<_> = held.iter().map(record_line).collect();
         self.grouper = group(&texts, false).filter(|g| g.syntax == Syntax::Xml);
-        self.initial_grouper = self.grouper;
-        let rest = std::mem::replace(&mut self.lines, Box::new(std::iter::empty()));
-        let held = held.into_iter().map(|line| Ok(InputItem::Line(line)));
-        self.lines = Box::new(held.chain(next).chain(rest));
+        if matches!(held.first().and_then(RawLine::generation), None | Some(0)) {
+            self.initial_grouper = self.grouper;
+        }
+        self.buffered
+            .extend(held.into_iter().map(|line| Ok(InputItem::Line(line))));
+        self.buffered.extend(next);
     }
 
     fn finish_segment(&mut self) {
@@ -354,7 +359,7 @@ impl Iterator for Events {
 
     fn next(&mut self) -> Option<Self::Item> {
         while self.ready.is_empty() {
-            let item = self.lines.next();
+            let item = self.buffered.pop_front().or_else(|| self.lines.next());
             // The writer paused or ended: decide the grouping on what there is.
             if !matches!(item, Some(Ok(InputItem::Line(_) | InputItem::Parsed(..))))
                 && self.held.as_ref().is_some_and(|held| !held.is_empty())
@@ -367,11 +372,12 @@ impl Iterator for Events {
                 Some(Ok(InputItem::Parsed(line, event))) => (line, Some(event)),
                 Some(Ok(InputItem::Boundary)) => {
                     self.finish_segment();
-                    self.pending_json_group = self
-                        .parsers
-                        .first()
-                        .is_some_and(|parser| parser.schema.format == Format::JsonLines);
-                    self.grouper = self.initial_grouper.filter(|_| !self.pending_json_group);
+                    let format = self.parsers.first().map(|parser| parser.schema.format);
+                    self.pending_json_group = format == Some(Format::JsonLines);
+                    self.held = (format == Some(Format::Xml)).then(Vec::new);
+                    self.grouper = self
+                        .initial_grouper
+                        .filter(|_| !self.pending_json_group && self.held.is_none());
                     self.reset_layouts();
                     continue;
                 }
@@ -404,13 +410,18 @@ impl Iterator for Events {
                 }
             };
             if let Some(held) = &mut self.held {
-                held.push(line);
-                let bytes: usize = held.iter().map(|line| line.bytes.len()).sum();
-                if held.len() >= GROUP_PEEK_LINES || bytes > GROUP_PEEK_BYTES {
-                    let next = self.lines.next();
-                    self.decide_grouping(next);
+                if held.is_empty()
+                    && record_line(&line).is_some_and(|(text, _)| complete_xml(text.trim()))
+                {
+                    self.held = None;
+                } else {
+                    held.push(line);
+                    let bytes: usize = held.iter().map(|line| line.bytes.len()).sum();
+                    if held.len() >= GROUP_PEEK_LINES || bytes > GROUP_PEEK_BYTES {
+                        self.decide_grouping(None);
+                    }
+                    continue;
                 }
-                continue;
             }
             if self.pending_json_group
                 && let Some((text, _)) = record_line(&line)

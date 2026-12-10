@@ -77,6 +77,58 @@ fn rotation_boundary_releases_incomplete_grouped_records() {
 }
 
 #[test]
+fn rotation_detects_xml_grouping_for_each_generation() {
+    let wrapped = b"<Events>\n<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\">\n<System><EventID>1</EventID></System>\n</Event>\n</Events>\n";
+    let flat = b"<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><EventID>2</EventID></System></Event>\n";
+    let standalone = b"<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\">\n<System><EventID>3</EventID></System>\n</Event>\n";
+    let (_, mut events) = discover(Input::from_reader("xml", &wrapped[..]).unwrap()).unwrap();
+
+    let segment = |data: &'static [u8], generation| {
+        Lines::new(data, DEFAULT_MAX_LINE_LEN).map(move |line| {
+            line.map(|mut line| {
+                line.generation = Some(generation);
+                InputItem::Line(line)
+            })
+        })
+    };
+    let boundary = || std::iter::once(Ok(InputItem::Boundary));
+    events.lines = Box::new(
+        segment(wrapped, 0)
+            .chain(boundary())
+            .chain(segment(flat, 1))
+            .chain(boundary())
+            .chain(segment(standalone, 2)),
+    );
+
+    let results: Vec<_> = events
+        .by_ref()
+        .map(|item| {
+            let (lines, event) = item.unwrap();
+            (lines[0].generation(), event.schema, event.span.line)
+        })
+        .collect();
+    assert_eq!(
+        results,
+        [
+            (Some(0), None, 1),
+            (Some(0), Some(0), 2),
+            (Some(0), None, 5),
+            (Some(1), Some(0), 1),
+            (Some(2), Some(0), 1),
+        ]
+    );
+    let (_, replay) = events
+        .replay(Input::from_reader("xml", &wrapped[..]).unwrap())
+        .unwrap();
+    assert_eq!(
+        replay
+            .map(|item| item.unwrap().1.schema)
+            .collect::<Vec<_>>(),
+        [None, Some(0), None]
+    );
+}
+
+#[test]
 fn read_ahead_preserves_text_events_and_templates_in_order() {
     let mut data = String::new();
     for i in 0..800 {
