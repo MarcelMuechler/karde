@@ -1,4 +1,4 @@
-//! Optional typed subspans of a whole path, URL or `host[address]` slot. Clustering still uses
+//! Optional typed subspans of paths, URLs, `host[address]` and decimal pairs. Clustering still uses
 //! the original slot, and only values that vary within the cluster are rendered.
 
 use std::ops::Range;
@@ -104,6 +104,24 @@ fn host_address(text: &str) -> Option<Vec<Parameter>> {
     })
 }
 
+/// Two decimal values in parentheses. A pair of integers could be a single grouped number.
+fn decimal_pair(text: &str) -> Option<Vec<Parameter>> {
+    let (label, pair) = text.strip_suffix(')')?.split_once('(')?;
+    if !label.is_empty() && !is_label(label) {
+        return None;
+    }
+    let (left, right) = pair.split_once(',')?;
+    if tokens::classify(left) != DataType::Float || tokens::classify(right) != DataType::Float {
+        return None;
+    }
+    let start = label.len() + 1;
+    let comma = start + left.len();
+    Some(vec![
+        (start..comma, DataType::Float),
+        (comma + 1..text.len() - 1, DataType::Float),
+    ])
+}
+
 #[derive(Debug, Clone)]
 struct SampleParameter {
     range: Range<usize>,
@@ -139,7 +157,7 @@ impl Projection {
         match format {
             DataType::Path => path_parameters(text),
             DataType::Url => query_parameters(text),
-            // A plain word: only `host[address]` has subspans.
+            DataType::String if text.ends_with(')') => decimal_pair(text),
             DataType::String if text.ends_with([']', ',', ';', ':']) => host_address(text),
             _ => None,
         }

@@ -25,7 +25,8 @@ families, and the two training messages shared an ID in each run.
 | Variable IPv6 address and variable port | 6 | 0 | 0 | Captures both address and unseen port |
 | Query option first varies in the held-out row | 2 | 0 | 4 | Rejects the changed `limit=50`; returns no spans |
 
-Counts are for one run per family over all three messages. The runner prints
+Counts are for one run per family over all three messages on the control
+revision `957a4e0`. The runner prints
 each message's expected and predicted half-open byte ranges, including false
 positives and missed spans. This is a focused synthetic sample. The counts
 describe these cases and do not estimate real-world accuracy.
@@ -38,6 +39,22 @@ variation and illustrates the consequence for frozen extraction when an
 unseen value changes a presumed literal. These results leave the global
 promotion policy open. For compound values, the two missed-span cases can be
 evaluated independently of that policy as delimiter-preserving projections.
+
+## Decimal pair projection
+
+The projection recognizes two comma-separated floating-point values in a
+parenthesized token, optionally preceded by a label. It follows the existing
+path and query policy of promoting each value only after observing it change.
+It preserves the comma, label and parentheses. The existing integer fallback
+also covers grouped numbers such as `total(1,234)`.
+
+The three coordinate messages now yield six exact spans, including both
+values from the held-out message, with zero false positives and zero missed
+spans in either order. The other eight families yield the control results.
+On the regular benchmark, punctuation exact-template accuracy and span F1
+both improve from 0.6667 to 1.0000. Mean parameter span F1 moves from 0.8485
+to 0.8788. Parameter grouping and all Loghub and hard corpus measurements
+remain at their control values.
 
 ## Reproduce
 
