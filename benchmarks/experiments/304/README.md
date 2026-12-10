@@ -28,8 +28,7 @@ Message accuracy compares the emitted message with the annotated message
 bytes decoded as UTF-8. Missing or raw events count as misses. Header value
 recovery matches annotation values against output fields one-to-one, without
 using Karde's inferred names. It measures value recovery at the public JSONL
-boundary. Exact predicted byte ranges and field confidence calibration need
-parser instrumentation. The pilot also leaves grouping and parameter spans
+boundary. The pilot leaves grouping and parameter spans
 unscored because the captures have no independent annotations for them.
 
 ## Results
@@ -47,11 +46,25 @@ in 172 / 172 records. The PID appears in a separate field in 0 / 172.
 Squid recovers 44 / 44 timestamps and 3 / 3 optional worker labels. The raw
 event count covers the whole capture, including records from other layouts.
 
-These are startup-focused captures from one run per application. The pilot
-records a RabbitMQ boundary failure and two candidate inputs for future
-byte-span evaluation. It does not calibrate field confidence or complete the
-holdout protocol. Retain the frozen results and retire any capture used to tune
-the parser from future holdout results.
+## Exact header byte ranges (#303)
+
+An [instrumented checkout](text-trace.patch) records the source byte ranges
+of each text header value before allocating the record and checks that the
+event retains those values. The scorer matches half-open byte ranges one to
+one on annotated native lines. Empty or raw results count as misses.
+
+| Capture | Predicted spans | Exact spans | Expected spans | Precision | Recall |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| RabbitMQ console | 344 | 344 | 516 | 100% | 66.7% |
+| Squid debug | 47 | 47 | 47 | 100% | 100% |
+
+All emitted spans are base columns with extraction confidence 1.0, including
+the Squid worker field inferred as a base column of a secondary schema. The
+pilot has no observations for optional, extra or split fields, and no variation
+in the confidence score. These two startup captures can exercise span matching
+and count abstentions. Confidence calibration needs a larger independent set
+with errors and more evidence classes. Retire any capture used to tune the
+parser from future holdout results.
 
 ## Reproduce
 
@@ -62,4 +75,16 @@ directory. Parser settings are the defaults, including format discovery.
 cargo build --locked --release --bin karde
 python3 benchmarks/experiments/304/pilot.py target/release/karde \
   benchmarks/data/holdout-candidates
+```
+
+For exact header ranges, add the trace to a disposable copy of the frozen
+parser and supply the resulting executable.
+
+```sh
+trace_patch="$PWD/benchmarks/experiments/304/text-trace.patch"
+work=$(mktemp -d)
+git archive 834e664 | tar -xf - -C "$work"
+(cd "$work" && git apply --unidiff-zero "$trace_patch" && cargo build --locked --example header_trace)
+python3 benchmarks/experiments/304/pilot.py target/release/karde \
+  benchmarks/data/holdout-candidates --trace "$work/target/debug/examples/header_trace"
 ```
