@@ -14,6 +14,12 @@ use crate::lines::RawLine;
 use crate::model::{Event, Format, Span, Structure, Template, Value};
 use crate::records::{Grouper, MAX_RECORD_BYTES, MAX_RECORD_LINES, Step, Syntax};
 
+#[derive(Default)]
+struct XmlProbe {
+    lines: Vec<RawLine>,
+    checked_on_idle: usize,
+}
+
 /// Progress and cancellation (#47): an event's span end relative to
 /// `Source::capabilities.size` (when known) is the share of the input done; dropping the
 /// iterator stops reading. Discovery before the first event is bounded by the sample size.
@@ -40,7 +46,7 @@ pub struct Events {
     initial_grouper: Option<Grouper>,
     pending_json_group: bool,
     /// First lines of a followed XML generation, until its record grouping is decided (#377).
-    held: Option<Vec<RawLine>>,
+    held: Option<XmlProbe>,
     /// Lines to reprocess after detecting XML grouping, followed by any boundary or error.
     buffered: VecDeque<io::Result<InputItem>>,
     record: Vec<RawLine>,
@@ -102,7 +108,7 @@ impl Events {
         // The snapshot may end midway through the first JSON record.
         self.pending_json_group = self.grouper.is_none() && format == Some(Format::JsonLines);
         // XML needs more than the first line to tell where its records are.
-        self.held = (self.grouper.is_none() && format == Some(Format::Xml)).then(Vec::new);
+        self.held = (self.grouper.is_none() && format == Some(Format::Xml)).then(XmlProbe::default);
         self.lines = lines;
     }
 
@@ -122,14 +128,36 @@ impl Events {
 
     /// Chooses the grouping for the held lines and puts them back, before `next`.
     fn decide_grouping(&mut self, next: Option<io::Result<InputItem>>) {
-        let held = self.held.take().unwrap_or_default();
-        let texts: Vec<_> = held.iter().map(record_line).collect();
+        let mut held = self.held.take().expect("active XML probe");
+        let idle = matches!(&next, Some(Err(error)) if error.kind() == io::ErrorKind::WouldBlock);
+        if idle && held.lines.len() == held.checked_on_idle {
+            self.held = Some(held);
+            return;
+        }
+        let texts: Vec<_> = held.lines.iter().map(record_line).collect();
         self.grouper = group(&texts, false).filter(|g| g.syntax == Syntax::Xml);
-        if matches!(held.first().and_then(RawLine::generation), None | Some(0)) {
+        // A writer may pause before the first record provides enough grouping evidence.
+        if idle
+            && self.grouper.is_none()
+            && texts
+                .iter()
+                .flatten()
+                .map(|(text, _)| text.trim())
+                .find(|text| !text.is_empty())
+                .is_some_and(|text| Syntax::candidate(text, complete_xml) == Some(Syntax::Xml))
+        {
+            held.checked_on_idle = held.lines.len();
+            self.held = Some(held);
+            return;
+        }
+        if matches!(
+            held.lines.first().and_then(RawLine::generation),
+            None | Some(0)
+        ) {
             self.initial_grouper = self.grouper;
         }
         self.buffered
-            .extend(held.into_iter().map(|line| Ok(InputItem::Line(line))));
+            .extend(held.lines.into_iter().map(|line| Ok(InputItem::Line(line))));
         self.buffered.extend(next);
     }
 
@@ -362,7 +390,10 @@ impl Iterator for Events {
             let item = self.buffered.pop_front().or_else(|| self.lines.next());
             // The writer paused or ended: decide the grouping on what there is.
             if !matches!(item, Some(Ok(InputItem::Line(_) | InputItem::Parsed(..))))
-                && self.held.as_ref().is_some_and(|held| !held.is_empty())
+                && self
+                    .held
+                    .as_ref()
+                    .is_some_and(|held| !held.lines.is_empty())
             {
                 self.decide_grouping(item);
                 continue;
@@ -374,7 +405,7 @@ impl Iterator for Events {
                     self.finish_segment();
                     let format = self.parsers.first().map(|parser| parser.schema.format);
                     self.pending_json_group = format == Some(Format::JsonLines);
-                    self.held = (format == Some(Format::Xml)).then(Vec::new);
+                    self.held = (format == Some(Format::Xml)).then(XmlProbe::default);
                     self.grouper = self
                         .initial_grouper
                         .filter(|_| !self.pending_json_group && self.held.is_none());
@@ -409,7 +440,7 @@ impl Iterator for Events {
                     break;
                 }
             };
-            if let Some(held) = &mut self.held {
+            if let Some(XmlProbe { lines: held, .. }) = &mut self.held {
                 if held.is_empty()
                     && record_line(&line).is_some_and(|(text, _)| complete_xml(text.trim()))
                 {

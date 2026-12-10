@@ -92,12 +92,21 @@ fn rotation_detects_xml_grouping_for_each_generation() {
         })
     };
     let boundary = || std::iter::once(Ok(InputItem::Boundary));
+    let mut standalone = segment(standalone, 2);
+    let opening = standalone.next().unwrap();
+    let pauses = std::iter::repeat_with(|| Err(io::ErrorKind::WouldBlock.into())).take(2);
     events.lines = Box::new(
         segment(wrapped, 0)
             .chain(boundary())
             .chain(segment(flat, 1))
             .chain(boundary())
-            .chain(segment(standalone, 2)),
+            .chain(std::iter::once(opening))
+            .chain(pauses)
+            .chain(standalone)
+            .chain(boundary())
+            .chain(segment(b"<Event>\n", 3))
+            .chain(boundary())
+            .chain(segment(flat, 4)),
     );
 
     let results: Vec<_> = events
@@ -115,6 +124,8 @@ fn rotation_detects_xml_grouping_for_each_generation() {
             (Some(0), None, 5),
             (Some(1), Some(0), 1),
             (Some(2), Some(0), 1),
+            (Some(3), None, 1),
+            (Some(4), Some(0), 1),
         ]
     );
     let (_, replay) = events
