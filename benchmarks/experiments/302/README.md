@@ -56,6 +56,12 @@ both improve from 0.6667 to 1.0000. Mean parameter span F1 moves from 0.8485
 to 0.8788. Parameter grouping and all Loghub and hard corpus measurements
 remain at their control values.
 
+On one Linux host, seven alternating runs of `examples/perf.rs` on a
+single logical CPU gave a median Loghub throughput of 32.5 MB/s for the
+control and 33.1 MB/s for the projection. Median process peak RSS was
+119.5 MB and 121.6 MB, respectively. The runs show the cost at this workload
+and scale. They cannot isolate the cause of the small timing or RSS differences.
+
 ## Reproduce
 
 From the repository root with Cargo's default target directory:
