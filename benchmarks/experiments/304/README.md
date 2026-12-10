@@ -8,6 +8,7 @@ inspection list in the local candidate manifest. The generator used mutable
 tags. The pilot pins the original bytes with SHA-256 digests in
 [pilot.py](pilot.py). Local captures can include environment identifiers, so
 the repository records the digest, annotation grammar and aggregate counts.
+Redistribution rights for the captured output were outside the pilot.
 
 Annotations are computed from the original bytes before running Karde.
 RabbitMQ's formatter defines a timestamp, level, PID and message. The
@@ -30,6 +31,27 @@ using Karde's inferred names. It measures value recovery at the public JSONL
 boundary. Exact predicted byte ranges and field confidence calibration need
 parser instrumentation. The pilot also leaves grouping and parameter spans
 unscored because the captures have no independent annotations for them.
+
+## Results
+
+The parser was frozen at `834e664` before evaluation.
+
+| Capture | Native lines annotated | Structured native lines | Exact messages | Raw events over total |
+| --- | ---: | ---: | ---: | ---: |
+| RabbitMQ console | 172 / 198 | 172 / 172 | 0 / 172 | 25 / 197 |
+| Squid debug | 44 / 46 | 44 / 44 | 44 / 44 | 1 / 45 |
+
+RabbitMQ's inferred boundary ends after the level bracket, so the PID
+stays at the beginning of every message. The timestamp and level each match
+in 172 / 172 records. The PID appears in a separate field in 0 / 172.
+Squid recovers 44 / 44 timestamps and 3 / 3 optional worker labels. The raw
+event count covers the whole capture, including records from other layouts.
+
+These are startup-focused captures from one run per application. The pilot
+records a RabbitMQ boundary failure and two candidate inputs for future
+byte-span evaluation. It does not calibrate field confidence or complete the
+holdout protocol. Retain the frozen results and retire any capture used to tune
+the parser from future holdout results.
 
 ## Reproduce
 
