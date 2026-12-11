@@ -373,6 +373,42 @@ fn compound_labelled_slots_project_only_observed_variation() {
 }
 
 #[test]
+fn projected_assignments_keep_their_keys_and_sentence_punctuation() {
+    for (first, second, template, values) in [
+        (
+            "loaded job=worker[17]/batch[4102].",
+            "loaded job=worker[22]/batch[3218].",
+            "loaded job=worker[<*>]/batch[<*>].",
+            ["17", "4102"],
+        ),
+        (
+            "recorded point=(12.5,8.75), recently",
+            "recorded point=(41.1,17.5), recently",
+            "recorded point=(<*>,<*>), recently",
+            ["12.5", "8.75"],
+        ),
+        (
+            "connected to peer=unknown[10.0.0.5].",
+            "connected to peer=mail.example.com[10.0.0.9].",
+            "connected to peer=<*>[<*>].",
+            ["unknown", "10.0.0.5"],
+        ),
+    ] {
+        let mut drain = Drain::default();
+        let id = drain.add(first).unwrap();
+        assert_eq!(drain.add(second), Some(id));
+        assert_eq!(text(&drain.templates()[id]), template);
+        let params: Vec<_> = drain
+            .params(id, first)
+            .unwrap()
+            .into_iter()
+            .map(|span| &first[span])
+            .collect();
+        assert_eq!(params, values);
+    }
+}
+
+#[test]
 fn typed_values_in_punctuation_are_parameters() {
     // Same instance twice in a row must not glue different messages together (#123).
     let (ids, templates) = mine(&[

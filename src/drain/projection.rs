@@ -3,7 +3,7 @@
 
 use std::ops::Range;
 
-use super::{is_label, labelled_number};
+use super::{before_period, is_label, key_value, labelled_number};
 use crate::model::{DataType, TemplateToken};
 use crate::tokens;
 
@@ -89,10 +89,9 @@ fn query_parameters(url: &str) -> Option<Vec<Parameter>> {
 }
 
 /// Postfix's `host[address]` (#342): host name and address of a word like
-/// `mail.example.com[10.0.0.9]`, optionally followed by `,` / `;` / `:`.
+/// `mail.example.com[10.0.0.9]`.
 fn host_address(text: &str) -> Option<Vec<Parameter>> {
-    let body = text.trim_end_matches([',', ';', ':']);
-    let (host, address) = body.strip_suffix(']')?.split_once('[')?;
+    let (host, address) = text.strip_suffix(']')?.split_once('[')?;
     let kind = tokens::classify(address);
     let host_ok = !host.is_empty() && !host.contains(['[', ']']);
     (host_ok && matches!(kind, DataType::Ipv4 | DataType::Ipv6)).then(|| {
@@ -124,13 +123,12 @@ fn decimal_pair(text: &str) -> Option<Vec<Parameter>> {
 
 /// A chain such as `worker[17]/batch[4102]`, with each label preserved.
 fn labelled_numbers(text: &str) -> Option<Vec<Parameter>> {
-    let body = text.trim_end_matches([',', ';', ':']);
-    if !body.contains("]/") {
+    if !text.contains("]/") {
         return None;
     }
     let mut offset = 0;
     let mut parameters = Vec::new();
-    for component in body.split('/') {
+    for component in text.split('/') {
         if !component.ends_with(']') || parameters.len() == MAX_PARAMETERS {
             return None;
         }
@@ -176,9 +174,21 @@ impl Projection {
         match format {
             DataType::Path => path_parameters(text),
             DataType::Url => query_parameters(text),
-            DataType::String if text.ends_with(')') => decimal_pair(text),
-            DataType::String if text.ends_with([']', ',', ';', ':']) => {
-                host_address(text).or_else(|| labelled_numbers(text))
+            DataType::String if text.ends_with([')', ']', ',', ';', ':', '.']) => {
+                let (key, value) = key_value(text)
+                    .filter(|(key, _)| key.ends_with('='))
+                    .unwrap_or(("", text));
+                let value = before_period(value).trim_end_matches([',', ';', ':']);
+                let mut parameters = if value.ends_with(')') {
+                    decimal_pair(value)?
+                } else {
+                    host_address(value).or_else(|| labelled_numbers(value))?
+                };
+                for (range, _) in &mut parameters {
+                    range.start += key.len();
+                    range.end += key.len();
+                }
+                Some(parameters)
             }
             _ => None,
         }
