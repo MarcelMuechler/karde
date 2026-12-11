@@ -66,6 +66,49 @@ and count abstentions. Confidence calibration needs a larger independent set
 with errors and more evidence classes. Retire any capture used to tune the
 parser from future holdout results.
 
+## MariaDB and BIND extension
+
+This second set uses a whole stderr capture from MariaDB 11.8.10 in the
+public `mariadb:11` image and both `named` file channels from BIND 9 in a
+Debian 12 container. Neither application appears in the pilot or in the
+development datasets. The BIND capture includes a reload and 240 local
+queries against a generated `example.test` zone. The original collection
+used a mutable image tag and Debian package repository. The exact BIND
+package revision was not recorded. The scorer pins each capture by SHA-256
+and reports aggregates. The captures stay local.
+
+The MariaDB annotation matches the documented timestamp, thread ID and
+severity. It excludes the entrypoint and storage diagnostics without that
+header. The BIND channels were configured to print time, category and severity
+in that order. Both complete BIND files match that header. The parser sees the
+original files, including unannotated lines. [MariaDB error log format](https://mariadb.com/docs/server/server-management/server-monitoring-logs/error-log),
+[BIND 9 logging channels](https://bind9.readthedocs.io/en/v9.18.39/reference.html#logging).
+
+The parser revision and defaults are the same as for the original pilot.
+The annotation was committed before running the parser.
+
+| Capture | Annotated physical lines | Exact messages | Exact / predicted / expected header spans | Raw events |
+| --- | ---: | ---: | ---: | ---: |
+| MariaDB stderr | 51 / 57 | 51 / 51 | 153 / 153 / 153 | 6 / 57 |
+| BIND general channel | 123 / 123 | 123 / 123 | 369 / 369 / 369 | 0 / 123 |
+| BIND query channel | 240 / 240 | 240 / 240 | 720 / 720 / 720 | 0 / 240 |
+
+All 1,242 predicted header spans again have confidence 1.0 in the `base`
+class. The five captures together have 1,633 exact predictions out of 1,633
+and 1,805 expected spans. The 172 misses are the RabbitMQ PIDs. Recall across
+these captures is 90.5%. There is still no basis for calibrating scores for
+optional, split or extra fields. Keep the existing confidence semantics.
+
+All 240 BIND query messages use one documented format. The annotation treats
+its nine reported values as parameters, including the class and IP addresses,
+which happen to be constant in this workload. Source byte ranges exclude
+delimiters and count the query name each time it appears. Karde splits the
+single expected group into clusters of 120, 110 and 10 events, so both GA and
+CGA are 0 on this channel. It predicts 1,310 spans, of which 840 match one
+of the 2,160 expected spans (64.1% precision, 38.9% recall). Only the query
+channel has independent grouping and parameter annotations in this extension.
+[BIND 9 query log fields](https://bind9.readthedocs.io/en/v9.18.39/reference.html#queries).
+
 ## Reproduce
 
 Run from the repository root with the frozen captures in their local
@@ -88,3 +131,5 @@ git archive 834e664 | tar -xf - -C "$work"
 python3 benchmarks/experiments/304/pilot.py target/release/karde \
   benchmarks/data/holdout-candidates --trace "$work/target/debug/examples/header_trace"
 ```
+
+Pass `--extension` to either scorer invocation for the MariaDB and BIND set.
