@@ -27,6 +27,12 @@ an independently verifiable format signature. This sample supports exact
 column slicing for a known format and gives insufficient evidence for
 generic discovery.
 
+When `last` can emit tab separators, add the six column names and pad the
+missing duration cell on still-open sessions. Karde then discovers TSV and
+recovers all 24 annotated field tuples. The column header and report footer
+are emitted as raw events. `--fullnames` can move the following fields in
+the display layout when a value exceeds its default width.
+
 ## Reproduce
 
 Run on Linux with a C compiler and util-linux `last` with `--tab-separated`.
@@ -38,4 +44,14 @@ cc -std=c17 -Wall -Wextra -Werror benchmarks/experiments/23/sessions.c \
   -o "$work/sessions"
 "$work/sessions" > "$work/wtmp"
 python3 benchmarks/experiments/23/evaluate.py target/debug/karde "$work/wtmp"
+```
+
+To reproduce the tab-separated path on the same input:
+
+```sh
+LC_ALL=C TZ=UTC0 last --time-format=iso --tab-separated -f "$work/wtmp" |
+  awk 'BEGIN { FS=OFS="\t"; print "user","tty","host","login","logout","duration" }
+       NF == 5 { $6="" }
+       { print }' |
+  target/debug/karde parse -
 ```
