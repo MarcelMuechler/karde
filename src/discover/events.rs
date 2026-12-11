@@ -320,16 +320,18 @@ impl Events {
             None => text
                 .and_then(|t| self.select_schema(t, line.span, may_continue, &self.active_layouts)),
         };
-        let console_body = event.is_some()
-            && may_continue
-            && text.is_some_and(|t| t.starts_with("      "))
-            && self.last.as_ref().is_some_and(|(previous, event)| {
-                event
-                    .schema
-                    .is_some_and(|id| self.parsers[id].schema.format == Format::Text)
-                    && previous[0].text().is_some_and(simple_console_header)
-            });
-        let event = event.filter(|_| !console_body);
+        let event = event.filter(|event| {
+            let console_body = may_continue
+                && text.is_some_and(|t| t.starts_with("      "))
+                && self.last.as_ref().is_some_and(|(previous, head)| {
+                    event.schema == head.schema
+                        && head
+                            .schema
+                            .is_some_and(|id| self.parsers[id].schema.format == Format::Text)
+                        && previous[0].text().is_some_and(simple_console_header)
+                });
+            !console_body
+        });
         let Some(mut event) = event else {
             // Cap the pending continuation buffer.
             let room = self.block.len() < MAX_RECORD_LINES

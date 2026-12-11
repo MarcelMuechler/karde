@@ -1,5 +1,5 @@
 use super::*;
-use crate::discover::discover;
+use crate::discover::{discover, with_schemas};
 use crate::lines::{DEFAULT_MAX_LINE_LEN, Lines};
 
 #[test]
@@ -32,6 +32,24 @@ fn simple_console_exception_stays_with_its_header() {
         );
         assert_eq!(rows[1].1.span.line, 5);
     }
+}
+
+#[test]
+fn simple_console_body_does_not_consume_a_different_schema() {
+    let input = |data: &'static [u8]| Input::from_reader("t", data).unwrap();
+    let (json, _) = discover(input(b"{\"message\":\"one\"}\n{\"message\":\"two\"}\n")).unwrap();
+    let (text, _) = discover(input(
+        b"fail: Example.Service[12]\nwarn: Example.Service[-1]\n",
+    ))
+    .unwrap();
+    let schemas = json.schemas.into_iter().chain(text.schemas).collect();
+    let (_, events) = with_schemas(
+        input(b"fail: Example.Service[12]\n      {\"message\":\"second event\"}\n"),
+        schemas,
+    )
+    .unwrap();
+    let ids: Vec<_> = events.map(|row| row.unwrap().1.schema).collect();
+    assert_eq!(ids, [Some(1), Some(0)]);
 }
 
 #[test]
