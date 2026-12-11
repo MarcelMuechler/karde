@@ -132,4 +132,4 @@ python3 benchmarks/experiments/304/pilot.py target/release/karde \
   benchmarks/data/holdout-candidates --trace "$work/target/debug/examples/header_trace"
 ```
 
-Pass `--extension` to either scorer invocation for the MariaDB and BIND set.
+Pass `--suite extension` to either scorer invocation for the MariaDB and BIND set.

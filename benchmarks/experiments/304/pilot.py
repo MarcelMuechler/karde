@@ -52,6 +52,18 @@ EXTENSION = {
     ),
 }
 
+POSTGRES = {
+    "postgres-16-session.log": (
+        "776fa1187bbe577e82e4bd54f9e922bf41f5347b5996a2d2034936fcfd79c89f",
+        re.compile(
+            rb"(?P<timestamp>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} UTC)"
+            rb" \[(?P<pid>\d+)\]"
+            rb"(?: (?P<user>[^ @]+)@(?P<database>[^ ]+))?"
+            rb" (?P<level>[A-Z]+):  (?P<message>.*)"
+        ),
+    ),
+}
+
 # The documented BIND query record has one message layout. Capture the typed
 # fields independently of the parser, including fields constant in this run.
 BIND_QUERY = re.compile(
@@ -208,10 +220,11 @@ def main():
     parser.add_argument("binary", type=Path)
     parser.add_argument("captures", type=Path)
     parser.add_argument("--trace", type=Path, help="instrumented header_trace example")
-    parser.add_argument("--extension", action="store_true", help="run the MariaDB and BIND captures")
+    suites = {"pilot": CAPTURES, "extension": EXTENSION, "postgres": POSTGRES}
+    parser.add_argument("--suite", choices=suites, default="pilot")
     args = parser.parse_args()
     inputs = []
-    for name, (digest, grammar) in (EXTENSION if args.extension else CAPTURES).items():
+    for name, (digest, grammar) in suites[args.suite].items():
         data = (args.captures / name).read_bytes()
         if hashlib.sha256(data).hexdigest() != digest:
             parser.error(f"{name} differs from the frozen capture")
