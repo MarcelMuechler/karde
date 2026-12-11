@@ -144,6 +144,11 @@ read as a probability of exact extraction. The split and fallback counts
 come from one configurable format. Recalibration needs other independent
 formats and coverage for the remaining evidence classes.
 
+Scoring `user@database` as one field gives 174/192 exact predictions and
+174/183 recall (90.6% and 95.1%). The nine placeholder rows still miss the
+combined range. Three fresh executions of the capture script reproduced
+both sets of counts.
+
 ## Reproduce
 
 Run from the repository root with the frozen captures in their local

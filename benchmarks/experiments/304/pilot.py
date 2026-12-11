@@ -52,14 +52,21 @@ EXTENSION = {
     ),
 }
 
+POSTGRES_PREFIX = (
+    rb"(?P<timestamp>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} UTC)"
+    rb" \[(?P<pid>\d+)\]"
+)
+POSTGRES_SUFFIX = rb" (?P<level>[A-Z]+):  (?P<message>.*)"
+POSTGRES_COMBINED = re.compile(
+    POSTGRES_PREFIX + rb"(?: (?P<session>[^ @]+@[^ ]+))?" + POSTGRES_SUFFIX
+)
 POSTGRES = {
     "postgres-16-session.log": (
         "776fa1187bbe577e82e4bd54f9e922bf41f5347b5996a2d2034936fcfd79c89f",
         re.compile(
-            rb"(?P<timestamp>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} UTC)"
-            rb" \[(?P<pid>\d+)\]"
-            rb"(?: (?P<user>[^ @]+)@(?P<database>[^ ]+))?"
-            rb" (?P<level>[A-Z]+):  (?P<message>.*)"
+            POSTGRES_PREFIX
+            + rb"(?: (?P<user>[^ @]+)@(?P<database>[^ ]+))?"
+            + POSTGRES_SUFFIX
         ),
     ),
 }
@@ -251,6 +258,9 @@ def main():
                 )
             if args.trace:
                 summary["header_spans"] = measure_spans(args.trace, capture, rows)
+                if name in POSTGRES:
+                    combined, _ = annotate(data, POSTGRES_COMBINED)
+                    summary["combined_session_spans"] = measure_spans(args.trace, capture, combined)
             print(name, json.dumps(summary, sort_keys=True))
 
 
