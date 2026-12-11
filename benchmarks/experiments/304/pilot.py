@@ -1,4 +1,4 @@
-"""Measure header value and message recovery on two Docker captures."""
+"""Measure message and header recovery on frozen application captures."""
 
 import argparse
 from collections import Counter
@@ -28,6 +28,37 @@ CAPTURES = {
         ),
     ),
 }
+
+BIND_HEADER = (
+    rb"(?P<timestamp>\d{2}-[A-Z][a-z]{2}-\d{4} \d{2}:\d{2}:\d{2}\.\d{3})"
+    rb" (?P<category>[a-z][a-z0-9-]*): (?P<level>[a-z]+(?: \d+)?): "
+)
+
+EXTENSION = {
+    "svc-h-maria.err": (
+        "fc776d31accdc0aeda1aaf4787a02d70141ed73e563611aa4b93f9cf647b143b",
+        re.compile(
+            rb"(?P<timestamp>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})"
+            rb" +(?P<thread>\d+) \[(?P<level>Note|Warning|ERROR)\] (?P<message>.*)"
+        ),
+    ),
+    "sys-bind-named.log": (
+        "84cfa12f75c6a8a49999c095515184a7283b6c522a5c6ef941fc764b7ff78d1c",
+        re.compile(BIND_HEADER + rb"(?P<message>.*)"),
+    ),
+    "sys-bind-query.log": (
+        "6859ab3f886ff432f3e1979e17666dcecab81ab141895629cb57612379787589",
+        re.compile(BIND_HEADER + rb"(?P<message>.*)"),
+    ),
+}
+
+# The documented BIND query record has one message layout. Capture the typed
+# fields independently of the parser, including fields constant in this run.
+BIND_QUERY = re.compile(
+    rb"client @(?P<client>0x[0-9a-f]+) (?P<address>[0-9a-f.:]+)#(?P<port>\d+)"
+    rb" \((?P<client_name>[^ )]+)\): query: (?P<qname>\S+) (?P<qclass>\S+)"
+    rb" (?P<qtype>\S+) (?P<flags>\S+) \((?P<destination>[0-9a-f.:]+)\)"
+)
 
 
 def annotate(data, grammar):
@@ -92,6 +123,61 @@ def evaluate(data, rows, line_count, schemas, events):
     }
 
 
+def evaluate_bind_queries(data, rows, schemas, events, templates):
+    truth = {}
+    for line, spans in rows.items():
+        start, end = spans["message"]
+        match = BIND_QUERY.fullmatch(data[start:end])
+        if match:
+            truth[line] = {
+                (start + match.start(name), start + match.end(name))
+                for name in match.groupdict()
+            }
+    assert truth
+    by_line = {event["line"]: event for event in events}
+    groups = Counter()
+    exact = predicted = expected = 0
+    for line, values in truth.items():
+        event = by_line.get(line, {})
+        cluster = event.get("template")
+        if cluster is not None:
+            groups[cluster] += 1
+        params = event.get("params", [])
+        expected += len(values)
+        predicted += len(params)
+        schema = event.get("schema")
+        if schema is None:
+            continue
+        field = schemas[schema].get("message")
+        message = event["fields"].get(field)
+        if not isinstance(message, str):
+            continue
+        message = message.encode()
+        _, end = rows[line]["message"]
+        start = end - len(message)
+        if start < event["offset"] or data[start:end] != message:
+            continue
+        for param in params:
+            offset = param["offset"]
+            stop = offset + param["len"]
+            assert message[offset:stop].decode() == param["value"]
+            span = (start + offset, start + stop)
+            if span in values:
+                exact += 1
+                values.remove(span)
+    template_counts = Counter()
+    for cluster, count in groups.items():
+        template_counts[templates[cluster]["template"]] += count
+    return {
+        "annotated_queries": len(truth),
+        "cluster_sizes": sorted(groups.values(), reverse=True),
+        "template_sizes": sorted(template_counts.values(), reverse=True),
+        "cga": int(len(truth) in groups.values()),
+        "ga": int(len(truth) in template_counts.values()),
+        "parameter_spans": {"exact": exact, "predicted": predicted, "expected": expected},
+    }
+
+
 def measure_spans(trace, capture, rows):
     remaining = Counter(
         (line, *span) for line, spans in rows.items()
@@ -122,9 +208,10 @@ def main():
     parser.add_argument("binary", type=Path)
     parser.add_argument("captures", type=Path)
     parser.add_argument("--trace", type=Path, help="instrumented header_trace example")
+    parser.add_argument("--extension", action="store_true", help="run the MariaDB and BIND captures")
     args = parser.parse_args()
     inputs = []
-    for name, (digest, grammar) in CAPTURES.items():
+    for name, (digest, grammar) in (EXTENSION if args.extension else CAPTURES).items():
         data = (args.captures / name).read_bytes()
         if hashlib.sha256(data).hexdigest() != digest:
             parser.error(f"{name} differs from the frozen capture")
@@ -136,14 +223,19 @@ def main():
             capture = Path(work) / name
             capture.write_bytes(data)
             schema = Path(work) / "schema.json"
-            output = subprocess.run(
-                [str(args.binary.resolve()), "parse", str(capture), "--schema", str(schema)],
-                check=True,
-                stdout=subprocess.PIPE,
-            ).stdout
+            command = [str(args.binary.resolve()), "parse", str(capture), "--schema", str(schema)]
+            bind_query = name == "sys-bind-query.log"
+            if bind_query:
+                command.append("--params")
+            output = subprocess.check_output(command)
             events = [json.loads(row) for row in output.splitlines()]
-            schemas = json.loads(schema.read_bytes())["schemas"]
+            profile = json.loads(schema.read_bytes())
+            schemas = profile["schemas"]
             summary = evaluate(data, rows, line_count, schemas, events)
+            if bind_query:
+                summary["queries"] = evaluate_bind_queries(
+                    data, rows, schemas, events, profile["templates"]
+                )
             if args.trace:
                 summary["header_spans"] = measure_spans(args.trace, capture, rows)
             print(name, json.dumps(summary, sort_keys=True))
