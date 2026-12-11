@@ -11,8 +11,8 @@ timestamp, ANSI level colors or the entire event on one line.
 | --- | --- |
 | Default, ANSI and timestamp | Three events. The category with its ID is the message field. The rendered message is in continuation. |
 | Single line | Three events. Each message field contains the category, ID and rendered message. |
-| Scope with multiline message and exception | The scope and two message lines are in continuation. The exception line becomes a separate text event. |
-| Exception only | The header and indented exception each become a text event. |
+| Scope with multiline message and exception | One event. The scope, message lines and exception are in continuation. |
+| Exception only | One event with the exception in continuation. |
 
 The default case produces one template, `Example.Service[<*>]`, for all three
 events, so the two distinct message shapes do not influence template mining.
@@ -29,9 +29,9 @@ produce the same record. A rule that promotes the first indented line would
 assign message semantics to a scope or exception for one member of each
 pair.
 
-Start any format-specific implementation with header and rendered body
-boundaries. It can keep the exception with its event without claiming which
-body lines came from the logger's message argument. Adding body-based
+Streaming uses the standalone `level: Category[id]` header and the formatter's
+six-space padding to keep colon-bearing body lines with the event. The same
+grouping applies when replaying a profile. Adding body-based
 template mining would need an explicit profile representation and tests
 for replay and exports. For producers that can choose their output format,
 a structured console formatter is an alternative when separate message and
@@ -59,7 +59,7 @@ docker run --rm --network none --user "$(id -u):$(id -g)" \
     cmp scope.log arrow.log
   '
 cargo build --locked --release --bin karde
-for mode in default multiline single; do
+for mode in default exception text scope arrow multiline single ansi timestamp; do
   target/release/karde parse "$work/$mode.log" --params \
     --schema "$work/$mode.schema.json" > "$work/$mode.jsonl"
   target/release/karde parse "$work/$mode.log" --params \

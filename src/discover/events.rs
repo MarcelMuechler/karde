@@ -5,14 +5,52 @@ use std::io;
 
 use super::{
     EventParser, Evidence, Explanation, GROUP_PEEK_BYTES, GROUP_PEEK_LINES, Grouping, InputItem,
-    evidence, group, parse_ahead, profile_events, record_line,
+    complete_xml, evidence, group, parse_ahead, profile_events, record_line,
 };
 use crate::drain::Drain;
 use crate::format;
 use crate::input::Input;
 use crate::lines::RawLine;
-use crate::model::{Event, Format, Span, Structure, Template, Value};
+use crate::model::{DataType, Event, Format, Span, Structure, Template, Value};
 use crate::records::{Grouper, MAX_RECORD_BYTES, MAX_RECORD_LINES, Step, Syntax};
+use crate::{text, tokens};
+
+#[derive(Default)]
+struct XmlProbe {
+    lines: Vec<RawLine>,
+    checked_on_idle: usize,
+}
+
+/// A standalone .NET Simple Console header (#410). The formatter gives all
+/// rendered body lines six spaces of padding, including lines containing colons.
+fn simple_console_header(line: &str) -> bool {
+    let Some((prefix, category_id)) = line.rsplit_once(": ") else {
+        return false;
+    };
+    let Some((category, id)) = category_id
+        .strip_suffix(']')
+        .and_then(|s| s.rsplit_once('['))
+    else {
+        return false;
+    };
+    if category.is_empty()
+        || category.contains(['[', ']', ':'])
+        || category.chars().any(char::is_whitespace)
+        || id.parse::<i32>().is_err()
+    {
+        return false;
+    }
+    let header = text::tokenize(prefix);
+    let level = match header.as_slice() {
+        [level] => level,
+        [time, level] if tokens::classify(time.value(prefix)) == DataType::Timestamp => level,
+        _ => return false,
+    };
+    matches!(
+        level.value(prefix),
+        "trce" | "dbug" | "info" | "warn" | "fail" | "crit"
+    )
+}
 
 /// Progress and cancellation (#47): an event's span end relative to
 /// `Source::capabilities.size` (when known) is the share of the input done; dropping the
@@ -39,8 +77,10 @@ pub struct Events {
     grouper: Option<Grouper>,
     initial_grouper: Option<Grouper>,
     pending_json_group: bool,
-    /// First lines of a followed XML file, until its record grouping is decided (#377).
-    held: Option<Vec<RawLine>>,
+    /// First lines of a followed XML generation, until its record grouping is decided (#377).
+    held: Option<XmlProbe>,
+    /// Lines to reprocess after detecting XML grouping, followed by any boundary or error.
+    buffered: VecDeque<io::Result<InputItem>>,
     record: Vec<RawLine>,
 }
 
@@ -84,6 +124,7 @@ impl Events {
             initial_grouper: grouper,
             pending_json_group: false,
             held: None,
+            buffered: VecDeque::new(),
             record: Vec::new(),
         };
         events.reset_layouts();
@@ -99,7 +140,7 @@ impl Events {
         // The snapshot may end midway through the first JSON record.
         self.pending_json_group = self.grouper.is_none() && format == Some(Format::JsonLines);
         // XML needs more than the first line to tell where its records are.
-        self.held = (self.grouper.is_none() && format == Some(Format::Xml)).then(Vec::new);
+        self.held = (self.grouper.is_none() && format == Some(Format::Xml)).then(XmlProbe::default);
         self.lines = lines;
     }
 
@@ -119,13 +160,37 @@ impl Events {
 
     /// Chooses the grouping for the held lines and puts them back, before `next`.
     fn decide_grouping(&mut self, next: Option<io::Result<InputItem>>) {
-        let held = self.held.take().unwrap_or_default();
-        let texts: Vec<_> = held.iter().map(record_line).collect();
+        let mut held = self.held.take().expect("active XML probe");
+        let idle = matches!(&next, Some(Err(error)) if error.kind() == io::ErrorKind::WouldBlock);
+        if idle && held.lines.len() == held.checked_on_idle {
+            self.held = Some(held);
+            return;
+        }
+        let texts: Vec<_> = held.lines.iter().map(record_line).collect();
         self.grouper = group(&texts, false).filter(|g| g.syntax == Syntax::Xml);
-        self.initial_grouper = self.grouper;
-        let rest = std::mem::replace(&mut self.lines, Box::new(std::iter::empty()));
-        let held = held.into_iter().map(|line| Ok(InputItem::Line(line)));
-        self.lines = Box::new(held.chain(next).chain(rest));
+        // A writer may pause before the first record provides enough grouping evidence.
+        if idle
+            && self.grouper.is_none()
+            && texts
+                .iter()
+                .flatten()
+                .map(|(text, _)| text.trim())
+                .find(|text| !text.is_empty())
+                .is_some_and(|text| Syntax::candidate(text, complete_xml) == Some(Syntax::Xml))
+        {
+            held.checked_on_idle = held.lines.len();
+            self.held = Some(held);
+            return;
+        }
+        if matches!(
+            held.lines.first().and_then(RawLine::generation),
+            None | Some(0)
+        ) {
+            self.initial_grouper = self.grouper;
+        }
+        self.buffered
+            .extend(held.lines.into_iter().map(|line| Ok(InputItem::Line(line))));
+        self.buffered.extend(next);
     }
 
     fn finish_segment(&mut self) {
@@ -255,6 +320,18 @@ impl Events {
             None => text
                 .and_then(|t| self.select_schema(t, line.span, may_continue, &self.active_layouts)),
         };
+        let event = event.filter(|event| {
+            let console_body = may_continue
+                && text.is_some_and(|t| t.starts_with("      "))
+                && self.last.as_ref().is_some_and(|(previous, head)| {
+                    event.schema == head.schema
+                        && head
+                            .schema
+                            .is_some_and(|id| self.parsers[id].schema.format == Format::Text)
+                        && previous[0].text().is_some_and(simple_console_header)
+                });
+            !console_body
+        });
         let Some(mut event) = event else {
             // Cap the pending continuation buffer.
             let room = self.block.len() < MAX_RECORD_LINES
@@ -354,10 +431,13 @@ impl Iterator for Events {
 
     fn next(&mut self) -> Option<Self::Item> {
         while self.ready.is_empty() {
-            let item = self.lines.next();
+            let item = self.buffered.pop_front().or_else(|| self.lines.next());
             // The writer paused or ended: decide the grouping on what there is.
             if !matches!(item, Some(Ok(InputItem::Line(_) | InputItem::Parsed(..))))
-                && self.held.as_ref().is_some_and(|held| !held.is_empty())
+                && self
+                    .held
+                    .as_ref()
+                    .is_some_and(|held| !held.lines.is_empty())
             {
                 self.decide_grouping(item);
                 continue;
@@ -367,11 +447,12 @@ impl Iterator for Events {
                 Some(Ok(InputItem::Parsed(line, event))) => (line, Some(event)),
                 Some(Ok(InputItem::Boundary)) => {
                     self.finish_segment();
-                    self.pending_json_group = self
-                        .parsers
-                        .first()
-                        .is_some_and(|parser| parser.schema.format == Format::JsonLines);
-                    self.grouper = self.initial_grouper.filter(|_| !self.pending_json_group);
+                    let format = self.parsers.first().map(|parser| parser.schema.format);
+                    self.pending_json_group = format == Some(Format::JsonLines);
+                    self.held = (format == Some(Format::Xml)).then(XmlProbe::default);
+                    self.grouper = self
+                        .initial_grouper
+                        .filter(|_| !self.pending_json_group && self.held.is_none());
                     self.reset_layouts();
                     continue;
                 }
@@ -403,14 +484,19 @@ impl Iterator for Events {
                     break;
                 }
             };
-            if let Some(held) = &mut self.held {
-                held.push(line);
-                let bytes: usize = held.iter().map(|line| line.bytes.len()).sum();
-                if held.len() >= GROUP_PEEK_LINES || bytes > GROUP_PEEK_BYTES {
-                    let next = self.lines.next();
-                    self.decide_grouping(next);
+            if let Some(XmlProbe { lines: held, .. }) = &mut self.held {
+                if held.is_empty()
+                    && record_line(&line).is_some_and(|(text, _)| complete_xml(text.trim()))
+                {
+                    self.held = None;
+                } else {
+                    held.push(line);
+                    let bytes: usize = held.iter().map(|line| line.bytes.len()).sum();
+                    if held.len() >= GROUP_PEEK_LINES || bytes > GROUP_PEEK_BYTES {
+                        self.decide_grouping(None);
+                    }
+                    continue;
                 }
-                continue;
             }
             if self.pending_json_group
                 && let Some((text, _)) = record_line(&line)

@@ -1,0 +1,40 @@
+diff --git a/src/drain.rs b/src/drain.rs
+index 40ea1dc..a928e45 100644
+--- a/src/drain.rs
++++ b/src/drain.rs
+@@ -836 +836 @@ impl Drain {
+-                && shape.varies()
++                && shape.active()
+@@ -892 +892 @@ impl Drain {
+-                        && shape.varies()
++                        && shape.active()
+diff --git a/src/drain/projection.rs b/src/drain/projection.rs
+index 7570be2..05d4bf0 100644
+--- a/src/drain/projection.rs
++++ b/src/drain/projection.rs
+@@ -6 +6 @@ use std::ops::Range;
+-use super::{is_label, labelled_number};
++use super::{is_label, labelled_number, wrapped_value};
+@@ -176,0 +177,12 @@ impl Projection {
++            DataType::Int | DataType::Float => {
++                let range = if tokens::classify(text) == *format {
++                    0..text.len()
++                } else {
++                    let (range, kind) = wrapped_value(text)?;
++                    if kind != *format {
++                        return None;
++                    }
++                    range
++                };
++                Some(vec![(range, format.clone())])
++            }
+@@ -194,0 +207,4 @@ impl Projection {
++    pub(super) fn active(&self) -> bool {
++        matches!(self.format, DataType::Int | DataType::Float) || self.varies()
++    }
++
+@@ -231 +247,3 @@ impl Projection {
+-                    (DataType::String, _) => Some(tokens::classify(value)),
++                    (DataType::String | DataType::Int | DataType::Float, _) => {
++                        Some(tokens::classify(value))
++                    }

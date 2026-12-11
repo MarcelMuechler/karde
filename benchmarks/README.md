@@ -139,6 +139,11 @@ false.
 - **Limitations:** Loghub holds 14 systems, mostly server software, English, 2k lines each, free
   for research and academic work only. Thresholds were not chosen with one dataset left out.
 
+The [frozen application holdout](experiments/304/README.md) records exact header spans,
+message recovery and available group or parameter annotations. The
+[message-miner comparison](experiments/306/README.md) uses common inputs to compare Karde
+with the reference implementations of Drain, Drain3, Spell, Brain and Logram.
+
 ## Performance
 
 ```

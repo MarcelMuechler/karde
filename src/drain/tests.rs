@@ -244,6 +244,21 @@ fn quoted_assignments_keep_fixed_text_and_project_varying_values() {
 }
 
 #[test]
+fn quoted_assignment_keeps_a_sentence_period_outside_the_parameter() {
+    let mut drain = Drain::default();
+    let first = r#"Authenticated name="Rémi Lee"."#;
+    let second = r#"Authenticated name="Ada Patel"."#;
+    let id = drain.add(first).unwrap();
+    assert_eq!(drain.add(second), Some(id));
+    assert_eq!(text(&drain.templates()[id]), r#"Authenticated name="<*>"."#);
+    for (message, value) in [(first, "Rémi Lee"), (second, "Ada Patel")] {
+        let spans = drain.params(id, message).unwrap();
+        assert_eq!(spans.len(), 1);
+        assert_eq!(&message[spans[0].clone()], value);
+    }
+}
+
+#[test]
 fn parenthesized_numbers_keep_fixed_literals_and_preserve_varying_spans() {
     let mut miner = Drain::default();
     let fixed = "policy deny(1) on outbound requests";
@@ -269,6 +284,39 @@ fn parenthesized_numbers_keep_fixed_literals_and_preserve_varying_spans() {
 }
 
 #[test]
+fn decimal_pairs_preserve_delimiters_and_only_promote_changed_values() {
+    let mut drain = Drain::default();
+    let first = "geo: point(-12.5,8.75) recorded";
+    let second = "geo: point(41.1,8.75) recorded";
+    let id = drain.add(first).unwrap();
+    assert_eq!(drain.add(first), Some(id));
+    assert!(drain.params(id, first).unwrap().is_empty());
+    assert_eq!(drain.add(second), Some(id));
+    assert_eq!(
+        text(&drain.templates()[id]),
+        "geo: point(<*>,8.75) recorded"
+    );
+    assert_eq!(drain.add("geo: point(2.0,-6.25) recorded"), Some(id));
+    assert_eq!(text(&drain.templates()[id]), "geo: point(<*>,<*>) recorded");
+    let unseen = "geo: point(-0.2,17.5) recorded";
+    let spans = drain.params(id, unseen).unwrap();
+    assert_eq!(
+        spans
+            .iter()
+            .map(|span| &unseen[span.clone()])
+            .collect::<Vec<_>>(),
+        ["-0.2", "17.5"]
+    );
+
+    let grouped = "total(1,234) seconds elapsed";
+    let id = drain.add(grouped).unwrap();
+    assert_eq!(drain.add("total(2,345) seconds elapsed"), Some(id));
+    let spans = drain.params(id, grouped).unwrap();
+    assert_eq!(spans.len(), 1);
+    assert_eq!(&grouped[spans[0].clone()], "total(1,234");
+}
+
+#[test]
 fn labelled_numeric_slots_preserve_brackets_and_slashes() {
     let mut miner = Drain::default();
     let message = "worker[17] finished batch/4102";
@@ -286,6 +334,78 @@ fn labelled_numeric_slots_preserve_brackets_and_slashes() {
     assert!(labelled_number("worker[17]:").is_none());
     assert!(labelled_number("/var/log/42").is_none());
     assert!(labelled_number("worker[17,24]").is_none());
+}
+
+#[test]
+fn compound_labelled_slots_project_only_observed_variation() {
+    let first = "Démarré worker[17]/batch[4102], successfully";
+    let second = "Démarré worker[22]/batch[4102], successfully";
+    let third = "Démarré worker[103]/batch[5], successfully";
+    for order in [[first, second], [second, first]] {
+        let mut drain = Drain::default();
+        let id = drain.add(order[0]).unwrap();
+        assert!(drain.params(id, order[0]).unwrap().is_empty());
+        assert_eq!(drain.add(order[1]), Some(id));
+        assert_eq!(
+            text(&drain.templates()[id]),
+            "Démarré worker[<*>]/batch[4102], successfully"
+        );
+        assert!(drain.params(id, third).is_none());
+        assert_eq!(drain.add(third), Some(id));
+        assert_eq!(
+            text(&drain.templates()[id]),
+            "Démarré worker[<*>]/batch[<*>], successfully"
+        );
+        let held_out = "Démarré worker[-10]/batch[6], successfully";
+        let values = drain
+            .params(id, held_out)
+            .unwrap()
+            .into_iter()
+            .map(|span| &held_out[span])
+            .collect::<Vec<_>>();
+        assert_eq!(values, ["-10", "6"]);
+        assert!(
+            drain
+                .params(id, &held_out.replace("batch", "job"))
+                .is_none()
+        );
+    }
+}
+
+#[test]
+fn projected_assignments_keep_their_keys_and_sentence_punctuation() {
+    for (first, second, template, values) in [
+        (
+            "loaded job=worker[17]/batch[4102].",
+            "loaded job=worker[22]/batch[3218].",
+            "loaded job=worker[<*>]/batch[<*>].",
+            ["17", "4102"],
+        ),
+        (
+            "recorded point=(12.5,8.75), recently",
+            "recorded point=(41.1,17.5), recently",
+            "recorded point=(<*>,<*>), recently",
+            ["12.5", "8.75"],
+        ),
+        (
+            "connected to peer=unknown[10.0.0.5].",
+            "connected to peer=mail.example.com[10.0.0.9].",
+            "connected to peer=<*>[<*>].",
+            ["unknown", "10.0.0.5"],
+        ),
+    ] {
+        let mut drain = Drain::default();
+        let id = drain.add(first).unwrap();
+        assert_eq!(drain.add(second), Some(id));
+        assert_eq!(text(&drain.templates()[id]), template);
+        let params: Vec<_> = drain
+            .params(id, first)
+            .unwrap()
+            .into_iter()
+            .map(|span| &first[span])
+            .collect();
+        assert_eq!(params, values);
+    }
 }
 
 #[test]
