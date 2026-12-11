@@ -9,6 +9,8 @@ tags. The pilot pins the original bytes with SHA-256 digests in
 [pilot.py](pilot.py). Local captures can include environment identifiers, so
 the repository records the digest, annotation grammar and aggregate counts.
 Redistribution rights for the captured output were outside the pilot.
+The upstream code licenses are recorded by [RabbitMQ](https://github.com/rabbitmq/rabbitmq-server/blob/v3.13.7/LICENSE)
+and [Squid](https://github.com/squid-cache/squid/blob/SQUID_6_13/COPYING).
 
 Annotations are computed from the original bytes before running Karde.
 RabbitMQ's formatter defines a timestamp, level, PID and message. The
@@ -76,6 +78,8 @@ queries against a generated `example.test` zone. The original collection
 used a mutable image tag and Debian package repository. The exact BIND
 package revision was not recorded. The scorer pins each capture by SHA-256
 and reports aggregates. The captures stay local.
+Producer code licenses are recorded by [MariaDB](https://github.com/MariaDB/server/blob/d04ba7c69bc7fa1719cfc4b8c6393a6d8529b755/COPYING)
+and [ISC BIND](https://github.com/isc-projects/bind9/blob/v9.18.39/LICENSE).
 
 The MariaDB annotation matches the documented timestamp, thread ID and
 severity. It excludes the entrypoint and storage diagnostics without that
@@ -118,6 +122,7 @@ all lines. It adds user and database for session processes. The annotation
 treats `%u` and `%d` as separate byte ranges and preserves the square brackets
 in the producer's `[unknown]` placeholder. This also supplies 13 lines where
 the two fields are absent. [PostgreSQL 16 prefix specification](https://www.postgresql.org/docs/16/runtime-config-logging.html#GUC-LOG-LINE-PREFIX).
+The producer uses the [PostgreSQL License](https://www.postgresql.org/about/licence/).
 
 On the frozen parser at `834e664`, all 49 lines are structured with exact
 messages and no extra events. The results have one score, 1.0, across three

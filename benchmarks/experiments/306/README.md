@@ -58,6 +58,18 @@ All other holdout scores match. Logram emitted duplicate or missing line IDs
 on three inputs. Its adapter rejects those outputs so rows cannot be scored
 against the wrong messages.
 
+The upstream Logram adapter looks up each row by the first matching token
+list. Duplicate token lists can receive the same row ID. In a separate run,
+enumerating the original input rows in that loop repaired the IDs without
+changing the matcher or its parameters. The other three captures retained
+their scores. [Pinned Logram output loop](https://github.com/logpai/logparser/blob/d9d4180784cde9afef990eeeb458591011933f9b/logparser/Logram/src/MatchToken.py#L89-L109).
+
+| Recovered Logram scores | GA / FGA / PA (%) | Wall time (ms) | Peak RSS (MiB) |
+| --- | ---: | ---: | ---: |
+| OpenSSH | 9.8 / 14.2 / 11.7 | 159 | 75.4 |
+| Proxifier | 0.3 / 2.3 / 0.0 | 162 | 76.0 |
+| BIND general | 88.5 / 33.3 / 88.5 | 139 | 72.5 |
+
 Ranges below are over the per-capture medians of seven fresh processes in
 capture order. The run used one logical CPU on a Linux Ryzen 7 9700X.
 Wall time includes import, process startup, parsing and output. Peak RSS
@@ -105,3 +117,8 @@ PYTHONPATH=/path/to/logparser:/path/to/Drain3 \
   python benchmarks/experiments/306/compare.py /tmp/karde-message-miner \
   benchmarks/data --repeat 7
 ```
+
+For the Logram row-ID rerun, use a disposable LogPAI checkout. In
+`logparser/Logram/src/MatchToken.py`, change the loop and the following
+`index` assignment to `for index, tokens in enumerate(allTokensList):`.
+Run the same command with `--algorithms Logram`.
