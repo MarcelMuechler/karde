@@ -96,8 +96,7 @@ The annotation was committed before running the parser.
 All 1,242 predicted header spans again have confidence 1.0 in the `base`
 class. The five captures together have 1,633 exact predictions out of 1,633
 and 1,805 expected spans. The 172 misses are the RabbitMQ PIDs. Recall across
-these captures is 90.5%. There is still no basis for calibrating scores for
-optional, split or extra fields. Keep the existing confidence semantics.
+these captures is 90.5%.
 
 All 240 BIND query messages use one documented format. The annotation treats
 its nine reported values as parameters, including the class and IP addresses,
@@ -108,6 +107,37 @@ CGA are 0 on this channel. It predicts 1,310 spans, of which 840 match one
 of the 2,160 expected spans (64.1% precision, 38.9% recall). Only the query
 channel has independent grouping and parameter annotations in this extension.
 [BIND 9 query log fields](https://bind9.readthedocs.io/en/v9.18.39/reference.html#queries).
+
+## PostgreSQL session-only fields (#303, #122)
+
+[The capture script](collect-postgres.sh) uses the digest-pinned PostgreSQL
+16.14 Alpine image on a network-disabled container. The log covers one full
+start and stop with nine local sessions, two databases and a checkpoint.
+The configured prefix `%m [%p] %q%u@%d ` emits timestamp, PID and severity on
+all lines. It adds user and database for session processes. The annotation
+treats `%u` and `%d` as separate byte ranges and preserves the square brackets
+in the producer's `[unknown]` placeholder. This also supplies 13 lines where
+the two fields are absent. [PostgreSQL 16 prefix specification](https://www.postgresql.org/docs/16/runtime-config-logging.html#GUC-LOG-LINE-PREFIX).
+
+On the frozen parser at `834e664`, all 49 lines are structured with exact
+messages and no extra events. The results have one score, 1.0, across three
+evidence classes.
+
+| Evidence class | Exact spans | Predicted spans |
+| --- | ---: | ---: |
+| Base | 147 | 147 |
+| Split | 0 | 18 |
+| Split fallback | 0 | 27 |
+
+The nine `[unknown]@[unknown]` values produce a bracket-suffix split. Its
+first span includes `@` and its second drops the brackets. The 27 other
+session values stay together, covering neither independent range exactly.
+All 72 expected user and database spans are missed. Precision is 147/192
+(76.6%) and recall is 147/219 (67.1%). All absent-field controls retain only
+the three expected base spans. The header score of 1.0 therefore cannot be
+read as a probability of exact extraction. The split and fallback counts
+come from one configurable format. Recalibration needs other independent
+formats and coverage for the remaining evidence classes.
 
 ## Reproduce
 
@@ -133,3 +163,7 @@ python3 benchmarks/experiments/304/pilot.py target/release/karde \
 ```
 
 Pass `--suite extension` to either scorer invocation for the MariaDB and BIND set.
+Use `--suite postgres` with the original `postgres-16-session.log` for the
+second confidence experiment. To collect an equivalent workload with fresh
+timestamps and PIDs, run `sh benchmarks/experiments/304/collect-postgres.sh`.
+The scorer's digest identifies the original capture.
