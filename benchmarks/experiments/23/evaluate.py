@@ -38,10 +38,10 @@ def evaluate(binary, wtmp):
     assert len(rows) == len(truth) == 24
     # last.c uses an ISO layout of 8, 12, 16, 25 and 27 bytes, plus a space
     # between columns and a trailing duration. Optional trailing cells vanish.
-    declared = [slice(a, b) for a, b in zip([0, 9, 22, 39, 65, 93], [9, 22, 39, 65, 93, None])]
+    boundaries = [0, 9, 22, 39, 65, 93, None]
+    declared = [slice(start, end) for start, end in zip(boundaries, boundaries[1:])]
     for line, values in zip(rows, truth):
         assert by_position(line, declared) == [value for value in values if value]
-    for line, values in zip(rows, truth):
         assert line.split() == " ".join(values).split()
 
     with tempfile.TemporaryDirectory() as work:

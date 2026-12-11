@@ -113,6 +113,7 @@ rustc --edition 2024 -L dependency=target/debug/deps \
 "$work/replay"
 ```
 
-For the numeric-delay experiment, apply `delay-numbers.patch` to a disposable
-checkout at `ff8336d` and repeat the replay and the usual quality and
-performance benchmarks. The quality gate reports the reductions above.
+For the numeric-delay experiment, apply `delay-numbers.patch` with
+`git apply --unidiff-zero` to a disposable checkout at `ff8336d` and repeat
+the replay and the usual quality and performance benchmarks. The quality
+gate reports the reductions above.
