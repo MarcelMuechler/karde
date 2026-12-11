@@ -72,6 +72,34 @@ checks that it stays literal until a differing batch is observed. The other
 eight families yield the decimal-pair revision's results. The Loghub,
 headerless and hard-corpus benchmark gates pass.
 
+## Delaying ordinary numeric parameters
+
+An isolated [prototype](delay-numbers.patch) keeps Drain's clustering
+decisions and changes how it renders and extracts numeric slots. A bare or
+wrapped integer or decimal stays literal until that value changes within the
+cluster. The prototype retains the delimiters of wrapped values.
+
+On the nine-family replay, both training orders eliminate all six false
+positive HTTP version and status spans. The repeated request ID loses all
+three correct spans, including the unseen ID, which the final template
+rejects. The other seven families give the control spans. The `literals`
+benchmark still emits `/ready` as an unwanted parameter even after it stops
+emitting `200`. The hard-corpus, parameter and grouping scores stay the same.
+
+| Loghub metric | Control | Delayed |
+| --- | ---: | ---: |
+| Mean grouping accuracy | 0.8676 | 0.8676 |
+| Mean exact template accuracy | 0.6410 | 0.5800 |
+| Mean template F1 | 0.5792 | 0.4481 |
+| OpenSSH exact template accuracy | 0.9925 | 0.7550 |
+| HealthApp exact template accuracy | 0.8430 | 0.6970 |
+
+On one logical CPU in seven alternating `examples/perf.rs` runs, median
+Loghub throughput moved from 33.3 to 32.3 MB/s and median process peak RSS
+was 121.6 and 121.5 MB. The current eager policy remains in place for ordinary
+typed numbers. The observed-variation rule remains useful for specific
+structured tokens, where literal boundaries can be checked across examples.
+
 ## Reproduce
 
 From the repository root with Cargo's default target directory:
@@ -84,3 +112,7 @@ rustc --edition 2024 -L dependency=target/debug/deps \
   benchmarks/experiments/302/replay.rs -o "$work/replay"
 "$work/replay"
 ```
+
+For the numeric-delay experiment, apply `delay-numbers.patch` to a disposable
+checkout at `ff8336d` and repeat the replay and the usual quality and
+performance benchmarks. The quality gate reports the reductions above.
