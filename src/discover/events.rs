@@ -11,13 +11,45 @@ use crate::drain::Drain;
 use crate::format;
 use crate::input::Input;
 use crate::lines::RawLine;
-use crate::model::{Event, Format, Span, Structure, Template, Value};
+use crate::model::{DataType, Event, Format, Span, Structure, Template, Value};
 use crate::records::{Grouper, MAX_RECORD_BYTES, MAX_RECORD_LINES, Step, Syntax};
+use crate::{text, tokens};
 
 #[derive(Default)]
 struct XmlProbe {
     lines: Vec<RawLine>,
     checked_on_idle: usize,
+}
+
+/// A standalone .NET Simple Console header (#410). The formatter gives all
+/// rendered body lines six spaces of padding, including lines containing colons.
+fn simple_console_header(line: &str) -> bool {
+    let Some((prefix, category_id)) = line.rsplit_once(": ") else {
+        return false;
+    };
+    let Some((category, id)) = category_id
+        .strip_suffix(']')
+        .and_then(|s| s.rsplit_once('['))
+    else {
+        return false;
+    };
+    if category.is_empty()
+        || category.contains(['[', ']', ':'])
+        || category.chars().any(char::is_whitespace)
+        || id.parse::<i32>().is_err()
+    {
+        return false;
+    }
+    let header = text::tokenize(prefix);
+    let level = match header.as_slice() {
+        [level] => level,
+        [time, level] if tokens::classify(time.value(prefix)) == DataType::Timestamp => level,
+        _ => return false,
+    };
+    matches!(
+        level.value(prefix),
+        "trce" | "dbug" | "info" | "warn" | "fail" | "crit"
+    )
 }
 
 /// Progress and cancellation (#47): an event's span end relative to
@@ -288,6 +320,16 @@ impl Events {
             None => text
                 .and_then(|t| self.select_schema(t, line.span, may_continue, &self.active_layouts)),
         };
+        let console_body = event.is_some()
+            && may_continue
+            && text.is_some_and(|t| t.starts_with("      "))
+            && self.last.as_ref().is_some_and(|(previous, event)| {
+                event
+                    .schema
+                    .is_some_and(|id| self.parsers[id].schema.format == Format::Text)
+                    && previous[0].text().is_some_and(simple_console_header)
+            });
+        let event = event.filter(|_| !console_body);
         let Some(mut event) = event else {
             // Cap the pending continuation buffer.
             let room = self.block.len() < MAX_RECORD_LINES

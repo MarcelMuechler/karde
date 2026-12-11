@@ -3,6 +3,38 @@ use crate::discover::discover;
 use crate::lines::{DEFAULT_MAX_LINE_LEN, Lines};
 
 #[test]
+fn simple_console_exception_stays_with_its_header() {
+    let data = concat!(
+        "fail: Example.Service[12]\n",
+        "      => tenant=west\n",
+        "      request failed\n",
+        "      System.InvalidOperationException: request failed\n",
+        "warn: Example.Service[-1]\n",
+        "      upstream timed out\n",
+    )
+    .as_bytes();
+    let (_, events) = discover(Input::from_reader("t", data).unwrap()).unwrap();
+    let (_, replay) = events
+        .replay(Input::from_reader("t", data).unwrap())
+        .unwrap();
+    for events in [
+        events,
+        replay.with_parse_ahead(Some(8 * 1024 * 1024)).unwrap(),
+    ] {
+        let rows: Vec<_> = events.map(Result::unwrap).collect();
+        assert_eq!(rows.len(), 2);
+        let (lines, first) = &rows[0];
+        assert!(first.schema.is_some());
+        assert_eq!(lines.len(), 4);
+        assert_eq!(
+            lines[3].text(),
+            Some("      System.InvalidOperationException: request failed")
+        );
+        assert_eq!(rows[1].1.span.line, 5);
+    }
+}
+
+#[test]
 fn read_error_follows_pending_events() {
     let (_, mut events) = discover(Input::from_reader("t", &b"a=1 b=x\n"[..]).unwrap()).unwrap();
     let prefix = Lines::new(
