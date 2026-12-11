@@ -62,6 +62,16 @@ control and 33.1 MB/s for the projection. Median process peak RSS was
 119.5 MB and 121.6 MB, respectively. The runs show the cost at this workload
 and scale. They cannot isolate the cause of the small timing or RSS differences.
 
+## Bracketed numeric chains
+
+For `worker[17]/batch[4102]`, both training orders now produce
+`worker[<*>]/batch[<*>]`. The six annotated ranges in the control replay all
+match, including both values of the held-out token `worker[103]/batch[5]`.
+The regression test also holds the batch constant through training and
+checks that it stays literal until a differing batch is observed. The other
+eight families yield the decimal-pair revision's results. The Loghub,
+headerless and hard-corpus benchmark gates pass.
+
 ## Reproduce
 
 From the repository root with Cargo's default target directory:

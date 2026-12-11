@@ -337,6 +337,42 @@ fn labelled_numeric_slots_preserve_brackets_and_slashes() {
 }
 
 #[test]
+fn compound_labelled_slots_project_only_observed_variation() {
+    let first = "Démarré worker[17]/batch[4102], successfully";
+    let second = "Démarré worker[22]/batch[4102], successfully";
+    let third = "Démarré worker[103]/batch[5], successfully";
+    for order in [[first, second], [second, first]] {
+        let mut drain = Drain::default();
+        let id = drain.add(order[0]).unwrap();
+        assert!(drain.params(id, order[0]).unwrap().is_empty());
+        assert_eq!(drain.add(order[1]), Some(id));
+        assert_eq!(
+            text(&drain.templates()[id]),
+            "Démarré worker[<*>]/batch[4102], successfully"
+        );
+        assert!(drain.params(id, third).is_none());
+        assert_eq!(drain.add(third), Some(id));
+        assert_eq!(
+            text(&drain.templates()[id]),
+            "Démarré worker[<*>]/batch[<*>], successfully"
+        );
+        let held_out = "Démarré worker[-10]/batch[6], successfully";
+        let values = drain
+            .params(id, held_out)
+            .unwrap()
+            .into_iter()
+            .map(|span| &held_out[span])
+            .collect::<Vec<_>>();
+        assert_eq!(values, ["-10", "6"]);
+        assert!(
+            drain
+                .params(id, &held_out.replace("batch", "job"))
+                .is_none()
+        );
+    }
+}
+
+#[test]
 fn typed_values_in_punctuation_are_parameters() {
     // Same instance twice in a row must not glue different messages together (#123).
     let (ids, templates) = mine(&[

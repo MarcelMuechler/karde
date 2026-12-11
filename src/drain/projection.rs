@@ -1,9 +1,9 @@
-//! Optional typed subspans of paths, URLs, `host[address]` and decimal pairs. Clustering still uses
-//! the original slot, and only values that vary within the cluster are rendered.
+//! Optional typed subspans within one token. Clustering still uses the original
+//! slot, and only values that vary within the cluster are rendered.
 
 use std::ops::Range;
 
-use super::is_label;
+use super::{is_label, labelled_number};
 use crate::model::{DataType, TemplateToken};
 use crate::tokens;
 
@@ -122,6 +122,25 @@ fn decimal_pair(text: &str) -> Option<Vec<Parameter>> {
     ])
 }
 
+/// A chain such as `worker[17]/batch[4102]`, with each label preserved.
+fn labelled_numbers(text: &str) -> Option<Vec<Parameter>> {
+    let body = text.trim_end_matches([',', ';', ':']);
+    if !body.contains("]/") {
+        return None;
+    }
+    let mut offset = 0;
+    let mut parameters = Vec::new();
+    for component in body.split('/') {
+        if !component.ends_with(']') || parameters.len() == MAX_PARAMETERS {
+            return None;
+        }
+        let (range, kind) = labelled_number(component)?;
+        parameters.push((offset + range.start..offset + range.end, kind));
+        offset += component.len() + 1;
+    }
+    Some(parameters)
+}
+
 #[derive(Debug, Clone)]
 struct SampleParameter {
     range: Range<usize>,
@@ -158,7 +177,9 @@ impl Projection {
             DataType::Path => path_parameters(text),
             DataType::Url => query_parameters(text),
             DataType::String if text.ends_with(')') => decimal_pair(text),
-            DataType::String if text.ends_with([']', ',', ';', ':']) => host_address(text),
+            DataType::String if text.ends_with([']', ',', ';', ':']) => {
+                host_address(text).or_else(|| labelled_numbers(text))
+            }
             _ => None,
         }
     }
