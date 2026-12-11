@@ -13,6 +13,7 @@ from statistics import median
 import subprocess
 import sys
 import tempfile
+from time import perf_counter
 
 
 HERE = Path(__file__).resolve().parent
@@ -108,7 +109,7 @@ def score(predictions, annotations):
     }
 
 
-def run(args, work, name, rows):
+def run(args, work, name, rows, order):
     source = work / "messages.log"
     # These backends consume one physical line per message. Trimming here gives
     # each backend identical input before its own tokenization rules run.
@@ -121,14 +122,17 @@ def run(args, work, name, rows):
     for algorithm in args.algorithms:
         samples = []
         last_predictions = None
-        command = (
-            [str(args.karde.resolve())] if algorithm == "Karde" else
-            [sys.executable, str(HERE / "reference.py"), algorithm, str(source), str(prediction)]
-        )
+        if algorithm == "Karde":
+            command = [str(args.karde.resolve())]
+        else:
+            command = [
+                sys.executable, str(HERE / "reference.py"), algorithm, str(source), str(prediction)
+            ]
         for _ in range(args.repeat):
+            start = perf_counter()
             with source.open("rb") as stdin, prediction.open("wb") as stdout:
                 result = subprocess.run(
-                    [args.time, "-f", "%e\t%M", "-o", str(usage), *command],
+                    [args.time, "-f", "%M", "-o", str(usage), *command],
                     stdin=stdin,
                     stdout=stdout if algorithm == "Karde" else subprocess.DEVNULL,
                     stderr=subprocess.PIPE,
@@ -136,18 +140,19 @@ def run(args, work, name, rows):
                     text=True,
                     timeout=120,
                 )
+            seconds = perf_counter() - start
             if result.returncode:
                 report[algorithm] = {"error": result.stderr.strip().splitlines()[-1]}
                 break
             predicted = [json.loads(row) for row in prediction.read_bytes().splitlines()]
             assert last_predictions is None or predicted == last_predictions
             last_predictions = predicted
-            samples.append(tuple(map(float, usage.read_text().split())))
+            samples.append((seconds, int(usage.read_text())))
         else:
             report[algorithm] = score(last_predictions, [truth for _, truth in rows])
             elapsed, rss = zip(*samples)
             report[algorithm].update(seconds=median(elapsed), peak_kib=median(rss))
-    print(json.dumps({"capture": name, "results": report}, sort_keys=True), flush=True)
+    print(json.dumps({"capture": name, "order": order, "results": report}, sort_keys=True), flush=True)
 
 
 def main():
@@ -163,7 +168,9 @@ def main():
     inputs = list(load_inputs(args.data))
     with tempfile.TemporaryDirectory() as work:
         for name, rows in inputs:
-            run(args, Path(work), name, rows)
+            run(args, Path(work), name, rows, "capture")
+            if name in HOLDOUT:
+                run(args, Path(work), name, rows[::-1], "reverse")
 
 
 if __name__ == "__main__":
