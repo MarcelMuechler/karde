@@ -67,3 +67,19 @@ shows `lines: 4 (3 structured, 1 raw)`. In the JSONL, raw events have `raw` inst
 `grep '"raw":' out.jsonl` lists them with their line numbers. A few are normal (free text without
 a header); if most lines are raw, the file has another layout than the profile.
 `karde inspect docs/veeam-next.log --profile veeam.json --explain` says why lines stayed raw.
+
+## 5. Suggest names for all three fields
+
+Instead of editing each field by hand, generate a separate profile. You can also start
+from the edited profile in step 2. Its timestamp correction will stay intact.
+
+```
+karde suggest veeam.json > readable.json
+karde parse docs/veeam-next.log --profile readable.json > readable.jsonl
+```
+
+The first event now has `timestamp`, `thread` (`"03"`), `level` (`"Info"`) and
+`message`. The normalized level is `"info"`. Three events still match and the fourth
+stays raw. The manual approach gives control over individual names. The suggested
+profile applies all unambiguous supported roles in one step and retains the parser
+keys in `source`. When exporting a parser, apply these renames in the consumer.
