@@ -421,3 +421,34 @@ fn optional_bracket_component_stays_in_the_message() {
     let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
     assert!(messages(&lines).iter().all(Option::is_some));
 }
+
+/// A sentence repeated by many events, with long exception dumps between them, makes its first
+/// words look like constant columns: a run of untyped columns is a logger or component, not those
+/// words (#435, #451).
+#[test]
+fn a_repeated_sentence_is_not_a_header_column_run() {
+    let mut lines = Vec::new();
+    for i in 0..200 {
+        lines.push(format!(
+            "[2026-11-07 00:49:{:02} UTC] DNS Server failed to resolve the request 'h{i}.example. A IN' using forwarders: x",
+            i % 60
+        ));
+        lines.push("System.Net.Http.HttpRequestException: The response ended prematurely".into());
+        lines.extend(
+            (0..14).map(|j| format!("   at Foo.Bar.Baz{j}(String arg) in File.cs:line {i}")),
+        );
+    }
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    // No header at all is fine; one that swallows the sentence is not.
+    if let Some(parser) = TextParser::discover(&lines) {
+        let record = parser.parse(lines[0]).expect("first line parses");
+        let message = match &record.last().unwrap().1 {
+            Value::Str(s) => s.clone(),
+            other => panic!("{other:?}"),
+        };
+        assert!(
+            message.starts_with("DNS Server failed to resolve"),
+            "{message}"
+        );
+    }
+}
