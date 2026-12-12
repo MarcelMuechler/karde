@@ -983,3 +983,73 @@ fn colored_stack_frames_are_strong_evidence() {
         Evidence::None
     );
 }
+
+#[test]
+fn unreliable_text_headers_do_not_claim_events() {
+    // At 18/20 matches the whole sample passes. Two outliers in the
+    // derivation half prevent rediscovery, two in the check half give 80%.
+    for (outliers, fit) in [([1, 3], 0.0), ([2, 4], 0.8), ([1, 2], 0.9)] {
+        let data = (1..=20)
+            .map(|i| {
+                if outliers.contains(&i) {
+                    "unrelated\n".to_owned()
+                } else {
+                    format!("[worker] action {i}\n")
+                }
+            })
+            .collect::<String>();
+        let (st, events) =
+            discover(Input::from_reader("t", std::io::Cursor::new(data)).unwrap()).unwrap();
+        let explanation = events.explanation();
+        if fit < 0.9 {
+            assert!(st.schemas.is_empty());
+            assert!(explanation.fields.is_empty());
+            assert_eq!(events.rejected_text()[0].fit.get(), fit);
+        } else {
+            assert_eq!(st.schemas[0].validation.unwrap().fit.get(), fit);
+            assert!(events.rejected_text().is_empty());
+        }
+        let ids: Vec<_> = events.map(|r| r.unwrap().1.schema).collect();
+        assert_eq!(ids.len(), 20);
+        assert_eq!(ids.iter().flatten().count(), if fit < 0.9 { 0 } else { 18 });
+    }
+}
+
+#[test]
+fn rejecting_the_primary_text_header_keeps_the_json_parser_and_evidence() {
+    let data = "unrelated\n[worker] action\nunrelated\n".to_string()
+        + &"[worker] action\n".repeat(35)
+        + &"{\"ok\":true}\n".repeat(2);
+    let (st, events) =
+        discover(Input::from_reader("t", std::io::Cursor::new(data)).unwrap()).unwrap();
+    assert!(st.mixed);
+    assert_eq!(st.schemas.len(), 1);
+    assert_eq!(st.schemas[0].format, Format::JsonLines);
+    assert_eq!(events.explanation().fields[0].name, "ok");
+    for (i, event) in events.enumerate() {
+        let event = event.unwrap().1;
+        assert_eq!(event.schema, (i >= 38).then_some(0));
+        assert_eq!(st.check(&event), Ok(()));
+    }
+}
+
+#[test]
+fn disabling_template_mining_keeps_the_same_event_boundaries_and_fields() {
+    for data in [
+        &b"[app] failed\n    at a.B.c(B.java:1)\n[app] done\n"[..],
+        b"plain unstructured words\n",
+    ] {
+        let input = || Input::from_reader("t", data).unwrap();
+        let (_, events) = discover(input()).unwrap();
+        let mut expected = events.map(|pair| pair.unwrap().1).collect::<Vec<_>>();
+        assert!(expected.iter().any(|e| e.template.is_some()));
+        for e in &mut expected {
+            e.template = None;
+        }
+        let (_, events) = discover(input()).unwrap();
+        let mut events = events.without_templates();
+        let actual: Vec<_> = events.by_ref().map(|pair| pair.unwrap().1).collect();
+        assert_eq!(expected, actual);
+        assert!(events.templates().is_empty());
+    }
+}

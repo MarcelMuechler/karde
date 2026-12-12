@@ -18,12 +18,23 @@ events.
 
 ```
 karde inspect app.log [--explain]                      # What is in this file (and why, also for raw lines)?
+karde inspect app.log --quick [--explain]              # Preview formats and fields from a sample
 karde parse app.log --schema schema.json               # Structured events as JSON Lines on stdout
 karde parse app.log --params                           # ... with template parameter values per event
 karde parse other.log --profile schema.json            # Reuse the schema, no discovery
+karde validate other.log --profile schema.json         # Check profile fit and report drift as JSON
 karde tail app.log                                     # Like parse, then follows appended lines
 karde export schema.json --format regex|grok|vrl       # The parser for other tools
 ```
+
+`inspect --quick` previews up to 10,000 physical lines within a 16 MiB decompressed
+budget. For plain regular files it splits both limits across the start, middle and end.
+Pipes and compressed files use only the start. A pipe may block until a limit or EOF.
+Each region allows one extra byte to detect incomplete lines. Buffering and decompression
+can read ahead. A line crossing a byte limit is omitted, so even the inferred schema can
+differ from full discovery. Unsampled layout changes and later read errors may go unnoticed.
+`--explain` shows sample evidence. Use full `inspect` for event counts, templates, raw
+reasons or a saved `--profile`.
 
 Parameter extraction with `--params` reads a regular file twice. Both passes use the same open
 file. If its size or modification time changes during extraction, karde reports an error and
@@ -56,6 +67,50 @@ Detected fields can be corrected in the profile: change `name` or `type`, or say
 comes from with `"source"` — another key (rename), a list of keys with `"join": " "` (merge), or a key
 with `"split": " ", "part": 1` (split). Karde applies these corrections when parsing with the
 profile. Export notes identify corrections that the consuming tool needs to apply.
+
+For inferred text headers, discovery checks whether a header learned from half the sample
+also fits the other half. With at least ten held-out lines, a fit below 90% discards the
+candidate. On smaller samples the check only lowers confidence. `inspect --explain` reports
+discarded headers. Known formats and explicitly supplied profiles are unaffected.
+
+## Checking a saved profile
+
+Run `karde validate new.log --profile schema.json` before reusing a profile. It scans
+the entire input with that profile, skips template mining and writes one JSON report.
+It uses the same value checks and field corrections as `parse --profile`. A changed
+message alone does not count as drift.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | At least one event and every event fits without extra keys |
+| 1 | Input, profile or I/O error |
+| 2 | Invalid command line |
+| 3 | Raw events, extra keys or empty input |
+
+This is a strict coverage check. Even expected raw lines such as CSV headings,
+JSON array delimiters or blank lines count against fit. A raw event alone does
+not identify a new format.
+
+Report version 1 uses the following fields. Consumers should allow new keys and
+unknown reason codes.
+
+- `events` equals `structured` plus `raw`. `with_extra` counts structured events
+  with extra keys. `fit` equals (`structured` minus `with_extra`) divided by `events`,
+  or null for empty input. `fits` is true exactly on exit 0.
+- `schema_counts` indexes structured event counts by profile schema ID.
+  `transitions` counts changes between successive structured events, ignoring
+  intervening raw lines. Switching between known layouts is allowed.
+- `extra_keys` and `optional_omissions` count individual top-level field occurrences
+  on structured events. Optional omissions are allowed. A present null is a value.
+- `raw_reasons` groups raw events by one primary reason each, including
+  `missing_required`, `type_mismatch`, `unknown_fields`, `unrecognized`, `no_schema`,
+  `invalid_encoding`, `over_limit`, `inactive_layout`, `multiple_schemas`, `multiline`
+  and `unknown`. An unsuccessful multiline record can produce several raw lines
+  without an individual field diagnosis.
+- Each reason, field category and transition summary has a `count` and up to five
+  examples in `first`. Examples give the one-based `line` and zero-based byte
+  `offset` in the decompressed input. Field names are limited to 80 Unicode scalar
+  values with `truncated: true` for longer names. Values and raw lines are omitted.
 
 ## Installation
 

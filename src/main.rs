@@ -16,9 +16,11 @@ use same_file::Handle;
 use serde_core::Deserialize;
 
 mod inspect;
+mod validate;
 
 const USAGE: &str = "\
-usage: karde inspect <file> [--profile <profile.json>] [--explain]
+usage: karde inspect <file> [--quick | --profile <profile.json>] [--explain]
+       karde validate <file> --profile <profile.json>
        karde parse <file> [--schema <out.json>] [--profile <profile.json>] [--timezone ±HH:MM]
                     [--params]
        karde tail <file> [--profile <profile.json>] [--timezone ±HH:MM] [--follow-name]
@@ -27,7 +29,9 @@ usage: karde inspect <file> [--profile <profile.json>] [--explain]
 <file> may be `-` for stdin. Use `-- <file>` for a path starting with `--`.
 Prefix an option value starting with `--` with `./` when it is a relative path.
   inspect    summary of the detected format and fields;
+             --quick previews a bounded sample without event counts or templates
              --explain adds format scores and per-field evidence
+  validate   JSON profile fit report, exit 3 for raw events, extra keys or empty input
   parse      structured events as JSON Lines on stdout
   --schema   write the detected schema as JSON; it is also a profile
   --profile  parse with a saved schema instead of discovering one
@@ -48,6 +52,7 @@ struct Args<'a> {
     format: Option<&'a str>,
     schema_id: Option<usize>,
     explain: bool,
+    quick: bool,
     params: bool,
     follow_name: bool,
     timezone: Option<&'a str>,
@@ -60,6 +65,7 @@ fn args(args: &[OsString]) -> Option<Args<'_>> {
     let (mut explain, mut params) = (false, false);
     let mut timezone = None;
     let mut schema_id = None;
+    let mut quick = false;
     let mut follow_name = false;
     let is_option = |arg: &OsStr| arg.as_encoded_bytes().starts_with(b"--");
     let mut it = rest.iter().map(OsString::as_os_str);
@@ -99,6 +105,10 @@ fn args(args: &[OsString]) -> Option<Args<'_>> {
                     .then_some(())?;
                 continue;
             }
+            Some("--quick") if command == "inspect" => {
+                quick = true;
+                continue;
+            }
             Some("--explain") if command == "inspect" => {
                 explain = true;
                 continue;
@@ -122,7 +132,9 @@ fn args(args: &[OsString]) -> Option<Args<'_>> {
             .then_some(())?;
     }
     let ok = match command {
-        "inspect" | "parse" | "tail" => true,
+        "validate" => profile.is_some(),
+        "inspect" => !quick || profile.is_none(),
+        "parse" | "tail" => true,
         "export" => format.is_some(),
         _ => false,
     };
@@ -134,6 +146,7 @@ fn args(args: &[OsString]) -> Option<Args<'_>> {
         format,
         schema_id,
         explain,
+        quick,
         params,
         follow_name,
         timezone,
@@ -148,13 +161,14 @@ fn main() -> ExitCode {
         [command, flag]
             if matches!(
                 command.to_str(),
-                Some("inspect" | "parse" | "tail" | "export")
+                Some("inspect" | "validate" | "parse" | "tail" | "export")
             ) =>
         {
             help_flag(flag)
         }
         _ => false,
     };
+    let mut status = ExitCode::SUCCESS;
     let result = if help {
         writeln!(io::stdout().lock(), "{USAGE}")
     } else if matches!(raw.as_slice(), [flag] if flag == "--version") {
@@ -166,12 +180,17 @@ fn main() -> ExitCode {
         };
         match args.command {
             "inspect" => inspect::inspect(&args),
+            "validate" => validate::validate(&args).map(|fits| {
+                if !fits {
+                    status = ExitCode::from(3);
+                }
+            }),
             "export" => export(&args),
             _ => parse(&args),
         }
     };
     match result {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(()) => status,
         // `karde parse x | head` is not an error.
         Err(e) if e.kind() == io::ErrorKind::BrokenPipe => ExitCode::SUCCESS,
         Err(e) => {

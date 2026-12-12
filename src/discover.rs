@@ -11,6 +11,9 @@ use std::io;
 mod events;
 mod follow;
 mod parse_ahead;
+mod reason;
+
+pub use reason::RawReason;
 
 pub use events::Events;
 pub use follow::{follow, follow_by_name};
@@ -18,9 +21,12 @@ pub use follow::{follow, follow_by_name};
 use crate::format::{self, Detection, FieldEvidence, FormatParser, Record, mysql_slow};
 use crate::input::Input;
 use crate::lines::{DEFAULT_MAX_LINE_LEN, Lines, RawLine};
-use crate::model::{Confidence, Event, Format, ParserSpec, Schema, Span, Structure};
+use crate::model::{Confidence, Event, Format, ParserSpec, Schema, Span, Structure, Validation};
 use crate::records::{self, Grouper, MAX_RECORD_BYTES, MAX_RECORD_LINES, Step, Syntax};
 use crate::sample::Sampled;
+
+// With fewer checks, even one outlier exceeds the entire 10% error allowance.
+const MIN_TEXT_CHECKS: usize = 10;
 
 /// Discovers the structure from a bounded sample, then streams all lines as [`Events`].
 ///
@@ -30,6 +36,42 @@ use crate::sample::Sampled;
 /// Templates are mined while streaming; take them from [`Events::templates`] at the end.
 pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
     let sampled = Sampled::take(input)?;
+    let (preview, detections, grouper) = analyze(&sampled);
+    let structure = preview.structure;
+    let parsers = detections
+        .into_iter()
+        .zip(structure.schemas.iter().cloned())
+        .map(|(d, schema)| EventParser::new(d.parser, schema))
+        .collect();
+    let lines = Box::new(sampled.lines().map(|line| line.map(InputItem::Line)));
+    let events = Events::new(
+        parsers,
+        lines,
+        grouper,
+        preview.explanation,
+        preview.rejected_text,
+    );
+    Ok((structure, events))
+}
+
+/// A discovery sample without a full event scan or template mining.
+pub struct Preview {
+    pub structure: Structure,
+    pub explanation: Explanation,
+    pub rejected_text: Vec<Validation>,
+    /// Physical lines in the sample, including excluded lines.
+    pub lines: usize,
+    /// Lines sampled outside the initial contiguous prefix.
+    pub additional_lines: usize,
+}
+
+/// Infer candidate schemas only. Caps decompressed reads per region, so a line
+/// crossing the byte limit can be absent even when full discovery would see it.
+pub fn preview(input: Input) -> io::Result<Preview> {
+    Ok(analyze(&Sampled::preview(input)?).0)
+}
+
+fn analyze(sampled: &Sampled) -> (Preview, Vec<Detection>, Option<Grouper>) {
     let lines: Vec<&str> = sampled.sample.iter().map(String::as_str).collect();
     // Pretty-printed JSON and XML (#182, #149): records instead of lines, if they are JSON or
     // XML records indeed (a syslog `<34>` line only looks like markup).
@@ -78,6 +120,8 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
             .find_map(|(id, d)| d.parser.parse(text).map(|record| (id, record)))
     };
     let mut schemas = Vec::new();
+    let mut rejected = Vec::new();
+    let mut rejected_text = Vec::new();
     for (i, d) in detections.iter().enumerate() {
         let spec = d.parser.spec();
         let declared;
@@ -107,10 +151,28 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
             }
         }
         let schema = infer_schema(d, spec, &records, &check);
-        if i == 0 {
+        // A text header has no fixed syntax to back it up if it cannot be
+        // learned independently. Known formats can simply have new keys (#451).
+        if schema.format == Format::Text
+            && let Some(v) = schema.validation
+            && v.lines >= MIN_TEXT_CHECKS
+            && v.fit.get() < format::MIN_SCORE
+        {
+            rejected.push(i);
+            rejected_text.push(v);
+            continue;
+        }
+        if schemas.is_empty() {
             explanation.fields = format::evidence(&schema, &records);
         }
         schemas.push(schema);
+    }
+    // Keep ownership fixed during validation, then compact parser and schema IDs together.
+    if rejected.first() == Some(&0) {
+        mixed = !schemas.is_empty();
+    }
+    for i in rejected.into_iter().rev() {
+        detections.remove(i);
     }
     if let [primary] = schemas.as_slice() {
         let layouts = format::csv::additional_w3c_layouts(
@@ -130,19 +192,19 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
     }
     let structure = Structure {
         source: sampled.source.clone(),
-        schemas: schemas.clone(),
+        schemas,
         templates: Vec::new(),
         mixed,
     };
-    let parsers = detections
-        .into_iter()
-        .map(|d| d.parser)
-        .zip(schemas)
-        .map(|(parser, schema)| EventParser::new(parser, schema))
-        .collect();
-    let lines = Box::new(sampled.lines().map(|line| line.map(InputItem::Line)));
-    let events = Events::new(parsers, lines, grouper, explanation);
-    Ok((structure, events))
+    let lines = sampled.sample.len() + sampled.excluded;
+    let preview = Preview {
+        structure,
+        explanation,
+        rejected_text,
+        lines,
+        additional_lines: lines - sampled.head().len(),
+    };
+    (preview, detections, grouper)
 }
 
 fn infer_schema(d: &Detection, spec: ParserSpec, records: &[Record], check: &[&str]) -> Schema {
@@ -237,7 +299,7 @@ fn profile_events(
             .chain(lines)
             .map(|line| line.map(InputItem::Line)),
     );
-    let events = Events::new(parsers, lines, grouper, Explanation::default());
+    let events = Events::new(parsers, lines, grouper, Explanation::default(), Vec::new());
     Ok((structure, events))
 }
 

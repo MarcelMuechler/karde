@@ -5,13 +5,13 @@ use std::io;
 
 use super::{
     EventParser, Evidence, Explanation, GROUP_PEEK_BYTES, GROUP_PEEK_LINES, Grouping, InputItem,
-    complete_xml, evidence, group, parse_ahead, profile_events, record_line,
+    RawReason, complete_xml, evidence, group, parse_ahead, profile_events, record_line,
 };
 use crate::drain::Drain;
 use crate::format;
 use crate::input::Input;
 use crate::lines::RawLine;
-use crate::model::{DataType, Event, Format, Span, Structure, Template, Value};
+use crate::model::{DataType, Event, Format, Span, Structure, Template, Validation, Value};
 use crate::records::{Grouper, MAX_RECORD_BYTES, MAX_RECORD_LINES, Step, Syntax};
 use crate::{text, tokens};
 
@@ -66,6 +66,7 @@ pub struct Events {
     /// CSV schemas eligible at the current position. An empty vector allows all schemas.
     active_layouts: Vec<bool>,
     drain: Drain,
+    mine_templates: bool,
     /// Last structured event; continuation lines may still extend it.
     last: Option<(Vec<RawLine>, Event)>,
     /// Unparsed lines after `last` that may continue it.
@@ -73,6 +74,7 @@ pub struct Events {
     block_bytes: usize,
     ready: VecDeque<io::Result<(Vec<RawLine>, Event)>>,
     explanation: Explanation,
+    rejected_text: Vec<Validation>,
     /// Joins pretty-printed JSON records (#182); `record` holds the lines of the open one.
     grouper: Option<Grouper>,
     initial_grouper: Option<Grouper>,
@@ -109,17 +111,20 @@ impl Events {
         lines: Box<dyn Iterator<Item = io::Result<InputItem>>>,
         grouper: Option<Grouper>,
         explanation: Explanation,
+        rejected_text: Vec<Validation>,
     ) -> Self {
         let mut events = Self {
             lines,
             parsers,
             active_layouts: Vec::new(),
             drain: Drain::default(),
+            mine_templates: true,
             last: None,
             block: Vec::new(),
             block_bytes: 0,
             ready: VecDeque::new(),
             explanation,
+            rejected_text,
             grouper,
             initial_grouper: grouper,
             pending_json_group: false,
@@ -209,6 +214,13 @@ impl Events {
         profile_events(input, schemas, Grouping::Fixed(self.initial_grouper))
     }
 
+    /// Skip template mining for subsequent events, e.g. when only checking profile fit.
+    /// This leaves field extraction and multiline grouping unchanged.
+    pub fn without_templates(mut self) -> Self {
+        self.mine_templates = false;
+        self
+    }
+
     /// Templates of the messages seen so far; complete once the iterator is exhausted. Event
     /// template ids index into it.
     pub fn templates(&self) -> Vec<Template> {
@@ -223,6 +235,11 @@ impl Events {
 
     pub fn explanation(&self) -> &Explanation {
         &self.explanation
+    }
+
+    /// Text headers discarded because their held-out fit was below the detection bar.
+    pub fn rejected_text(&self) -> &[Validation] {
+        &self.rejected_text
     }
 
     /// Resolves the pending block: merged into `last` with enough evidence, else raw events.
@@ -384,17 +401,22 @@ impl Events {
     /// Why the line of a raw event did not fit the schemas (#398), re-read on request so
     /// that parsing pays nothing for it. Names schema fields, never contents of the line.
     pub fn raw_reason(&self, line: &RawLine) -> String {
+        self.raw_diagnostic(line).to_string()
+    }
+
+    /// The structured reason behind [`Self::raw_reason`], without formatting it.
+    pub fn raw_diagnostic(&self, line: &RawLine) -> RawReason {
         if self.parsers.is_empty() {
-            return "no format detected".into();
+            return RawReason::NoSchema;
         }
         if line.truncated() {
-            return "line over the analysis limit".into();
+            return RawReason::OverLimit;
         }
         let Some(text) = line.text() else {
-            return "line is invalid in the encoding".into();
+            return RawReason::InvalidEncoding;
         };
         if self.grouper.is_some() {
-            return "part of a multiline record that did not fit".into();
+            return RawReason::Multiline;
         }
         let mut reasons = Vec::new();
         for parser in &self.parsers {
@@ -403,21 +425,22 @@ impl Events {
             };
             let record = format::correct(&parser.schema, record);
             reasons.push(match format::fit(&parser.schema, record, None) {
-                Err(Some(error)) => error.to_string(),
-                Err(None) => "fields the schema does not have".into(),
-                Ok(_) => "fits a schema, but not at this position".into(),
+                Err(Some(error)) => RawReason::Schema(error),
+                Err(None) => RawReason::UnknownFields,
+                Ok(_) => RawReason::InactiveLayout,
             });
         }
         reasons.dedup();
         match reasons.len() {
-            0 => "not recognized by the parser".into(),
+            0 => RawReason::Unrecognized,
             1 => reasons.remove(0),
-            _ => "several schemas read it, none fits".into(),
+            _ => RawReason::MultipleSchemas,
         }
     }
 
     fn mine_message(&mut self, event: &mut Event) {
-        if let Some(id) = event.schema
+        if self.mine_templates
+            && let Some(id) = event.schema
             && let Some(i) = self.parsers[id].schema.message
             && let Some(Value::Str(message)) = &event.values[i]
         {
@@ -518,7 +541,7 @@ impl Iterator for Events {
                 // Free text (#96): no schema is claimed, but repeated lines share a template.
                 event.template = line
                     .text()
-                    .filter(|t| !line.truncated() && !t.trim().is_empty())
+                    .filter(|t| self.mine_templates && !line.truncated() && !t.trim().is_empty())
                     .and_then(|t| self.drain.add(t));
                 return Some(Ok((vec![line], event)));
             }
