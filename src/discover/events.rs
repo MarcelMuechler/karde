@@ -66,6 +66,7 @@ pub struct Events {
     /// CSV schemas eligible at the current position. An empty vector allows all schemas.
     active_layouts: Vec<bool>,
     drain: Drain,
+    mine_templates: bool,
     /// Last structured event; continuation lines may still extend it.
     last: Option<(Vec<RawLine>, Event)>,
     /// Unparsed lines after `last` that may continue it.
@@ -117,6 +118,7 @@ impl Events {
             parsers,
             active_layouts: Vec::new(),
             drain: Drain::default(),
+            mine_templates: true,
             last: None,
             block: Vec::new(),
             block_bytes: 0,
@@ -210,6 +212,13 @@ impl Events {
     pub fn replay(&self, input: Input) -> io::Result<(Structure, Events)> {
         let schemas = self.parsers.iter().map(|p| p.schema.clone()).collect();
         profile_events(input, schemas, Grouping::Fixed(self.initial_grouper))
+    }
+
+    /// Skip template mining for subsequent events, e.g. when only checking profile fit.
+    /// This leaves field extraction and multiline grouping unchanged.
+    pub fn without_templates(mut self) -> Self {
+        self.mine_templates = false;
+        self
     }
 
     /// Templates of the messages seen so far; complete once the iterator is exhausted. Event
@@ -430,7 +439,8 @@ impl Events {
     }
 
     fn mine_message(&mut self, event: &mut Event) {
-        if let Some(id) = event.schema
+        if self.mine_templates
+            && let Some(id) = event.schema
             && let Some(i) = self.parsers[id].schema.message
             && let Some(Value::Str(message)) = &event.values[i]
         {
@@ -531,7 +541,7 @@ impl Iterator for Events {
                 // Free text (#96): no schema is claimed, but repeated lines share a template.
                 event.template = line
                     .text()
-                    .filter(|t| !line.truncated() && !t.trim().is_empty())
+                    .filter(|t| self.mine_templates && !line.truncated() && !t.trim().is_empty())
                     .and_then(|t| self.drain.add(t));
                 return Some(Ok((vec![line], event)));
             }

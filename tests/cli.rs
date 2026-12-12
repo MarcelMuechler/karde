@@ -1026,3 +1026,84 @@ fn quick_inspect_samples_later_regions_only_when_seekable() {
     assert!(summary.contains("gzip") && summary.contains("10000 from start"));
     assert!(summary.contains("logfmt") && !summary.contains("jsonl"));
 }
+
+#[test]
+fn validate_reports_drift_without_disclosing_values() {
+    let path = std::env::temp_dir().join(format!("karde-validate-{}.json", std::process::id()));
+    let profile = path.to_str().unwrap();
+    let data = b"{\"id\":1,\"note\":\"ok\"}\n{\"id\":2}\n";
+    assert!(
+        karde(&["parse", "-", "--schema", profile], data)
+            .status
+            .success()
+    );
+    let check = |data: &[u8], code| {
+        let out = karde(&["validate", "-", "--profile", profile], data);
+        assert_eq!(out.status.code(), Some(code), "{out:?}");
+        assert!(!text(&out.stdout).contains("PRIVATE"));
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()
+    };
+    let unchanged = check(data, 0);
+    assert_eq!(unchanged["fits"], true);
+    assert_eq!(unchanged["fit"], 1.0);
+    assert_eq!(unchanged["optional_omissions"]["count"], 1);
+    assert_eq!(unchanged["optional_omissions"]["first"][0]["field"], "note");
+
+    let drift = check(b"{\"id\":1}\r\n{\"id\":2,\"new\":\"PRIVATE\",\"other\":3}\n{\"note\":\"PRIVATE\"}\n{\"id\":true}\n", 3);
+    assert_eq!(drift["fit"], 0.25);
+    assert_eq!(drift["structured"], 2);
+    assert_eq!(drift["with_extra"], 1);
+    assert_eq!(drift["extra_keys"]["count"], 2);
+    assert_eq!(drift["extra_keys"]["first"][0]["offset"], 10);
+    assert_eq!(drift["extra_keys"]["first"][0]["line"], 2);
+    let reasons = &drift["raw_reasons"];
+    assert_eq!(reasons["missing_required"]["first"][0]["field"], "id");
+    assert_eq!(reasons["type_mismatch"]["count"], 1);
+
+    let incompatible = check(b"PRIVATE\nPRIVATE\n", 3);
+    assert_eq!(incompatible["raw"], 2);
+    assert_eq!(incompatible["raw_reasons"]["unrecognized"]["count"], 2);
+    assert!(check(b"", 3)["fit"].is_null());
+
+    let mut late = "{\"id\":1}\n".repeat(10001);
+    let offset = late.len();
+    for i in 0..50 {
+        late.push_str(&format!("{{\"id\":1,\"{}-{i}\":true}}\n", "ä".repeat(100)));
+    }
+    let report = check(late.as_bytes(), 3);
+    assert_eq!(report["extra_keys"]["count"], 50);
+    let first = report["extra_keys"]["first"].as_array().unwrap();
+    assert_eq!(first.len(), 5);
+    assert_eq!(first[0]["line"], 10002);
+    assert_eq!(first[0]["offset"], offset);
+    assert_eq!(first[0]["truncated"], true);
+    assert_eq!(first[0]["field"].as_str().unwrap().chars().count(), 80);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn validate_tracks_known_layout_changes_and_separates_errors() {
+    let path =
+        std::env::temp_dir().join(format!("karde-validate-mixed-{}.json", std::process::id()));
+    let profile = path.to_str().unwrap();
+    let data = b"{\"id\":1}\na=1 b=2\n{\"id\":2}\na=2 b=3\n{\"id\":3}\na=3 b=4\n";
+    assert!(
+        karde(&["parse", "-", "--schema", profile], data)
+            .status
+            .success()
+    );
+    let out = karde(&["validate", "-", "--profile", profile], data);
+    assert!(out.status.success(), "{out:?}");
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["schema_counts"], serde_json::json!([3, 3]));
+    assert_eq!(report["transitions"]["count"], 5);
+    assert_eq!(
+        report["transitions"]["first"][0],
+        serde_json::json!({"line":2,"offset":9,"from":0,"to":1})
+    );
+    std::fs::remove_file(&path).unwrap();
+    let missing = karde(&["validate", "-", "--profile", profile], b"");
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(missing.stdout.is_empty());
+    assert_eq!(karde(&["validate", "-"], b"").status.code(), Some(2));
+}

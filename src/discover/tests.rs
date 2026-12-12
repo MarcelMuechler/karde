@@ -1032,3 +1032,24 @@ fn rejecting_the_primary_text_header_keeps_the_json_parser_and_evidence() {
         assert_eq!(st.check(&event), Ok(()));
     }
 }
+
+#[test]
+fn disabling_template_mining_keeps_the_same_event_boundaries_and_fields() {
+    for data in [
+        &b"[app] failed\n    at a.B.c(B.java:1)\n[app] done\n"[..],
+        b"plain unstructured words\n",
+    ] {
+        let input = || Input::from_reader("t", data).unwrap();
+        let (_, events) = discover(input()).unwrap();
+        let mut expected = events.map(|pair| pair.unwrap().1).collect::<Vec<_>>();
+        assert!(expected.iter().any(|e| e.template.is_some()));
+        for e in &mut expected {
+            e.template = None;
+        }
+        let (_, events) = discover(input()).unwrap();
+        let mut events = events.without_templates();
+        let actual: Vec<_> = events.by_ref().map(|pair| pair.unwrap().1).collect();
+        assert_eq!(expected, actual);
+        assert!(events.templates().is_empty());
+    }
+}
