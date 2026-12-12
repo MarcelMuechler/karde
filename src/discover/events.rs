@@ -5,7 +5,7 @@ use std::io;
 
 use super::{
     EventParser, Evidence, Explanation, GROUP_PEEK_BYTES, GROUP_PEEK_LINES, Grouping, InputItem,
-    complete_xml, evidence, group, parse_ahead, profile_events, record_line,
+    RawReason, complete_xml, evidence, group, parse_ahead, profile_events, record_line,
 };
 use crate::drain::Drain;
 use crate::format;
@@ -392,17 +392,22 @@ impl Events {
     /// Why the line of a raw event did not fit the schemas (#398), re-read on request so
     /// that parsing pays nothing for it. Names schema fields, never contents of the line.
     pub fn raw_reason(&self, line: &RawLine) -> String {
+        self.raw_diagnostic(line).to_string()
+    }
+
+    /// The structured reason behind [`Self::raw_reason`], without formatting it.
+    pub fn raw_diagnostic(&self, line: &RawLine) -> RawReason {
         if self.parsers.is_empty() {
-            return "no format detected".into();
+            return RawReason::NoSchema;
         }
         if line.truncated() {
-            return "line over the analysis limit".into();
+            return RawReason::OverLimit;
         }
         let Some(text) = line.text() else {
-            return "line is invalid in the encoding".into();
+            return RawReason::InvalidEncoding;
         };
         if self.grouper.is_some() {
-            return "part of a multiline record that did not fit".into();
+            return RawReason::Multiline;
         }
         let mut reasons = Vec::new();
         for parser in &self.parsers {
@@ -411,16 +416,16 @@ impl Events {
             };
             let record = format::correct(&parser.schema, record);
             reasons.push(match format::fit(&parser.schema, record, None) {
-                Err(Some(error)) => error.to_string(),
-                Err(None) => "fields the schema does not have".into(),
-                Ok(_) => "fits a schema, but not at this position".into(),
+                Err(Some(error)) => RawReason::Schema(error),
+                Err(None) => RawReason::UnknownFields,
+                Ok(_) => RawReason::InactiveLayout,
             });
         }
         reasons.dedup();
         match reasons.len() {
-            0 => "not recognized by the parser".into(),
+            0 => RawReason::Unrecognized,
             1 => reasons.remove(0),
-            _ => "several schemas read it, none fits".into(),
+            _ => RawReason::MultipleSchemas,
         }
     }
 

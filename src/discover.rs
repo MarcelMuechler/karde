@@ -11,6 +11,9 @@ use std::io;
 mod events;
 mod follow;
 mod parse_ahead;
+mod reason;
+
+pub use reason::RawReason;
 
 pub use events::Events;
 pub use follow::{follow, follow_by_name};
