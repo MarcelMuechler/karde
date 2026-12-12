@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
 """Survey private (non-redistributable) logs: run `karde inspect` on every file under a
 directory and report format / structured-line coverage per group and per file.
-Usage: benchmarks/survey-private.py [dir=benchmarks/data/private] [group depth=1]
+Usage: benchmarks/survey-private.py [dir=benchmarks/data/private] [--spans]
+--spans also runs `karde parse` on every file and checks exit status, valid JSONL, monotonic
+non-overlapping event spans and no gap larger than a line terminator (2 bytes): no byte of the
+input may silently disappear. Plain files only (gzip offsets are not checked).
 Output goes to <dir>/survey.tsv (git-ignored) and a summary on stdout. Paths are never
 printed beyond the group name, so the summary is safe to quote in issues."""
-import os, re, subprocess, sys
+import json, os, re, subprocess, sys
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 
-root = sys.argv[1] if len(sys.argv) > 1 else "benchmarks/data/private"
+args = [a for a in sys.argv[1:] if not a.startswith("--")]
+root = args[0] if args else "benchmarks/data/private"
 bin_ = "target/release/karde"
 pats = {
     "format": re.compile(r"^format:\s+(\S+?),?(?: \(confidence ([\d.]+)\)| |$)", re.M),
@@ -49,3 +53,31 @@ for k, rs in sorted(g.items()):
     fm = defaultdict(int)
     for r in rs: fm[r[0]] += 1
     print(f"{k:<12}{len(rs):>6}{n:>12}{100*raw/max(n,1):>7.2f}{100*mean:>16.2f}{low:>9}  {dict(fm)}")
+
+def spans(path):
+    try:
+        r = subprocess.run([bin_, "parse", path], capture_output=True, timeout=300)
+    except subprocess.TimeoutExpired:
+        return path, "timeout"
+    if r.returncode:
+        return path, f"exit {r.returncode}"
+    end = 0
+    for line in filter(None, r.stdout.split(b"\n")):
+        try:
+            e = json.loads(line)
+        except ValueError:
+            return path, "invalid JSON line"
+        off, n = e.get("offset"), e.get("len")
+        if off is None:
+            continue
+        if off < end or (off - end > 2 and not path.endswith(".gz")):
+            return path, f"span gap or overlap at offset {off}"
+        end = off + n
+    return path, "ok"
+
+if "--spans" in sys.argv:
+    with ThreadPoolExecutor(os.cpu_count()) as ex:
+        bad = [(p, r) for p, r in ex.map(spans, files) if r != "ok"]
+    print(f"spans: {len(files) - len(bad)} of {len(files)} files ok")
+    for p, r in bad:
+        print(f"  {group(p)}: {r}")
