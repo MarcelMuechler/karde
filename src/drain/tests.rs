@@ -786,3 +786,36 @@ fn a_period_after_a_closer_stays_out_of_the_parameter() {
         assert_eq!(text(&drain.templates()[0]), template);
     }
 }
+
+/// A group that keeps growing (one new literal word per message among many parameters) must
+/// not use up the template limit (#448): one varying literal in seven positions is below
+/// `SIMILARITY` unless parameter positions count in a saturated group.
+#[test]
+fn a_saturated_group_merges_messages_with_one_varying_word() {
+    let mut drain = Drain::default();
+    // A different digit-free word per message: base-26 letters of the counter.
+    let word = |mut i: usize| {
+        let mut w = String::from("w");
+        while i > 0 {
+            w.push((b'a' + (i % 26) as u8) as char);
+            i /= 26;
+        }
+        w
+    };
+    for i in 0..600 {
+        let msg = format!(
+            "SmtpSender {i} Send: {} {} {} {}",
+            word(i),
+            i * 7,
+            i * 3,
+            i % 5
+        );
+        assert!(drain.add(&msg).is_some(), "{msg}");
+    }
+    assert_eq!(drain.unmined(), 0);
+    assert!(
+        drain.templates().len() < 150,
+        "{} templates",
+        drain.templates().len()
+    );
+}
