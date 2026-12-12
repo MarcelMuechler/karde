@@ -410,7 +410,22 @@ enum Evidence {
     Strong,
 }
 
+/// `line` without the color codes (`ESC [ … m`) it starts with: colored stack frames are
+/// indented after the code (#447).
+fn skip_colors(mut line: &str) -> &str {
+    while let Some(rest) = line.strip_prefix("\x1b[") {
+        match rest.split_once('m') {
+            Some((code, rest)) if code.bytes().all(|b| b.is_ascii_digit() || b == b';') => {
+                line = rest;
+            }
+            _ => break,
+        }
+    }
+    line
+}
+
 fn evidence(line: &str) -> Evidence {
+    let line = skip_colors(line);
     let trimmed = line.trim_start();
     if trimmed.is_empty() {
         return match line.is_empty() {
