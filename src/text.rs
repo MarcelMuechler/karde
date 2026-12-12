@@ -21,6 +21,9 @@ pub const MAX_HEADER_TOKENS: usize = 16;
 /// Share of sample lines that must agree for a structural decision.
 // ponytail: fixed threshold; calibration belongs to #63.
 const MIN_SHARE: f32 = 0.9;
+/// Most consecutive untyped low-cardinality columns in a column-fallback header.
+// ponytail: fixed; calibration belongs to #63.
+const MAX_UNTYPED_RUN: usize = 2;
 /// How much rarer than the most common marker a later marker may be and still end the header,
 /// counted in lines where it ends at a frequent position. A marker in only ~90 % of the lines puts the format score right on the detection threshold,
 /// and the lines without it would not parse (#442).
@@ -275,6 +278,7 @@ fn column_boundary(lines: &[(&str, Vec<Token>)]) -> Option<Boundary> {
     let low_cardinality = (lines.len() / 100).clamp(1, 20);
     let (mut header, mut typed) = (0, false);
     let mut last_typed = None;
+    let mut untyped_run = 0;
     for i in 0..MAX_HEADER_TOKENS {
         let values: Vec<&str> = lines
             .iter()
@@ -296,9 +300,14 @@ fn column_boundary(lines: &[(&str, Vec<Token>)]) -> Option<Boundary> {
         // An untyped column only right after a typed one (a logger, a caller): services log
         // few distinct messages, whose first words are of low cardinality, too (#178).
         let next_to_typed = last_typed.is_some_and(|t| i == t + 1);
+        // A run of untyped columns is a logger or component, not a repeated sentence (#435).
+        if untyped_run >= MAX_UNTYPED_RUN && !is_typed {
+            break;
+        }
         if is_typed || (distinct <= low_cardinality && (next_to_typed || last_typed.is_none())) {
             header = i + 1;
             typed |= is_typed;
+            untyped_run = if is_typed { 0 } else { untyped_run + 1 };
         }
         if is_typed {
             last_typed = Some(i);
