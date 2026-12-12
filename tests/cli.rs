@@ -698,6 +698,35 @@ fn a_banner_does_not_make_a_clean_file_mixed() {
 }
 
 #[test]
+fn one_letter_levels_and_a_bracketed_thread_are_named() {
+    // Reddoxx-style `D [144] Component message` (#443).
+    let log = "2026-12-09 00:00:00.755 +01:00 D [144] Spamfinder   Remove expired recipients\n\
+2026-12-09 00:00:09.803 +01:00 I [79] SystemManager   Start selftest\n\
+2026-12-09 00:00:09.804 +01:00 W [146] SystemManager   Starting process /usr/bin/x ...\n\
+2026-12-09 00:00:11.041 +01:00 E [146] SystemManager   Process with id=756140 failed\n\
+2026-12-09 00:00:11.312 +01:00 D [116] Spamfinder   Next run scheduled\n";
+    let out = karde(&["inspect", "-"], log.as_bytes());
+    let summary = text(&out.stdout);
+    assert!(
+        summary.contains("level      no        1.00        level"),
+        "{summary}"
+    );
+    assert!(
+        summary.contains("int        no        1.00        thread"),
+        "{summary}"
+    );
+    // A container log's `F` tag stays no level (#408).
+    let cri = "2026-12-09T00:00:00.1Z stdout F hello world\n2026-12-09T00:00:01.1Z stdout F second line here\n\
+2026-12-09T00:00:02.1Z stdout F third one\n";
+    let out = karde(&["inspect", "-"], cri.as_bytes());
+    assert!(
+        !text(&out.stdout).contains("level"),
+        "{}",
+        text(&out.stdout)
+    );
+}
+
+#[test]
 fn export_selects_a_schema_by_its_event_id() {
     let read = |name| -> serde_json::Value {
         serde_json::from_slice(&std::fs::read(golden(name)).unwrap()).unwrap()

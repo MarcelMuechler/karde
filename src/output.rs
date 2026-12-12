@@ -336,7 +336,7 @@ fn normalized<'a>(
             out.push((f.name.as_str(), Part::Ordered(v)));
         }
         if f.data_type == DataType::Level
-            && let Some(level) = tokens::column_level(s.trim())
+            && let Some(level) = tokens::column_level_short(s.trim())
         {
             out.push((f.name.as_str(), Part::Str(level)));
         }

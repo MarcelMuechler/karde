@@ -178,7 +178,9 @@ fn fits(ty: &DataType, value: &Value) -> bool {
         DataType::Mixed => true,
         DataType::String => matches!(value, Value::Str(_)),
         DataType::Float => matches!(kind, DataType::Float | DataType::Int),
-        DataType::Level => matches!(value, Value::Str(s) if tokens::column_level(s).is_some()),
+        DataType::Level => {
+            matches!(value, Value::Str(s) if tokens::column_level_short(s).is_some())
+        }
         ty => discriminant(ty) == discriminant(&kind),
     }
 }
@@ -205,34 +207,40 @@ pub fn infer_schema(format: Format, confidence: Confidence, records: &[Record]) 
 }
 
 /// Marks a text header's `<n>` column right before the level as the thread (#341), as Veeam
-/// writes it. Only a meaning: the name stays neutral, and a bare number column (a pid in
-/// OpenStack's `2931 INFO`) is not marked.
+/// writes it, or a `[n]` column right after the level (Reddoxx `D [144]`, #443). Only a
+/// meaning: the name stays neutral, and a bare number column (a pid in OpenStack's
+/// `2931 INFO`) is not marked.
 pub fn mark_thread(schema: &mut Schema) {
+    use crate::model::TokenKind;
     let ParserSpec::Text { columns, .. } = &schema.parser else {
         return;
     };
     let mut slot = 0;
-    let mut angle = None;
+    let mut found = None;
     for c in columns {
         slot += c.extras_before;
-        if c.token == crate::model::TokenKind::Angle && c.value == DataType::Int {
-            angle = Some(format!("field_{}", slot + 1));
+        if c.value == DataType::Int && matches!(c.token, TokenKind::Angle | TokenKind::Bracket) {
+            found = Some((format!("field_{}", slot + 1), c.token));
         }
         slot += 1 + usize::from(c.split);
     }
-    let Some(name) = angle else { return };
+    let Some((name, token)) = found else { return };
     let Some(i) = schema.fields.iter().position(|f| f.name == name) else {
         return;
     };
-    let level_next = schema
-        .fields
-        .get(i + 1)
-        .is_some_and(|f| f.data_type == DataType::Level);
+    let is_level = |at: Option<usize>| {
+        at.and_then(|j| schema.fields.get(j))
+            .is_some_and(|f| f.data_type == DataType::Level)
+    };
+    let (next_to_level, confidence) = match token {
+        TokenKind::Angle => (is_level(Some(i + 1)), 0.9),
+        _ => (is_level(i.checked_sub(1)), 0.8),
+    };
     let field = &mut schema.fields[i];
-    if level_next && field.data_type == DataType::Int && field.semantic.is_none() {
+    if next_to_level && field.data_type == DataType::Int && field.semantic.is_none() {
         field.semantic = Some(Semantic {
             meaning: "thread".into(),
-            confidence: Confidence::new(0.9).unwrap(),
+            confidence: Confidence::new(confidence).unwrap(),
         });
     }
 }
@@ -480,7 +488,7 @@ fn infer_type(values: &[&Value]) -> (DataType, Confidence) {
     // A column of `Info`/`Warning`/`Error` is a level, though each word alone is not (#334).
     let levels = values
         .iter()
-        .filter(|v| matches!(v, Value::Str(s) if tokens::column_level(s).is_some()))
+        .filter(|v| matches!(v, Value::Str(s) if tokens::column_level_short(s).is_some()))
         .count();
     if all_text && top == DataType::String && levels as f32 / kinds.len() as f32 >= TEXT_MAJORITY {
         let share = levels as f32 / kinds.len() as f32;

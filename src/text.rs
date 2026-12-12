@@ -223,7 +223,7 @@ fn wrapped(lines: &[(&str, Vec<Token>)], boundary: Boundary) -> Boundary {
     };
     let typed = |v: &str| {
         matches!(tokens::classify(v), DataType::Timestamp | DataType::Level)
-            || tokens::column_level(v).is_some()
+            || tokens::column_level_short(v).is_some()
     };
     let mut then = 0;
     while then < 2 {
@@ -287,7 +287,7 @@ fn column_boundary(lines: &[(&str, Vec<Token>)]) -> Option<Boundary> {
         // A whole column of `Info`/`Error` is a level, though such a word alone is not (#178).
         let levels = values
             .iter()
-            .filter(|v| tokens::column_level(v).is_some())
+            .filter(|v| tokens::column_level_short(v).is_some())
             .count();
         let is_typed = (ty != discriminant(&DataType::String)
             && share(n, values.len()) >= MIN_SHARE)
