@@ -219,7 +219,10 @@ fn summary(st: &Structure, counts: Counts) -> String {
         counts.structured, counts.raw
     );
     // No format fits most lines (#336): naming the first schema's format would mislead.
-    if st.mixed {
+    // One schema that does cover most lines is the file's format; the rest (a banner, foreign
+    // lines) stays raw and is counted (#445).
+    let dominant = st.mixed && st.schemas.len() == 1 && counts.structured * 2 > total;
+    if st.mixed && !dominant {
         s += "format:  mixed, no format fits most lines\n";
         s += &lines;
         for (i, schema) in st.schemas.iter().enumerate() {
@@ -238,6 +241,12 @@ fn summary(st: &Structure, counts: Counts) -> String {
         output::format_name(schema.format),
         schema.confidence.get()
     );
+    if dominant {
+        s += &format!(
+            "         covers {:.0}% of the lines, the rest stays raw\n",
+            counts.structured as f64 / total as f64 * 100.0
+        );
+    }
     if let Some(v) = schema.validation {
         s += &format!(
             "         validated on {} held-out sample lines: {:.0}% fit\n",

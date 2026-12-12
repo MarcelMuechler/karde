@@ -679,6 +679,25 @@ another free line\n{\"ts\":\"2026-12-01T09:47:11Z\",\"msg\":\"x\"}\n";
 }
 
 #[test]
+fn a_banner_does_not_make_a_clean_file_mixed() {
+    // 8 banner lines and 20 entries (#445): the entries are the format, the banner stays raw.
+    let mut log = String::from(
+        "=====\nLog has been started by user\nLogging level: [4 (AboveNormal)]\nMachineName: [HOST], CPU: [12]\nProcess: [64 bit], PID: [1]\nCulture: [de-DE]\nModule: [x.dll]. File version: [13.0.1]\nProcess start time: [28.04.2026 17:15:54], mode: [Workstation]\n",
+    );
+    for i in 1..=20 {
+        log += &format!(
+            "[28.04.2026 17:15:{i:02}.100]    <0{}>    Info (3)    Execute command {i}\n",
+            i % 9
+        );
+    }
+    let out = karde(&["inspect", "-"], log.as_bytes());
+    let summary = text(&out.stdout);
+    assert!(summary.contains("format:  text"), "{summary}");
+    assert!(summary.contains("covers 71% of the lines"), "{summary}");
+    assert!(!summary.contains("mixed"), "{summary}");
+}
+
+#[test]
 fn export_selects_a_schema_by_its_event_id() {
     let read = |name| -> serde_json::Value {
         serde_json::from_slice(&std::fs::read(golden(name)).unwrap()).unwrap()
