@@ -21,6 +21,11 @@ pub const MAX_HEADER_TOKENS: usize = 16;
 /// Share of sample lines that must agree for a structural decision.
 // ponytail: fixed threshold; calibration belongs to #63.
 const MIN_SHARE: f32 = 0.9;
+/// How much rarer than the most common marker a later marker may be and still end the header,
+/// counted in lines where it ends at a frequent position. A marker in only ~90 % of the lines puts the format score right on the detection threshold,
+/// and the lines without it would not parse (#442).
+// ponytail: fixed margin; calibration belongs to #63.
+const LATER_MARKER_MARGIN: f32 = 0.05;
 
 /// Name of the field holding the rest of the line after the header.
 pub const MESSAGE: &str = "message";
@@ -87,6 +92,12 @@ const FREQUENT_POSITION: f32 = 0.05;
 /// [`MAX_POSITIONS`] frequent positions is likely in the message (#83): it only wins when no
 /// marker has consistent positions. Without markers, the column fallback.
 pub fn find_boundary(sample: &[&str]) -> Option<Boundary> {
+    boundary_candidates(sample).into_iter().next()
+}
+
+/// All boundaries worth trying, best first: [`find_boundary`] picks the first; discovery moves
+/// on when a boundary's layout fits too few sample lines (#442).
+fn boundary_candidates(sample: &[&str]) -> Vec<Boundary> {
     let lines: Vec<(&str, Vec<Token>)> = sample
         .iter()
         .filter(|l| !l.trim().is_empty())
@@ -99,9 +110,9 @@ pub fn find_boundary(sample: &[&str]) -> Option<Boundary> {
         Kind::Sep(b'-'),
         Kind::Sep(b'|'),
     ];
-    // Latest consistent marker, latest marker at all.
-    let mut consistent: Option<(usize, Boundary)> = None;
-    let mut best = None;
+    // Candidates `(end, boundary, share)`: consistent markers, and markers at all.
+    let mut consistent = Vec::new();
+    let mut best = Vec::new();
     for kind in kinds {
         for k in 1..=MAX_HEADER_TOKENS {
             let boundary = Boundary::Marker { kind, k, then: 0 };
@@ -155,21 +166,39 @@ pub fn find_boundary(sample: &[&str]) -> Option<Boundary> {
             if kind == Kind::Colon && share(sentences, ends.len()) > 0.5 {
                 break;
             }
+            // Lines whose marker ends where the header can follow it, not elsewhere in the message.
+            let mut counts: Vec<usize> = positions.values().copied().collect();
+            counts.sort_unstable_by(|a, b| b.cmp(a));
+            let found = share(counts.iter().take(MAX_POSITIONS).sum(), lines.len());
             let (end, _) = mode(ends.into_iter()).unwrap();
-            for slot in [&mut best, &mut consistent] {
-                if slot.is_none_or(|(e, _)| end > e) {
-                    *slot = Some((end, boundary));
-                }
-                if frequent > MAX_POSITIONS {
-                    break;
-                }
+            best.push((end, boundary, found));
+            if frequent <= MAX_POSITIONS {
+                consistent.push((end, boundary, found));
             }
         }
     }
-    consistent
-        .or(best)
-        .map(|(_, b)| wrapped(&lines, b))
-        .or_else(|| column_boundary(&lines))
+    let mut out: Vec<Boundary> = Vec::new();
+    for b in [&consistent, &best].into_iter().flat_map(|g| ranked(g)) {
+        if !out.contains(&b) {
+            out.push(b);
+        }
+    }
+    let mut out: Vec<Boundary> = out.into_iter().map(|b| wrapped(&lines, b)).collect();
+    out.extend(column_boundary(&lines));
+    out
+}
+
+/// Candidates, the ones about as common as the most common first, each group latest-ending
+/// first: a rarer marker further right (`[Component]` in 90 % of the lines) is left to the
+/// message. On equal ends the first candidate stays (#78).
+fn ranked(candidates: &[(usize, Boundary, f32)]) -> Vec<Boundary> {
+    let top = candidates.iter().map(|c| c.2).fold(0.0, f32::max);
+    let mut order: Vec<usize> = (0..candidates.len()).collect();
+    order.sort_by_key(|&i| {
+        let (end, _, found) = candidates[i];
+        (found < top - LATER_MARKER_MARGIN, std::cmp::Reverse(end), i)
+    });
+    order.into_iter().map(|i| candidates[i].1).collect()
 }
 
 /// Tokens a wrapped log puts right after the marker (`web-1 | 2026-… INFO msg`, #175): up to
@@ -590,7 +619,25 @@ fn line_shape(line: &str, tokens: &[Token], values: &[Token]) -> HeaderShape {
 
 impl TextParser {
     pub fn discover(sample: &[&str]) -> Option<Self> {
-        let boundary = find_boundary(sample)?;
+        let candidates = boundary_candidates(sample);
+        let mut parsers = candidates.iter().map(|&b| Self::with_boundary(sample, b));
+        let first = parsers.next()?;
+        // The first boundary stays unless its layout leaves too many sample lines unparsed
+        // and a later one does not (#442).
+        let fits = |p: &Self| {
+            let lines = sample.iter().filter(|l| !l.trim().is_empty());
+            let (n, ok) = lines.fold((0, 0), |(n, ok), l| {
+                (n + 1, ok + p.parse(l).is_some() as usize)
+            });
+            share(ok, n) >= MIN_SHARE
+        };
+        if fits(&first) {
+            return Some(first);
+        }
+        Some(parsers.find(fits).unwrap_or(first))
+    }
+
+    fn with_boundary(sample: &[&str], boundary: Boundary) -> Self {
         let mut shapes = Vec::new();
         let mut values = Vec::new();
         let mut line_shapes = Vec::new();
@@ -606,11 +653,11 @@ impl TextParser {
         }
         let layout = Layout::discover(&shapes, &values);
         let shape = LineShape::discover(&line_shapes, layout.base.len());
-        Some(Self {
+        Self {
             boundary,
             layout,
             shape,
-        })
+        }
     }
 }
 

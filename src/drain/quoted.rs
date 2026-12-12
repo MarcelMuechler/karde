@@ -6,6 +6,8 @@ use super::is_label;
 use crate::model::DataType;
 use crate::tokens;
 
+const SUFFIXES: [char; 3] = [',', ';', '.'];
+
 pub(super) fn may_contain_quote(text: &str) -> bool {
     let bytes = text.as_bytes();
     memchr::memchr_iter(b'=', bytes).any(|index| matches!(bytes.get(index + 1), Some(b'"' | b'\'')))
@@ -27,7 +29,7 @@ fn scan(text: &str, first_word_end: usize) -> Option<(Range<usize>, usize)> {
             bytes.next();
         } else if byte == quote {
             let suffix = &text[index + 1..];
-            let after = suffix.strip_prefix([',', ';']).unwrap_or(suffix);
+            let after = suffix.strip_prefix(SUFFIXES).unwrap_or(suffix);
             let separated = after.is_empty() || after.starts_with(char::is_whitespace);
             let range = opening + 1..index;
             // A quoted request line can contain a path, duration or another typed
@@ -59,7 +61,8 @@ pub(super) fn words(message: &str) -> Vec<&str> {
 }
 
 pub(super) fn complete(word: &str) -> Option<Range<usize>> {
-    if !matches!(word.as_bytes().last(), Some(b'"' | b'\'' | b',' | b';')) {
+    let body = word.strip_suffix(SUFFIXES).unwrap_or(word);
+    if !body.ends_with(['"', '\'']) {
         return None;
     }
     let first = word.find(char::is_whitespace)?;

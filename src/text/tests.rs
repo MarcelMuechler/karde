@@ -399,3 +399,25 @@ fn ties_resolve_to_the_first_value() {
         assert_eq!(TextParser::discover(&sample).unwrap().spec(), first);
     }
 }
+
+/// A bracketed component in 90 % of the lines is no header column: the other 10 % would not
+/// parse, and the score would sit exactly on the detection threshold, so that one line more
+/// or less turns the whole file raw.
+#[test]
+fn optional_bracket_component_stays_in_the_message() {
+    let lines: Vec<String> = (0..100)
+        .map(|i| {
+            let ts = format!(
+                "[03.12.2026 22:17:{:02}.437]    <{:02}>    Info (3)",
+                i % 60,
+                i % 7
+            );
+            match i % 10 {
+                0 => format!("{ts}    CertificateValidation Remote certificate is trusted"),
+                _ => format!("{ts}    [CSafeCommandWrapper] Execute command {i}"),
+            }
+        })
+        .collect();
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    assert!(messages(&lines).iter().all(Option::is_some));
+}

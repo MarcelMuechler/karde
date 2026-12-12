@@ -1,0 +1,98 @@
+diff --git a/src/text.rs b/src/text.rs
+index 1a13046..44d1d0e 100644
+--- a/src/text.rs
++++ b/src/text.rs
+@@ -748,0 +749,27 @@ impl FormatParser for TextParser {
++        self.parse_record(line, |_, _, _| {})
++    }
++}
++
++impl TextParser {
++    #[doc(hidden)]
++    pub fn trace_header(
++        &self,
++        line: &str,
++    ) -> Option<Vec<(String, std::ops::Range<usize>, &'static str)>> {
++        let mut spans = Vec::new();
++        self.parse_record(line, |slot, value, class| {
++            let start = value.as_ptr() as usize - line.as_ptr() as usize;
++            spans.push((
++                format!("field_{}", slot + 1),
++                start..start + value.len(),
++                class,
++            ));
++        })?;
++        Some(spans)
++    }
++
++    fn parse_record(
++        &self,
++        line: &str,
++        mut trace: impl FnMut(usize, &str, &'static str),
++    ) -> Option<Record> {
+@@ -774 +801,4 @@ impl FormatParser for TextParser {
+-        let field = |slot: usize, v: &str| (format!("field_{}", slot + 1), Value::Str(v.into()));
++        let mut field = |slot: usize, v: &str, class| {
++            trace(slot, v, class);
++            (format!("field_{}", slot + 1), Value::Str(v.into()))
++        };
+@@ -786,2 +816,2 @@ impl FormatParser for TextParser {
+-                        record.push(field(slot, name));
+-                        record.push(field(slot + 1, inner));
++                        record.push(field(slot, name, "split"));
++                        record.push(field(slot + 1, inner, "split"));
+@@ -789 +819 @@ impl FormatParser for TextParser {
+-                    None => record.push(field(slot, value)),
++                    None => record.push(field(slot, value, "split_fallback")),
+@@ -791 +821,5 @@ impl FormatParser for TextParser {
+-                _ => record.push(field(slot, value)),
++                Target::Extra { .. } => record.push(field(slot, value, "extra")),
++                Target::Base(i) if self.layout.optional[i] => {
++                    record.push(field(slot, value, "optional"))
++                }
++                Target::Base(_) => record.push(field(slot, value, "base")),
+diff --git a/examples/header_trace.rs b/examples/header_trace.rs
+new file mode 100644
+index 0000000..5d9ecd5
+--- /dev/null
++++ b/examples/header_trace.rs
+@@ -0,0 +1,39 @@
++//! Run with the instrumented copy of TextParser in text-trace.patch.
++
++use std::{io, path::Path};
++
++use karde::{discover, input::Input, model::Value, text::TextParser};
++
++fn main() -> io::Result<()> {
++    for path in std::env::args().skip(1) {
++        let input = Input::open(Path::new(&path))?;
++        let (structure, events) = discover::discover(input)?;
++        let parsers: Vec<_> = structure
++            .schemas
++            .iter()
++            .map(|schema| TextParser::from_spec(&schema.parser))
++            .collect();
++        for item in events {
++            let (lines, event) = item?;
++            let Some(id) = event.schema else { continue };
++            let Some(parser) = &parsers[id] else { continue };
++            let line = &lines[0];
++            let message = line.text().expect("capture lines are UTF-8");
++            let schema = &structure.schemas[id];
++            for (name, span, class) in parser.trace_header(message).expect("parsed as text") {
++                let position = schema.fields.iter().position(|f| f.name == name).unwrap();
++                let value = &message[span.clone()];
++                assert_eq!(
++                    event.values[position].as_ref(),
++                    Some(&Value::Str(value.into())),
++                    "field retained after schema fit"
++                );
++                let start = line.span.offset + span.start as u64;
++                let end = line.span.offset + span.end as u64;
++                let confidence = schema.fields[position].extraction.get();
++                println!("{}\t{start}\t{end}\t{class}\t{confidence}", line.span.line);
++            }
++        }
++    }
++    Ok(())
++}

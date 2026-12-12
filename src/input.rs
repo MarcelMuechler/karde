@@ -346,7 +346,7 @@ fn encoding_ready(head: &[u8], rereadable: bool) -> bool {
             && memchr::memrchr(b'\n', head).is_some_and(|newline| {
                 head.len() >= 8
                     // Blank lines alone are lines too; a writer may pause after them (#378).
-                    || head.iter().all(|&b| matches!(b, b'\n' | b'\r'))
+                    || head.iter().all(u8::is_ascii_whitespace)
                     || (!head.contains(&0)
                         && str::from_utf8(head)
                             .or_else(|_| str::from_utf8(&head[..newline]))
@@ -676,6 +676,7 @@ mod tests {
 
         for (contents, expected) in [
             (&b"a=1 b=x\n"[..], Encoding::Utf8),
+            (b" \t\r\n", Encoding::Utf8),
             (b"a=caf\xe9\t1\n", Encoding::Latin1),
             (b"\xff\xfea\0\n\0", Encoding::Utf16Le),
         ] {
