@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::io::{self, Write};
 
 use super::{Args, Progress, open, read_profile, unmined};
-use karde::discover::Explanation;
+use karde::discover::Events;
 use karde::model::{Compression, Format, Schema, Structure};
 use karde::output::{self, Counts};
 
@@ -47,7 +47,7 @@ pub(super) fn inspect(args: &Args) -> io::Result<()> {
         write!(
             out,
             "{}",
-            explain(&structure, events.explanation(), args.profile.is_some())
+            explain(&structure, &events, args.profile.is_some())
         )?;
         if !reasons.is_empty() {
             writeln!(out, "\nwhy lines stayed raw:")?;
@@ -69,7 +69,8 @@ pub(super) fn inspect(args: &Args) -> io::Result<()> {
     Ok(())
 }
 
-fn explain(st: &Structure, e: &Explanation, from_profile: bool) -> String {
+fn explain(st: &Structure, events: &Events, from_profile: bool) -> String {
+    let e = events.explanation();
     let mut s = String::from("\nwhy this format:\n");
     if from_profile {
         return s + "  taken from the profile, not discovered\n";
@@ -87,6 +88,13 @@ fn explain(st: &Structure, e: &Explanation, from_profile: bool) -> String {
         s += "  a known format needs >= 0.90 and a lead of 0.10 over the next; otherwise the header\n";
         s += "  structure of a text log is discovered; below 0.90 everything stays raw\n";
     }
+    for v in events.rejected_text() {
+        s += &format!(
+            "  rejected text header: {:.2}% fit on {} held-out lines (requires at least 90%)\n",
+            v.fit.get() * 100.0,
+            v.lines
+        );
+    }
     if e.excluded > 0 {
         s += &format!(
             "  {} sample lines left out: invalid in the encoding or over the analysis limit (kept raw)\n",
@@ -103,7 +111,7 @@ fn explain(st: &Structure, e: &Explanation, from_profile: bool) -> String {
             v.lines
         );
     }
-    if st.schemas.is_empty() {
+    if st.schemas.is_empty() && events.rejected_text().is_empty() {
         let text = e.scores.iter().any(|(f, _)| *f == Format::Text);
         s += match text {
             true => "  the discovered text structure fits too few lines: all lines stay raw\n",

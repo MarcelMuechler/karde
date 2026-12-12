@@ -88,8 +88,7 @@ const HOLDOUT_BLOCK: usize = 50;
 ///   fit its type. Text formats name fields by position, so this needs the same field names in
 ///   both schemas.
 ///
-/// The schema is not discarded on a bad fit: it was derived from the whole sample, and every
-/// line that does not fit it becomes a raw event anyway.
+/// Validation records the fit. Discovery uses it to reject unreliable text headers (#451).
 pub fn validate(sample: &[&str], schema: &mut Schema) {
     // Columns named by a directive (#162) are read, not derived: only the records are checked.
     let directive = match &schema.parser {

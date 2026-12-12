@@ -943,3 +943,17 @@ more text
     }
     assert!(!report.contains("secret"), "{report}");
 }
+
+#[test]
+fn inspect_explains_rejected_text_headers() {
+    let data = "[worker] action\nunrelated\n".repeat(2) + &"[worker] action\n".repeat(16);
+    let out = karde(&["inspect", "-", "--explain"], data.as_bytes());
+    assert!(out.status.success());
+    let summary = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        summary.contains("rejected text header: 80.00% fit on 10 held-out lines"),
+        "{summary}"
+    );
+    assert!(summary.contains("all lines kept raw"));
+    assert!(!summary.contains("why these fields"));
+}

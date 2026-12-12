@@ -11,7 +11,7 @@ use crate::drain::Drain;
 use crate::format;
 use crate::input::Input;
 use crate::lines::RawLine;
-use crate::model::{DataType, Event, Format, Span, Structure, Template, Value};
+use crate::model::{DataType, Event, Format, Span, Structure, Template, Validation, Value};
 use crate::records::{Grouper, MAX_RECORD_BYTES, MAX_RECORD_LINES, Step, Syntax};
 use crate::{text, tokens};
 
@@ -73,6 +73,7 @@ pub struct Events {
     block_bytes: usize,
     ready: VecDeque<io::Result<(Vec<RawLine>, Event)>>,
     explanation: Explanation,
+    rejected_text: Vec<Validation>,
     /// Joins pretty-printed JSON records (#182); `record` holds the lines of the open one.
     grouper: Option<Grouper>,
     initial_grouper: Option<Grouper>,
@@ -109,6 +110,7 @@ impl Events {
         lines: Box<dyn Iterator<Item = io::Result<InputItem>>>,
         grouper: Option<Grouper>,
         explanation: Explanation,
+        rejected_text: Vec<Validation>,
     ) -> Self {
         let mut events = Self {
             lines,
@@ -120,6 +122,7 @@ impl Events {
             block_bytes: 0,
             ready: VecDeque::new(),
             explanation,
+            rejected_text,
             grouper,
             initial_grouper: grouper,
             pending_json_group: false,
@@ -223,6 +226,11 @@ impl Events {
 
     pub fn explanation(&self) -> &Explanation {
         &self.explanation
+    }
+
+    /// Text headers discarded because their held-out fit was below the detection bar.
+    pub fn rejected_text(&self) -> &[Validation] {
+        &self.rejected_text
     }
 
     /// Resolves the pending block: merged into `last` with enough evidence, else raw events.

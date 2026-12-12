@@ -22,6 +22,9 @@ use crate::model::{Confidence, Event, Format, ParserSpec, Schema, Span, Structur
 use crate::records::{self, Grouper, MAX_RECORD_BYTES, MAX_RECORD_LINES, Step, Syntax};
 use crate::sample::Sampled;
 
+// With fewer checks, even one outlier exceeds the entire 10% error allowance.
+const MIN_TEXT_CHECKS: usize = 10;
+
 /// Discovers the structure from a bounded sample, then streams all lines as [`Events`].
 ///
 /// Without a detected format the structure has no schema and every event is raw; templates are
@@ -78,6 +81,8 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
             .find_map(|(id, d)| d.parser.parse(text).map(|record| (id, record)))
     };
     let mut schemas = Vec::new();
+    let mut rejected = Vec::new();
+    let mut rejected_text = Vec::new();
     for (i, d) in detections.iter().enumerate() {
         let spec = d.parser.spec();
         let declared;
@@ -107,10 +112,28 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
             }
         }
         let schema = infer_schema(d, spec, &records, &check);
-        if i == 0 {
+        // A text header has no fixed syntax to back it up if it cannot be
+        // learned independently. Known formats can simply have new keys (#451).
+        if schema.format == Format::Text
+            && let Some(v) = schema.validation
+            && v.lines >= MIN_TEXT_CHECKS
+            && v.fit.get() < format::MIN_SCORE
+        {
+            rejected.push(i);
+            rejected_text.push(v);
+            continue;
+        }
+        if schemas.is_empty() {
             explanation.fields = format::evidence(&schema, &records);
         }
         schemas.push(schema);
+    }
+    // Keep ownership fixed during validation, then compact parser and schema IDs together.
+    if rejected.first() == Some(&0) {
+        mixed = !schemas.is_empty();
+    }
+    for i in rejected.into_iter().rev() {
+        detections.remove(i);
     }
     if let [primary] = schemas.as_slice() {
         let layouts = format::csv::additional_w3c_layouts(
@@ -141,7 +164,7 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
         .map(|(parser, schema)| EventParser::new(parser, schema))
         .collect();
     let lines = Box::new(sampled.lines().map(|line| line.map(InputItem::Line)));
-    let events = Events::new(parsers, lines, grouper, explanation);
+    let events = Events::new(parsers, lines, grouper, explanation, rejected_text);
     Ok((structure, events))
 }
 
@@ -237,7 +260,7 @@ fn profile_events(
             .chain(lines)
             .map(|line| line.map(InputItem::Line)),
     );
-    let events = Events::new(parsers, lines, grouper, Explanation::default());
+    let events = Events::new(parsers, lines, grouper, Explanation::default(), Vec::new());
     Ok((structure, events))
 }
 

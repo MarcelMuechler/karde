@@ -57,6 +57,11 @@ comes from with `"source"` — another key (rename), a list of keys with `"join"
 with `"split": " ", "part": 1` (split). Karde applies these corrections when parsing with the
 profile. Export notes identify corrections that the consuming tool needs to apply.
 
+For inferred text headers, discovery checks whether a header learned from half the sample
+also fits the other half. With at least ten held-out lines, a fit below 90% discards the
+candidate. On smaller samples the check only lowers confidence. `inspect --explain` reports
+discarded headers. Known formats and explicitly supplied profiles are unaffected.
+
 ## Installation
 
 ```
