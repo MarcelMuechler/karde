@@ -969,3 +969,17 @@ fn follows_only_regular_uncompressed_files() {
     assert_eq!(err.kind(), io::ErrorKind::Unsupported);
     std::fs::remove_file(&path).unwrap();
 }
+
+#[test]
+fn colored_stack_frames_are_strong_evidence() {
+    // Nest/pino print `ESC[90m    at f (file:1:1)ESC[39m` (#447).
+    assert_eq!(
+        evidence("\x1b[90m    at abortIncoming (node:_http_server:1:1)\x1b[39m"),
+        Evidence::Strong
+    );
+    // A colored line that is not indented is as weak as without color.
+    assert_eq!(
+        evidence("\x1b[90mat least one worker\x1b[39m"),
+        Evidence::None
+    );
+}

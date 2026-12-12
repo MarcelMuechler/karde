@@ -138,6 +138,20 @@ pub fn column_level(t: &str) -> Option<&'static str> {
     level(t).or_else(|| level(&t.to_ascii_uppercase()))
 }
 
+/// [`column_level`] plus the one-letter levels of Reddoxx, Android logcat and Chromium-style
+/// logs (`D`, `I`, `W`, `E`, `T`, `V`, #443). Only for values of a whole column: a lone letter
+/// is no evidence. `F` is left out, it is the line tag of container logs (`stdout F`, #408).
+pub fn column_level_short(t: &str) -> Option<&'static str> {
+    column_level(t).or(match t {
+        "D" => Some("debug"),
+        "I" => Some("info"),
+        "W" => Some("warning"),
+        "E" => Some("error"),
+        "T" | "V" => Some("trace"),
+        _ => None,
+    })
+}
+
 fn is_level(t: &str) -> bool {
     level(t).is_some()
 }
