@@ -144,6 +144,13 @@ message recovery and available group or parameter annotations. The
 [message-miner comparison](experiments/306/README.md) uses common inputs to compare Karde
 with the reference implementations of Drain, Drain3, Spell, Brain and Logram.
 
+## Private logs (not redistributable)
+
+Logs that must not be published live under `benchmarks/data/private/` (git-ignored, like all of
+`benchmarks/data`). `python3 -I benchmarks/survey-private.py` runs `karde inspect` on every file
+there and writes `survey.tsv` (per file) next to them; stdout is a per-group summary with no paths,
+safe to quote in issues. It reports coverage only; it is not a scored holdout (see #304).
+
 ## Performance
 
 ```
