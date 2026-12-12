@@ -197,6 +197,9 @@ fn templates(st: &Structure) -> String {
     s
 }
 
+/// The score a format needs to be detected (`format::MIN_SCORE`).
+const DETECTION_BAR: f32 = 0.9;
+
 fn summary(st: &Structure, counts: Counts) -> String {
     let compression = match st.source.compression {
         Compression::None => "",
@@ -221,7 +224,15 @@ fn summary(st: &Structure, counts: Counts) -> String {
     // No format fits most lines (#336): naming the first schema's format would mislead.
     // One schema that does cover most lines is the file's format; the rest (a banner, foreign
     // lines) stays raw and is counted (#445).
-    let dominant = st.mixed && st.schemas.len() == 1 && counts.structured * 2 > total;
+    // Only a schema that itself passes the detection bar: one with confidence 0.00 and 0 % fit
+    // on its sample must not be named the file's format.
+    let dominant = st.mixed
+        && st.schemas.len() == 1
+        && counts.structured * 2 > total
+        && schema.confidence.get() >= DETECTION_BAR
+        && schema
+            .validation
+            .is_none_or(|v| v.fit.get() >= DETECTION_BAR);
     if st.mixed && !dominant {
         s += "format:  mixed, no format fits most lines\n";
         s += &lines;
