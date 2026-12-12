@@ -50,6 +50,10 @@ const LITERAL_SIMILARITY: f32 = 0.75;
 /// From this many templates in a group on, its words evidently vary (`open file foo`, `open file
 /// bar`, …) and only [`SIMILARITY`] counts, so a variable word cannot use up the template limit.
 const VARYING: usize = 10;
+/// From this many templates in a group on, the group is saturated: a message there that differs
+/// in one literal word from a template with many parameters starts yet another template (`Send:
+/// <*> <word> <*> <*>`, thousands of times). Parameter positions then count as matching.
+const SATURATED: usize = 100;
 /// Share of parameter values that must agree on a specific type (as for fields).
 const TYPE_MAJORITY: f32 = 0.9;
 
@@ -497,7 +501,7 @@ impl Cluster {
     /// Share of positions that match structurally (equal literal, or same key); and the
     /// parameter count (Drain prefers the more general template on ties).
     /// With `strict`, templates whose literal words differ too much have similarity 0.
-    fn similarity(&self, units: &[Unit], strict: bool) -> (f32, usize) {
+    fn similarity(&self, units: &[Unit], strict: bool, saturated: bool) -> (f32, usize) {
         let (mut equal, mut params, mut differing) = (0, 0, 0);
         for (slot, unit) in self.slots.iter().zip(units) {
             let slot = slot.borrowed();
@@ -520,6 +524,7 @@ impl Cluster {
         if strict && (equal as f32) < LITERAL_SIMILARITY * (equal + differing) as f32 {
             return (0.0, params);
         }
+        let equal = equal + if saturated { params } else { 0 };
         (equal as f32 / self.slots.len().max(1) as f32, params)
     }
 
@@ -602,7 +607,9 @@ impl Group {
         let Some(index) = &self.index else {
             return Cow::Borrowed(&self.ids);
         };
-        if PREFIX as f32 / units.len() as f32 >= SIMILARITY
+        // A saturated group matches by parameters, too: the literal index cannot find those.
+        if self.ids.len() >= SATURATED
+            || PREFIX as f32 / units.len() as f32 >= SIMILARITY
             || !units.iter().skip(PREFIX).any(literal)
         {
             return Cow::Borrowed(&self.ids);
@@ -696,10 +703,11 @@ impl Drain {
         let candidates = existing.map(|g| g.candidates(&units));
         let group = candidates.as_deref().unwrap_or_default();
         let strict = existing.is_none_or(|g| g.ids.len() < VARYING);
+        let saturated = existing.is_some_and(|g| g.ids.len() >= SATURATED);
         let best = group
             .iter()
             .filter(|&&id| self.clusters[id].endpoint_families_fit(&units))
-            .map(|&id| (id, self.clusters[id].similarity(&units, strict)))
+            .map(|&id| (id, self.clusters[id].similarity(&units, strict, saturated)))
             .max_by(|a, b| a.1.0.total_cmp(&b.1.0).then(a.1.1.cmp(&b.1.1)))
             .filter(|(_, (sim, _))| *sim >= SIMILARITY || units.is_empty())
             .map(|(id, _)| id)
