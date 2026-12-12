@@ -18,7 +18,7 @@ pub use follow::{follow, follow_by_name};
 use crate::format::{self, Detection, FieldEvidence, FormatParser, Record, mysql_slow};
 use crate::input::Input;
 use crate::lines::{DEFAULT_MAX_LINE_LEN, Lines, RawLine};
-use crate::model::{Confidence, Event, Format, ParserSpec, Schema, Span, Structure};
+use crate::model::{Confidence, Event, Format, ParserSpec, Schema, Span, Structure, Validation};
 use crate::records::{self, Grouper, MAX_RECORD_BYTES, MAX_RECORD_LINES, Step, Syntax};
 use crate::sample::Sampled;
 
@@ -33,6 +33,42 @@ const MIN_TEXT_CHECKS: usize = 10;
 /// Templates are mined while streaming; take them from [`Events::templates`] at the end.
 pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
     let sampled = Sampled::take(input)?;
+    let (preview, detections, grouper) = analyze(&sampled);
+    let structure = preview.structure;
+    let parsers = detections
+        .into_iter()
+        .zip(structure.schemas.iter().cloned())
+        .map(|(d, schema)| EventParser::new(d.parser, schema))
+        .collect();
+    let lines = Box::new(sampled.lines().map(|line| line.map(InputItem::Line)));
+    let events = Events::new(
+        parsers,
+        lines,
+        grouper,
+        preview.explanation,
+        preview.rejected_text,
+    );
+    Ok((structure, events))
+}
+
+/// A discovery sample without a full event scan or template mining.
+pub struct Preview {
+    pub structure: Structure,
+    pub explanation: Explanation,
+    pub rejected_text: Vec<Validation>,
+    /// Physical lines in the sample, including excluded lines.
+    pub lines: usize,
+    /// Lines sampled outside the initial contiguous prefix.
+    pub additional_lines: usize,
+}
+
+/// Infer candidate schemas only. Caps decompressed reads per region, so a line
+/// crossing the byte limit can be absent even when full discovery would see it.
+pub fn preview(input: Input) -> io::Result<Preview> {
+    Ok(analyze(&Sampled::preview(input)?).0)
+}
+
+fn analyze(sampled: &Sampled) -> (Preview, Vec<Detection>, Option<Grouper>) {
     let lines: Vec<&str> = sampled.sample.iter().map(String::as_str).collect();
     // Pretty-printed JSON and XML (#182, #149): records instead of lines, if they are JSON or
     // XML records indeed (a syslog `<34>` line only looks like markup).
@@ -153,19 +189,19 @@ pub fn discover(input: Input) -> io::Result<(Structure, Events)> {
     }
     let structure = Structure {
         source: sampled.source.clone(),
-        schemas: schemas.clone(),
+        schemas,
         templates: Vec::new(),
         mixed,
     };
-    let parsers = detections
-        .into_iter()
-        .map(|d| d.parser)
-        .zip(schemas)
-        .map(|(parser, schema)| EventParser::new(parser, schema))
-        .collect();
-    let lines = Box::new(sampled.lines().map(|line| line.map(InputItem::Line)));
-    let events = Events::new(parsers, lines, grouper, explanation, rejected_text);
-    Ok((structure, events))
+    let lines = sampled.sample.len() + sampled.excluded;
+    let preview = Preview {
+        structure,
+        explanation,
+        rejected_text,
+        lines,
+        additional_lines: lines - sampled.head().len(),
+    };
+    (preview, detections, grouper)
 }
 
 fn infer_schema(d: &Detection, spec: ParserSpec, records: &[Record], check: &[&str]) -> Schema {

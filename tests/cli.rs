@@ -957,3 +957,72 @@ fn inspect_explains_rejected_text_headers() {
     assert!(summary.contains("all lines kept raw"));
     assert!(!summary.contains("why these fields"));
 }
+
+#[test]
+fn quick_inspect_shows_sample_evidence_without_event_totals() {
+    let data = b"{\"message\":\"started\"}\n{\"message\":\"done\"}\n";
+    let out = karde(&["inspect", "-", "--quick", "--explain"], data);
+    assert!(out.status.success());
+    let summary = text(&out.stdout);
+    for expected in [
+        "2 sampled lines",
+        "schema 0: jsonl",
+        "sample confidence",
+        "message",
+        "why these fields",
+    ] {
+        assert!(summary.contains(expected), "{summary}");
+    }
+    for absent in ["lines:   ", "templates:", "why lines stayed raw"] {
+        assert!(!summary.contains(absent), "{summary}");
+    }
+    let empty = karde(&["inspect", "-", "--quick"], b"");
+    assert!(empty.status.success());
+    assert!(text(&empty.stdout).contains("not detected in sample"));
+    for args in [
+        &["inspect", "-", "--quick", "--profile", "missing"][..],
+        &["parse", "-", "--quick"],
+    ] {
+        assert_eq!(karde(args, b"").status.code(), Some(2));
+    }
+}
+
+#[test]
+fn quick_inspect_finishes_before_the_pipe_closes() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_karde"))
+        .args(["inspect", "-", "--quick"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut pipe = child.stdin.take().unwrap();
+    pipe.write_all(&b"a=42\n".repeat(karde::sample::SAMPLE_LINES))
+        .unwrap();
+    let output = wait_for_test_child(child);
+    drop(pipe);
+    assert!(output.status.success());
+    assert!(text(&output.stdout).contains("10000 sampled lines"));
+}
+
+#[test]
+fn quick_inspect_samples_later_regions_only_when_seekable() {
+    let path = std::env::temp_dir().join(format!("karde-quick-{}.log", std::process::id()));
+    let data = "a=42 c=7\n".repeat(15000) + &"{\"b\":42}\n".repeat(5000);
+    std::fs::write(&path, &data).unwrap();
+    let regular = karde(&["inspect", path.to_str().unwrap(), "--quick"], b"");
+    std::fs::remove_file(path).unwrap();
+    assert!(regular.status.success());
+    let summary = text(&regular.stdout);
+    assert!(
+        summary.contains("logfmt") && summary.contains("jsonl"),
+        "{summary}"
+    );
+
+    let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    gzip.write_all(data.as_bytes()).unwrap();
+    let compressed = karde(&["inspect", "-", "--quick"], &gzip.finish().unwrap());
+    assert!(compressed.status.success());
+    let summary = text(&compressed.stdout);
+    assert!(summary.contains("gzip") && summary.contains("10000 from start"));
+    assert!(summary.contains("logfmt") && !summary.contains("jsonl"));
+}

@@ -49,6 +49,17 @@ enum SampleLine {
 #[derive(Clone, Copy)]
 struct Budget(usize, usize);
 
+// Full discovery needs whole lines for replay. A preview stops even in the middle
+// of a long line. One extra byte distinguishes an unterminated line at the budget
+// from a prefix cut short by Take.
+fn read_limit(budget: Budget, preview: bool) -> u64 {
+    if preview {
+        budget.1 as u64 + 1
+    } else {
+        u64::MAX
+    }
+}
+
 /// Reads lines until the budget is used up. Returns whether the input ended first, and how many
 /// of the lines in `out` are within the budget: a line that would exceed it is still read (it
 /// must be replayed), but not sampled.
@@ -56,6 +67,7 @@ fn fill(
     lines: &mut impl Iterator<Item = io::Result<RawLine>>,
     Budget(max_lines, max_bytes): Budget,
     out: &mut Vec<RawLine>,
+    limit: u64,
 ) -> io::Result<(bool, usize)> {
     let mut bytes = 0;
     for _ in 0..max_lines {
@@ -63,6 +75,11 @@ fn fill(
             return Ok((true, out.len()));
         };
         let line = line?;
+        // The span excludes line endings. A line reaching the limit without
+        // a terminator may be incomplete and must never shape the preview.
+        if line.span.offset + line.span.len >= limit {
+            return Ok((false, out.len()));
+        }
         bytes += line.bytes.len();
         out.push(line);
         if bytes > max_bytes {
@@ -96,17 +113,31 @@ fn add(lines: &[RawLine], sample: &mut Vec<String>, positions: &mut Vec<SampleLi
 }
 
 impl Sampled {
-    pub fn take(mut input: Input) -> io::Result<Self> {
+    pub fn take(input: Input) -> io::Result<Self> {
+        Self::collect(input, false)
+    }
+
+    pub(crate) fn preview(input: Input) -> io::Result<Self> {
+        Self::collect(input, true)
+    }
+
+    fn collect(mut input: Input, preview: bool) -> io::Result<Self> {
         let source = input.source.clone();
         let sample_file = input.sample_file.take();
         let encoding = input.encoding;
         let regions = if sample_file.is_some() { REGIONS } else { 1 };
         let budget = Budget(SAMPLE_LINES / regions, SAMPLE_BYTES / regions);
 
-        let mut rest =
-            Lines::new(input.into_reader(), DEFAULT_MAX_LINE_LEN).with_encoding(encoding);
+        let reader = input.into_reader();
+        let limit = read_limit(budget, preview);
+        let reader: Box<dyn BufRead> = if preview {
+            Box::new(reader.take(limit))
+        } else {
+            reader
+        };
+        let mut rest = Lines::new(reader, DEFAULT_MAX_LINE_LEN).with_encoding(encoding);
         let mut head = Vec::new();
-        let (ended, within) = fill(&mut rest, budget, &mut head)?;
+        let (ended, within) = fill(&mut rest, budget, &mut head, limit)?;
         let mut sample_ended = ended;
         let mut sample = Vec::new();
         let mut sample_lines = Vec::new();
@@ -120,13 +151,20 @@ impl Sampled {
             // The head's byte length estimates how long a region is, so the last region can
             // end at the end of the file.
             let mut start = head.last().map_or(0, |l| l.span.offset + l.span.len);
-            let last_start = size.saturating_sub(start);
+            // A byte-limited preview can stop part way through its first line.
+            // Use the entire window for the estimate even if no line was retained.
+            let window = if preview && head.len() < budget.0 {
+                limit
+            } else {
+                start
+            };
+            let last_start = size.saturating_sub(window);
             for k in 1..regions as u64 {
                 start = start.max(last_start * k / (regions as u64 - 1));
                 if encoding.is_utf16() {
                     start &= !1; // regions start on a code unit
                 }
-                let (region, ended) = sample_region(&mut file, start, budget, encoding)?;
+                let (region, ended) = sample_region(&mut file, start, budget, encoding, limit)?;
                 sample_ended = ended;
                 sample_lines.push(SampleLine::Unavailable); // A record cannot span separate regions.
                 excluded += add(&region, &mut sample, &mut sample_lines);
@@ -195,6 +233,7 @@ fn sample_region(
     start: u64,
     budget: Budget,
     encoding: Encoding,
+    limit: u64,
 ) -> io::Result<(Vec<RawLine>, bool)> {
     let newline: &[u8] = match encoding {
         Encoding::Utf16Le => b"\n\0",
@@ -215,12 +254,13 @@ fn sample_region(
         None => start == 0,
     };
     file.seek(SeekFrom::Start(start))?;
-    let mut lines = Lines::new(BufReader::new(file), DEFAULT_MAX_LINE_LEN).with_encoding(encoding);
+    let mut lines =
+        Lines::new(BufReader::new(file).take(limit), DEFAULT_MAX_LINE_LEN).with_encoding(encoding);
     if !at_boundary {
         lines.next().transpose()?;
     }
     let mut region = Vec::new();
-    let (ended, within) = fill(&mut lines, budget, &mut region)?;
+    let (ended, within) = fill(&mut lines, budget, &mut region, limit)?;
     // Regions are only sampled, not replayed: a line over the budget is just dropped.
     region.truncate(within);
     for line in &mut region {
@@ -234,6 +274,34 @@ fn sample_region(
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn preview_stops_inside_an_oversized_line() {
+        let input = Input::from_reader("pipe", std::io::repeat(b'x').take(2 * SAMPLE_BYTES as u64))
+            .unwrap();
+        let sample = Sampled::preview(input).unwrap();
+        assert!(sample.sample.is_empty());
+        assert!(!sample.sample_ended());
+    }
+
+    #[test]
+    fn preview_never_infers_from_a_cut_line() {
+        for (data, expected) in [
+            ("a\nbb", vec!["a", "bb"]),
+            ("a\nbb\n", vec!["a", "bb"]),
+            ("a\nbbbbbb", vec!["a"]),
+        ] {
+            let budget = Budget(10, 4);
+            let limit = read_limit(budget, true);
+            let mut lines = Lines::new(data.as_bytes().take(limit), DEFAULT_MAX_LINE_LEN);
+            let mut out = Vec::new();
+            fill(&mut lines, budget, &mut out, limit).unwrap();
+            assert_eq!(
+                out.iter().map(|l| l.text().unwrap()).collect::<Vec<_>>(),
+                expected
+            );
+        }
+    }
 
     fn numbered(n: usize) -> String {
         (0..n).map(|i| format!("line {i}\n")).collect()
@@ -356,7 +424,7 @@ mod tests {
             ] {
                 let mut file = File::open(&path).unwrap();
                 let (region, _) =
-                    sample_region(&mut file, offset, Budget(10, 100), encoding).unwrap();
+                    sample_region(&mut file, offset, Budget(10, 100), encoding, u64::MAX).unwrap();
                 assert_eq!(region[0].text(), Some(expected), "{encoding:?} at {offset}");
             }
         }
@@ -368,10 +436,10 @@ mod tests {
         let data = "123456789\n".repeat(10);
         let mut lines = Lines::new(data.as_bytes(), DEFAULT_MAX_LINE_LEN);
         let mut out = Vec::new();
-        let (ended, within) = fill(&mut lines, Budget(100, 25), &mut out).unwrap();
+        let (ended, within) = fill(&mut lines, Budget(100, 25), &mut out, u64::MAX).unwrap();
         // 9 bytes per line: the third line would make 27 > 25; it is read for replay only.
         assert_eq!((ended, within, out.len()), (false, 2, 3));
-        let (ended, within) = fill(&mut lines, Budget(100, 1000), &mut out).unwrap();
+        let (ended, within) = fill(&mut lines, Budget(100, 1000), &mut out, u64::MAX).unwrap();
         assert_eq!((ended, within, out.len()), (true, 10, 10));
     }
 }

@@ -4,14 +4,33 @@ use std::collections::BTreeMap;
 use std::io::{self, Write};
 
 use super::{Args, Progress, open, read_profile, unmined};
-use karde::discover::Events;
-use karde::model::{Compression, Format, Schema, Structure};
+use karde::discover::{Explanation, Preview, preview};
+use karde::model::{Compression, Format, Schema, Structure, Validation};
 use karde::output::{self, Counts};
 
 /// Templates listed by `inspect`.
 const TOP_TEMPLATES: usize = 10;
 
 pub(super) fn inspect(args: &Args) -> io::Result<()> {
+    if args.quick {
+        let (input, _) = super::open_input(args, None)?;
+        let sample = preview(input)?;
+        let mut out = io::stdout().lock();
+        write!(out, "{}", quick_summary(&sample))?;
+        if args.explain {
+            write!(
+                out,
+                "{}",
+                explain(
+                    &sample.structure,
+                    &sample.explanation,
+                    &sample.rejected_text,
+                    false
+                )
+            )?;
+        }
+        return Ok(());
+    }
     let profile = args.profile.map(read_profile).transpose()?;
     let (mut structure, mut events, _) = open(args, None, profile)?;
     let mut progress = Progress::new(&structure);
@@ -47,7 +66,12 @@ pub(super) fn inspect(args: &Args) -> io::Result<()> {
         write!(
             out,
             "{}",
-            explain(&structure, &events, args.profile.is_some())
+            explain(
+                &structure,
+                events.explanation(),
+                events.rejected_text(),
+                args.profile.is_some()
+            )
         )?;
         if !reasons.is_empty() {
             writeln!(out, "\nwhy lines stayed raw:")?;
@@ -69,8 +93,7 @@ pub(super) fn inspect(args: &Args) -> io::Result<()> {
     Ok(())
 }
 
-fn explain(st: &Structure, events: &Events, from_profile: bool) -> String {
-    let e = events.explanation();
+fn explain(st: &Structure, e: &Explanation, rejected: &[Validation], from_profile: bool) -> String {
     let mut s = String::from("\nwhy this format:\n");
     if from_profile {
         return s + "  taken from the profile, not discovered\n";
@@ -86,9 +109,9 @@ fn explain(st: &Structure, events: &Events, from_profile: bool) -> String {
             scores.join(", ")
         );
         s += "  a known format needs >= 0.90 and a lead of 0.10 over the next; otherwise the header\n";
-        s += "  structure of a text log is discovered; below 0.90 everything stays raw\n";
+        s += "  structure of a text log is discovered; each candidate needs a score of at least 0.90\n";
     }
-    for v in events.rejected_text() {
+    for v in rejected {
         s += &format!(
             "  rejected text header: {:.2}% fit on {} held-out lines (requires at least 90%)\n",
             v.fit.get() * 100.0,
@@ -111,11 +134,11 @@ fn explain(st: &Structure, events: &Events, from_profile: bool) -> String {
             v.lines
         );
     }
-    if st.schemas.is_empty() && events.rejected_text().is_empty() {
+    if st.schemas.is_empty() && rejected.is_empty() {
         let text = e.scores.iter().any(|(f, _)| *f == Format::Text);
         s += match text {
-            true => "  the discovered text structure fits too few lines: all lines stay raw\n",
-            false => "  no text header structure found either: all lines stay raw\n",
+            true => "  the discovered text structure fits too few sample lines\n",
+            false => "  no text header structure found in the sample\n",
         };
     }
     if e.fields.is_empty() {
@@ -208,16 +231,45 @@ fn templates(st: &Structure) -> String {
 /// The score a format needs to be detected (`format::MIN_SCORE`).
 const DETECTION_BAR: f32 = 0.9;
 
-fn summary(st: &Structure, counts: Counts) -> String {
+fn source(st: &Structure) -> String {
     let compression = match st.source.compression {
         Compression::None => "",
         Compression::Gzip => ", gzip",
         Compression::Zstd => ", zstd",
     };
-    let mut s = format!(
+    format!(
         "source:  {} ({}{compression})\n",
         st.source.name, st.source.encoding
+    )
+}
+
+fn quick_summary(sample: &Preview) -> String {
+    let st = &sample.structure;
+    let mut s = source(st);
+    s += &format!(
+        "preview: {} sampled lines ({} from start, {} from later regions, {} excluded)\n",
+        sample.lines,
+        sample.lines - sample.additional_lines,
+        sample.additional_lines,
+        sample.explanation.excluded
     );
+    s += "         Sample only. Other layouts may be missed. Run inspect without --quick for counts and templates.\n";
+    if st.schemas.is_empty() {
+        s += "format:  not detected in sample\n";
+    }
+    for (i, schema) in st.schemas.iter().enumerate() {
+        s += &format!(
+            "\nschema {i}: {} (sample confidence {:.2})\n",
+            output::format_name(schema.format),
+            schema.confidence.get()
+        );
+        s += &fields(schema);
+    }
+    s
+}
+
+fn summary(st: &Structure, counts: Counts) -> String {
+    let mut s = source(st);
     let Some(schema) = st.schemas.first() else {
         s += "format:  not detected, all lines kept raw\n";
         s += &format!("lines:   {}\n", counts.raw);

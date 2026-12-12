@@ -18,12 +18,22 @@ events.
 
 ```
 karde inspect app.log [--explain]                      # What is in this file (and why, also for raw lines)?
+karde inspect app.log --quick [--explain]              # Preview formats and fields from a sample
 karde parse app.log --schema schema.json               # Structured events as JSON Lines on stdout
 karde parse app.log --params                           # ... with template parameter values per event
 karde parse other.log --profile schema.json            # Reuse the schema, no discovery
 karde tail app.log                                     # Like parse, then follows appended lines
 karde export schema.json --format regex|grok|vrl       # The parser for other tools
 ```
+
+`inspect --quick` previews up to 10,000 physical lines within a 16 MiB decompressed
+budget. For plain regular files it splits both limits across the start, middle and end.
+Pipes and compressed files use only the start. A pipe may block until a limit or EOF.
+Each region allows one extra byte to detect incomplete lines. Buffering and decompression
+can read ahead. A line crossing a byte limit is omitted, so even the inferred schema can
+differ from full discovery. Unsampled layout changes and later read errors may go unnoticed.
+`--explain` shows sample evidence. Use full `inspect` for event counts, templates, raw
+reasons or a saved `--profile`.
 
 Parameter extraction with `--params` reads a regular file twice. Both passes use the same open
 file. If its size or modification time changes during extraction, karde reports an error and
