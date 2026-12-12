@@ -22,6 +22,7 @@ karde inspect app.log --quick [--explain]              # Preview formats and fie
 karde parse app.log --schema schema.json               # Structured events as JSON Lines on stdout
 karde parse app.log --params                           # ... with template parameter values per event
 karde parse other.log --profile schema.json            # Reuse the schema, no discovery
+karde suggest schema.json > readable.json              # Suggest names for neutral text fields
 karde validate other.log --profile schema.json         # Check profile fit and report drift as JSON
 karde tail app.log                                     # Like parse, then follows appended lines
 karde export schema.json --format regex|grok|vrl       # The parser for other tools
@@ -50,6 +51,14 @@ of the same format can be parsed without discovery, or exported as a regex, a Gr
 (differences to karde's own parsing are reported as notes).
 For a profile with more than one schema, pass `--schema-id 1` to export the second schema.
 The zero-based index is the same `schema` ID used in JSONL events.
+
+Use `karde suggest schema.json > readable.json` to make an editable copy with readable
+names. Use a different output path because the shell truncates the destination before
+launching karde. For text headers, the command renames neutral `field_N` keys to
+`timestamp`, `level` or `thread` when semantic, type and extraction confidence each
+reach 0.90. It skips competing roles, naming conflicts, message fields and keys already
+used by corrections. The original key becomes the field's `source`. Review the result
+and pass it to `parse --profile readable.json`.
 
 A worked example: [Veeam quickstart](docs/veeam-quickstart.md).
 

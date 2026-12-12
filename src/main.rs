@@ -16,10 +16,12 @@ use same_file::Handle;
 use serde_core::Deserialize;
 
 mod inspect;
+mod suggest;
 mod validate;
 
 const USAGE: &str = "\
 usage: karde inspect <file> [--quick | --profile <profile.json>] [--explain]
+       karde suggest <profile.json>
        karde validate <file> --profile <profile.json>
        karde parse <file> [--schema <out.json>] [--profile <profile.json>] [--timezone ±HH:MM]
                     [--params]
@@ -31,6 +33,7 @@ Prefix an option value starting with `--` with `./` when it is a relative path.
   inspect    summary of the detected format and fields;
              --quick previews a bounded sample without event counts or templates
              --explain adds format scores and per-field evidence
+  suggest    print a copy of the profile with high-confidence text field aliases
   validate   JSON profile fit report, exit 3 for raw events, extra keys or empty input
   parse      structured events as JSON Lines on stdout
   --schema   write the detected schema as JSON; it is also a profile
@@ -79,7 +82,9 @@ fn args(args: &[OsString]) -> Option<Args<'_>> {
                 break;
             }
             Some("--schema") if command == "parse" => &mut schema,
-            Some("--profile") if command != "export" => &mut profile,
+            Some("--profile") if matches!(command, "inspect" | "parse" | "tail" | "validate") => {
+                &mut profile
+            }
             Some("--format") if command == "export" => {
                 format
                     .replace(it.next().filter(|arg| !is_option(arg))?.to_str()?)
@@ -134,7 +139,7 @@ fn args(args: &[OsString]) -> Option<Args<'_>> {
     let ok = match command {
         "validate" => profile.is_some(),
         "inspect" => !quick || profile.is_none(),
-        "parse" | "tail" => true,
+        "parse" | "tail" | "suggest" => true,
         "export" => format.is_some(),
         _ => false,
     };
@@ -161,7 +166,7 @@ fn main() -> ExitCode {
         [command, flag]
             if matches!(
                 command.to_str(),
-                Some("inspect" | "validate" | "parse" | "tail" | "export")
+                Some("inspect" | "suggest" | "validate" | "parse" | "tail" | "export")
             ) =>
         {
             help_flag(flag)
@@ -180,6 +185,7 @@ fn main() -> ExitCode {
         };
         match args.command {
             "inspect" => inspect::inspect(&args),
+            "suggest" => suggest::suggest(args.file),
             "validate" => validate::validate(&args).map(|fits| {
                 if !fits {
                     status = ExitCode::from(3);
@@ -201,6 +207,10 @@ fn main() -> ExitCode {
 }
 
 fn read_profile(path: &Path) -> io::Result<Vec<Schema>> {
+    load_profile(path).map(|(_, schemas)| schemas)
+}
+
+fn load_profile(path: &Path) -> io::Result<(serde_json::Value, Vec<Schema>)> {
     let invalid = |e: String| {
         io::Error::new(
             io::ErrorKind::InvalidData,
@@ -220,7 +230,8 @@ fn read_profile(path: &Path) -> io::Result<Vec<Schema>> {
     let doc = serde_json::Value::deserialize(&mut json)
         .and_then(|doc| json.end().map(|()| doc))
         .map_err(|e| invalid(e.to_string()))?;
-    profile::read_all(&doc).map_err(invalid)
+    let schemas = profile::read_all(&doc).map_err(invalid)?;
+    Ok((doc, schemas))
 }
 
 /// What karde writes for the deepest record serde_json reads. Not more: reading recurses, and

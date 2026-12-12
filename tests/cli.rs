@@ -1107,3 +1107,97 @@ fn validate_tracks_known_layout_changes_and_separates_errors() {
     assert!(missing.stdout.is_empty());
     assert_eq!(karde(&["validate", "-"], b"").status.code(), Some(2));
 }
+
+#[test]
+fn suggested_veeam_profile_round_trips_values_normalization_and_exports() {
+    let source = golden("veeam.schema.json");
+    let source = source.to_str().unwrap();
+    let original = std::fs::read(source).unwrap();
+    let out = karde(&["suggest", source], b"");
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(std::fs::read(source).unwrap(), original);
+    let path = std::env::temp_dir().join(format!("karde-suggest-{}.json", std::process::id()));
+    std::fs::write(&path, &out.stdout).unwrap();
+    let profile = path.to_str().unwrap();
+    assert_eq!(karde(&["suggest", profile], b"").stdout, out.stdout);
+    let data = include_bytes!("../docs/veeam-next.log");
+    let parse = |file: &str| {
+        let out = karde(&["parse", "-", "--profile", file], data);
+        assert!(out.status.success());
+        text(&out.stdout)
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+            .collect::<Vec<_>>()
+    };
+    let original = parse(source);
+    let aliased = parse(profile);
+    assert_eq!(original.len(), 4);
+    assert_eq!(aliased.len(), original.len());
+    assert!(original[3]["raw"].is_string());
+    assert_eq!(original[3], aliased[3]);
+    for (before, after) in original.iter().zip(&aliased).take(3) {
+        assert_eq!(after["schema"], 0);
+        assert_eq!(before["schema"], after["schema"]);
+        for (src, dest) in [
+            ("field_1", "timestamp"),
+            ("field_2", "thread"),
+            ("field_3", "level"),
+            ("message", "message"),
+        ] {
+            assert!(after["fields"][dest].is_string());
+            assert_eq!(before["fields"][src], after["fields"][dest]);
+            assert_eq!(before["normalized"][src], after["normalized"][dest]);
+        }
+    }
+    let export = karde(&["export", profile, "--format", "regex"], b"");
+    assert!(export.status.success());
+    assert!(text(&export.stderr).contains("Apply profile source corrections"));
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn suggestions_leave_ambiguous_and_corrected_fields_alone() {
+    use serde_json::{Value, json};
+    let mut doc: Value =
+        serde_json::from_slice(&std::fs::read(golden("veeam.schema.json")).unwrap()).unwrap();
+    let base = doc["schemas"][0].clone();
+    let mut cases = Vec::new();
+    for (pointer, value) in [
+        ("/fields/0/semantic/confidence", json!(0.5)),
+        ("/fields/0/type_confidence", json!(0.8)),
+        ("/fields/0/extraction", json!(0.8)),
+        ("/fields/0/name", json!("custom")),
+        ("/fields/1/name", json!("timestamp")),
+        ("/fields/1/type", json!("timestamp")),
+        ("/fields/1/semantic/meaning", json!("timestamp")),
+        ("/message", json!("field_1")),
+    ] {
+        let mut schema = base.clone();
+        *schema.pointer_mut(pointer).unwrap() = value;
+        cases.push(schema);
+    }
+    for source in [json!("field_1"), json!(["field_1", "field_2"])] {
+        let mut schema = base.clone();
+        schema["fields"][1]["source"] = source;
+        cases.push(schema);
+    }
+    let mut corrected = base.clone();
+    corrected["fields"][0]["source"] = json!("field_2");
+    cases.push(corrected);
+    doc["schemas"] = json!(cases);
+    doc["extension"] = json!({"retained":true});
+    let path =
+        std::env::temp_dir().join(format!("karde-suggest-cases-{}.json", std::process::id()));
+    std::fs::write(&path, doc.to_string()).unwrap();
+    let out = karde(&["suggest", path.to_str().unwrap()], b"");
+    std::fs::remove_file(path).unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let result: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(result["extension"], doc["extension"]);
+    for (i, schema) in cases.iter().enumerate() {
+        assert_eq!(
+            result["schemas"][i]["fields"][0], schema["fields"][0],
+            "case {i}"
+        );
+    }
+}
