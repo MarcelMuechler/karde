@@ -68,6 +68,7 @@ pub fn parser(format: Format, spec: &ParserSpec) -> Option<Box<dyn FormatParser>
 /// All format parsers, in the order [`detect`] tries them.
 pub const PARSERS: &[&dyn FormatParser] = &[
     &json::JsonLines,
+    &json::JsonArray,
     &xml::Xml,
     &logfmt::Logfmt,
     &mysql_slow::MysqlSlow,
@@ -114,14 +115,15 @@ fn score(parser: &dyn FormatParser, lines: &[&str]) -> f32 {
 }
 
 /// `a` is carried inside `b`: CEF/LEEF events are syslog messages, so syslog parses the same
-/// lines with the event as message. Such a runner-up is no competitor.
+/// lines with the event as message. A numeric JSON array can resemble a CSV
+/// row, but the JSON parser checks both delimiters and the full syntax.
 fn refines(a: Format, b: Format) -> bool {
     matches!(
         (a, b),
         (
             Format::Cef | Format::Leef,
             Format::Syslog3164 | Format::Syslog5424
-        )
+        ) | (Format::JsonArray, Format::Csv)
     )
 }
 

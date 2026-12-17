@@ -1,0 +1,3 @@
+{"line":1,"offset":0,"len":54,"schema":0,"fields":{"items":[{"id":1,"body":"hello, world"},{"id":2,"body":"a]b"}]}}
+{"line":2,"offset":55,"len":2,"schema":0,"fields":{"items":[]}}
+{"line":3,"offset":58,"len":27,"schema":0,"fields":{"items":[{"id":3,"body":"Grüße"}]}}

@@ -18,6 +18,7 @@ fn confidence(c: Confidence) -> J {
 pub fn format_name(format: Format) -> &'static str {
     match format {
         Format::JsonLines => "jsonl",
+        Format::JsonArray => "json_array",
         Format::Xml => "xml",
         Format::Logfmt => "logfmt",
         Format::Csv => "csv",

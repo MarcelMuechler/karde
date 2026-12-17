@@ -92,6 +92,8 @@ pub struct Structure {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
     JsonLines,
+    /// A complete JSON array on one physical line.
+    JsonArray,
     /// One XML element per line (#137).
     Xml,
     Logfmt,

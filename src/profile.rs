@@ -47,6 +47,7 @@ fn schema(schema: &J) -> Result<Schema> {
     let format = str_of(schema, "format")?;
     let format = [
         Format::JsonLines,
+        Format::JsonArray,
         Format::Xml,
         Format::Logfmt,
         Format::Csv,

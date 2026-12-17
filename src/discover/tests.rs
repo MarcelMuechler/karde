@@ -1094,3 +1094,41 @@ fn one_token_fallback_does_not_hide_a_timestamped_group() {
         }
     }
 }
+
+#[test]
+fn one_line_arrays_take_precedence_over_csv_and_preserve_number_lexemes() {
+    let (st, events) = run(b"[1,2,3]\n[4,5,6]\n[7,8,9]\n");
+    assert_eq!(st.schemas[0].format, Format::JsonArray);
+    assert_eq!(events.len(), 3);
+    assert_eq!(events[1].span.offset, 8);
+    assert_eq!(events[1].span.len, 7);
+
+    let digits = "9".repeat(400);
+    let input = format!("  [{digits},-9223372036854775809,true,null]  \n");
+    let (st, mut events) =
+        discover(Input::from_reader("t", std::io::Cursor::new(input)).unwrap()).unwrap();
+    assert_eq!(st.schemas[0].format, Format::JsonArray);
+    let event = events.next().unwrap().unwrap().1;
+    assert_eq!(
+        event.values[0],
+        Some(Value::Array(vec![
+            Value::Str(digits),
+            Value::Str("-9223372036854775809".into()),
+            Value::Bool(true),
+            Value::Null
+        ]))
+    );
+    assert!(events.next().is_none());
+}
+
+#[test]
+fn json_array_rows_do_not_consume_text_headers_or_pretty_array_delimiters() {
+    let (st, _) = run(b"[INFO] ready\n[WARN] failed\n");
+    assert_eq!(st.schemas[0].format, Format::Text);
+    let (st, events) = run(b"[\n  {\"id\":1},\n  {\"id\":2}\n]\n");
+    assert_eq!(st.schemas[0].format, Format::JsonLines);
+    assert_eq!(
+        events.iter().map(|e| e.schema).collect::<Vec<_>>(),
+        [None, Some(0), Some(0), None]
+    );
+}

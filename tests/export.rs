@@ -365,6 +365,11 @@ fn vrl_programs_run_in_vector() {
     assert_eq!(events[0]["port"], 8080);
     unchanged(&events[1], "@@ nonsense");
 
+    let events = run("jsonarray.log", &[r#"[{"id":1},2,null]"#, "{}", "[broken"]);
+    assert_eq!(events[0]["items"], serde_json::json!([{"id":1}, 2, null]));
+    unchanged(&events[1], "{}");
+    unchanged(&events[2], "[broken");
+
     let line = r#"level=warn msg="slow \"GET /api\"" user= port=8080"#;
     let raw = [
         "@@ nonsense",
