@@ -1045,3 +1045,55 @@ fn command_paths_exclude_only_balanced_closing_delimiters() {
     let spans = miner.params(id, unpaired).unwrap();
     assert_eq!(&unpaired[spans[0].clone()], r#"/tmp/foo""#);
 }
+
+#[test]
+fn ansi_colors_stay_literal_around_typed_values() {
+    for (prefix, value, suffix, ty) in [
+        ("", "3ms", "\x1b[0m", DataType::Duration),
+        ("\x1b[31m", "31", "\x1b[0m", DataType::Int),
+        (
+            "\x1b[1m\x1b[32m(",
+            "10.0.0.1",
+            ")\x1b[39m\x1b[0m",
+            DataType::Ipv4,
+        ),
+        ("\x1b[34m", "/tmp/out", "\x1b[m", DataType::Path),
+    ] {
+        let message = format!("Durée de {prefix}{value}{suffix}");
+        let mut miner = Drain::default();
+        let id = miner.add(&message).unwrap();
+        let spans = miner.params(id, &message).unwrap();
+        assert_eq!(spans.len(), 1);
+        assert_eq!(&message[spans[0].clone()], value);
+        assert_eq!(units(&message)[2].ty, ty);
+        assert_eq!(
+            text(&miner.templates()[id]),
+            format!("Durée de {prefix}<*>{suffix}")
+        );
+    }
+    for word in ["3ms\x1b[0", "3ms\x1b[K", "\x1b[31m", "\x1b[31m3\x1b[0mms"] {
+        assert!(colored_value(word).is_none());
+    }
+}
+
+#[test]
+fn colored_and_plain_durations_replay_without_escape_bytes() {
+    let messages = [
+        "Request done in \x1b[31m3ms\x1b[0m",
+        "Request done in \x1b[32m4ms\x1b[0m",
+        "Request done in 5ms",
+        "Request done in \x1b[31m6ms\x1b[0m",
+    ];
+    let mut miner = Drain::default();
+    let ids = messages.map(|m| miner.add(m).unwrap());
+    assert_eq!(ids, [0, 1, 2, 0]);
+    for ((id, message), value) in ids
+        .into_iter()
+        .zip(messages)
+        .zip(["3ms", "4ms", "5ms", "6ms"])
+    {
+        let spans = miner.params(id, message).unwrap();
+        assert_eq!(spans.len(), 1);
+        assert_eq!(&message[spans[0].clone()], value);
+    }
+}
