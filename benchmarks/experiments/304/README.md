@@ -167,7 +167,7 @@ parser and supply the resulting executable.
 trace_patch="$PWD/benchmarks/experiments/304/text-trace.patch"
 work=$(mktemp -d)
 git archive 834e664 | tar -xf - -C "$work"
-(cd "$work" && git apply --unidiff-zero "$trace_patch" && cargo build --locked --example header_trace)
+(cd "$work" && git apply "$trace_patch" && cargo build --locked --example header_trace)
 python3 benchmarks/experiments/304/pilot.py target/release/karde \
   benchmarks/data/holdout-candidates --trace "$work/target/debug/examples/header_trace"
 ```

@@ -204,12 +204,14 @@ def measure_spans(trace, capture, rows):
     )
     expected = sum(remaining.values())
     counts = {}
+    covered = set()
     output = subprocess.check_output([str(trace.resolve()), str(capture)], text=True)
     for row in output.splitlines():
         line, start, end, evidence, confidence = row.split("\t")
         key = tuple(map(int, (line, start, end)))
         if key[0] not in rows:
             continue
+        covered.add(key[0])
         group = counts.setdefault(evidence, {}).setdefault(confidence, Counter())
         group["predicted"] += 1
         if remaining[key]:
@@ -218,6 +220,8 @@ def measure_spans(trace, capture, rows):
     return {
         "expected": expected,
         "missed": sum(remaining.values()),
+        "annotated_lines": len(rows),
+        "covered_lines": len(covered),
         "predicted_by_evidence_and_confidence": counts,
     }
 
