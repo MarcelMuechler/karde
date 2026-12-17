@@ -20,7 +20,7 @@ mod suggest;
 mod validate;
 
 const USAGE: &str = "\
-usage: karde inspect <file> [--quick | [--profile <profile.json>] [--schema <out.json>]] [--explain | --json]
+usage: karde inspect <file> [--quick | [--profile <profile.json>] [--schema <out.json>]] [--explain] [--json]
        karde suggest <profile.json>
        karde validate <file> --profile <profile.json>
        karde parse <file> [--schema <out.json>] [--profile <profile.json>] [--timezone ±HH:MM]
@@ -152,7 +152,7 @@ fn args(args: &[OsString]) -> Option<Args<'_>> {
     }
     let ok = match command {
         "validate" => profile.is_some(),
-        "inspect" => !(json && explain) && (!quick || (profile.is_none() && schema.is_none())),
+        "inspect" => !quick || (profile.is_none() && schema.is_none()),
         "parse" => !(params && no_templates),
         "tail" | "suggest" => true,
         "export" => format.is_some(),

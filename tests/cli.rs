@@ -1342,10 +1342,44 @@ fn inspect_json_separates_sample_lines_from_event_counts() {
     ]);
     assert_eq!(replay["from_profile"], true);
     assert_eq!(replay["events"], full["events"]);
-    for args in [
-        &["inspect", "-", "--json", "--explain"][..],
-        &["parse", "-", "--json"],
-    ] {
-        assert_eq!(karde(args, b"").status.code(), Some(2));
-    }
+    assert!(full.get("evidence").is_none());
+    assert!(full.get("raw_reasons").is_none());
+    assert_eq!(karde(&["parse", "-", "--json"], b"").status.code(), Some(2));
+}
+
+#[test]
+fn json_explanation_distinguishes_discovery_and_raw_diagnostics() {
+    use serde_json::{Value, json};
+
+    let report = |options: &[&str], data: &[u8]| {
+        let args = [&["inspect", "-", "--json", "--explain"][..], options].concat();
+        let out = karde(&args, data);
+        assert!(out.status.success(), "{}", text(&out.stderr));
+        assert!(!text(&out.stdout).contains("private-value"));
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    let log = b"{\"msg\":\"private-value\",\"id\":1}\n".repeat(12);
+    let quick = report(&["--quick"], &log);
+    let full = report(&[], &log);
+    assert_eq!(quick["evidence"], full["evidence"]);
+    assert_eq!(full["evidence"]["scores"][0]["format"], "jsonl");
+    assert_eq!(full["evidence"]["fields"][0]["present"], 12);
+    assert_eq!(full["raw_reasons"], json!({}));
+    assert!(quick.get("raw_reasons").is_none());
+
+    let raw = b"private-value\n".repeat(9);
+    let profile = golden("logfmt.schema.json");
+    let replay = report(&["--profile", profile.to_str().unwrap()], &raw);
+    assert!(replay.get("evidence").is_none());
+    assert_eq!(
+        replay["raw_reasons"]["unrecognized"],
+        json!({
+            "count": 9, "first_lines": [1, 2, 3, 4, 5]
+        })
+    );
+    let mut noisy = b"unrelated\n[worker] action\n".repeat(2);
+    noisy.extend(b"[worker] action\n".repeat(16));
+    let rejected = report(&[], &noisy);
+    assert_eq!(rejected["evidence"]["rejected_text"][0]["lines"], 10);
+    assert_eq!(rejected["raw_reasons"]["no_schema"]["count"], 20);
 }
