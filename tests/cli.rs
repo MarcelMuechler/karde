@@ -335,6 +335,16 @@ fn live_profile_writes_short_lines_before_stdin_closes() {
     }
 }
 
+#[test]
+fn short_non_utf8_lines_arrive_before_stdin_closes() {
+    let latin: serde_json::Value = serde_json::from_str(&first_live_event(b"caf\xe9\n")).unwrap();
+    assert_eq!(latin["raw"], "café");
+    assert_eq!(latin["len"], 4);
+    let invalid: serde_json::Value = serde_json::from_str(&first_live_event(b"\x80\n")).unwrap();
+    assert_eq!(invalid["raw_hex"], "80");
+    assert_eq!(invalid["len"], 1);
+}
+
 fn first_live_event(bytes: &[u8]) -> String {
     use std::io::{BufRead, BufReader};
     use std::sync::mpsc::channel;
