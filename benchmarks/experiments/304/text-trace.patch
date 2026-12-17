@@ -1,8 +1,9 @@
 diff --git a/src/text.rs b/src/text.rs
-index 1a13046..44d1d0e 100644
+index f262a19..87f5491 100644
 --- a/src/text.rs
 +++ b/src/text.rs
-@@ -748,0 +749,27 @@ impl FormatParser for TextParser {
+@@ -804,2 +804,29 @@ impl FormatParser for TextParser {
+     fn parse(&self, line: &str) -> Option<Record> {
 +        self.parse_record(line, |_, _, _| {})
 +    }
 +}
@@ -30,27 +31,32 @@ index 1a13046..44d1d0e 100644
 +        line: &str,
 +        mut trace: impl FnMut(usize, &str, &'static str),
 +    ) -> Option<Record> {
-@@ -774 +801,4 @@ impl FormatParser for TextParser {
+         let tokens = tokenize_until(line, |t| self.boundary.find(t).is_some());
+@@ -829,3 +856,6 @@ impl FormatParser for TextParser {
+         };
 -        let field = |slot: usize, v: &str| (format!("field_{}", slot + 1), Value::Str(v.into()));
 +        let mut field = |slot: usize, v: &str, class| {
 +            trace(slot, v, class);
 +            (format!("field_{}", slot + 1), Value::Str(v.into()))
 +        };
-@@ -786,2 +816,2 @@ impl FormatParser for TextParser {
+         let mut record = Record::with_capacity(header.len() + 1);
+@@ -841,8 +871,12 @@ impl FormatParser for TextParser {
+                     Some((name, inner)) => {
 -                        record.push(field(slot, name));
 -                        record.push(field(slot + 1, inner));
 +                        record.push(field(slot, name, "split"));
 +                        record.push(field(slot + 1, inner, "split"));
-@@ -789 +819 @@ impl FormatParser for TextParser {
+                     }
 -                    None => record.push(field(slot, value)),
 +                    None => record.push(field(slot, value, "split_fallback")),
-@@ -791 +821,5 @@ impl FormatParser for TextParser {
+                 },
 -                _ => record.push(field(slot, value)),
 +                Target::Extra { .. } => record.push(field(slot, value, "extra")),
 +                Target::Base(i) if self.layout.optional[i] => {
 +                    record.push(field(slot, value, "optional"))
 +                }
 +                Target::Base(_) => record.push(field(slot, value, "base")),
+             }
 diff --git a/examples/header_trace.rs b/examples/header_trace.rs
 new file mode 100644
 index 0000000..5d9ecd5
