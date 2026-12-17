@@ -151,7 +151,13 @@ pub fn detect_explained(sample: &[&str]) -> (Option<Detection>, Vec<(Format, f32
         .iter()
         .map(|&p| (Box::new(p) as Box<dyn FormatParser>, score(p, &lines)))
         .collect();
-    if let Some(csv) = csv::Csv::discover(&lines) {
+    // A damaged array may still have the expected comma count or bracket shape.
+    // Keep these weaker interpretations out of the way of mixed detection (#482).
+    let array_rows = scores
+        .iter()
+        .any(|(p, s)| p.format() == Format::JsonArray && *s > 0.5)
+        && lines.iter().all(|l| l.trim_ascii_start().starts_with('['));
+    if !array_rows && let Some(csv) = csv::Csv::discover(&lines) {
         // The header row is no record.
         let s = score(&csv, &csv.records(&lines));
         scores.push((Box::new(csv), s));
@@ -168,6 +174,9 @@ pub fn detect_explained(sample: &[&str]) -> (Option<Detection>, Vec<(Format, f32
         if best - runner_up >= MIN_MARGIN && best >= MIN_SCORE {
             (parser, best)
         } else {
+            if array_rows {
+                return (None, tried);
+            }
             let Some(text) = text::TextParser::discover(&lines) else {
                 return (None, tried);
             };
