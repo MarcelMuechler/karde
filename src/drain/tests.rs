@@ -1122,3 +1122,34 @@ fn shared_color_edges_stay_literal_when_text_varies() {
         }
     }
 }
+
+#[test]
+fn ansi_digits_do_not_promote_constant_assignments() {
+    for pre in ["user=", "user=\x1b[32m", "\x1b[32muser="] {
+        let messages =
+            ["alpha", "beta", "gamma"].map(|v| format!("Session opened {pre}{v}\x1b[0m"));
+        let mut miner = Drain::default();
+        for _ in 0..2 {
+            assert_eq!(miner.add(&messages[0]), Some(0));
+            assert!(miner.params(0, &messages[0]).unwrap().is_empty());
+        }
+        for message in &messages[1..] {
+            assert_eq!(miner.add(message), Some(0));
+        }
+        assert_eq!(
+            text(&miner.templates()[0]),
+            format!("Session opened {pre}<*>\x1b[0m")
+        );
+        for (message, value) in messages.iter().zip(["alpha", "beta", "gamma"]) {
+            let ranges = miner.params(0, message).unwrap();
+            assert_eq!(ranges.len(), 1);
+            assert_eq!(&message[ranges[0].clone()], value);
+        }
+    }
+    let message = "Task took elapsed=\x1b[35m42ms\x1b[0m";
+    let mut miner = Drain::default();
+    let id = miner.add(message).unwrap();
+    let ranges = miner.params(id, message).unwrap();
+    assert_eq!(&message[ranges[0].clone()], "42ms");
+    assert_eq!(units(message)[2].ty, DataType::Duration);
+}

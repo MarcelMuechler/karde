@@ -255,31 +255,62 @@ fn wrapped_value(word: &str) -> Option<(Range<usize>, DataType)> {
     labelled_number(word)
 }
 
-/// Only outer SGR sequences are literal. Use the actual subslice offset:
-/// a numeric parameter can also occur in the color code (#497).
-fn color_edges(word: &str) -> Option<(&str, &str)> {
+/// Keep the key and outer color bytes as literals. Digits inside SGR
+/// sequences say nothing about whether an assignment varies (#497, #503).
+struct ColoredWord<'a> {
+    pre: &'a str,
+    value: &'a str,
+    post: &'a str,
+    assignment: bool,
+}
+
+fn colored_word(word: &str) -> Option<ColoredWord<'_>> {
     if !word.contains('\x1b') {
         return None;
     }
-    let value = crate::text::trim_color(word);
-    if value.is_empty() || value.len() == word.len() || value.contains('\x1b') {
+    let body = crate::text::trim_color(word);
+    let assignment = key_value(body).filter(|(key, _)| key.ends_with('='));
+    let value = match assignment {
+        Some((_, raw)) => crate::text::trim_color(raw),
+        None => body,
+    };
+    if value.is_empty() || value.contains('\x1b') {
         return None;
     }
+    // A numeric value can also occur in the color code.
     let start = value.as_ptr() as usize - word.as_ptr() as usize;
-    Some((&word[..start], &word[start + value.len()..]))
+    Some(ColoredWord {
+        pre: &word[..start],
+        value,
+        post: &word[start + value.len()..],
+        assignment: assignment.is_some(),
+    })
 }
 
-fn colored_value(word: &str) -> Option<(Range<usize>, DataType)> {
-    let (pre, post) = color_edges(word)?;
-    let start = pre.len();
-    let value = &word[start..word.len() - post.len()];
-    match tokens::classify(value) {
-        DataType::String | DataType::Level => {
-            let (range, ty) = wrapped_value(value)?;
-            Some((start + range.start..start + range.end, ty))
-        }
-        ty => Some((start..start + value.len(), ty)),
+fn color_edges(word: &str) -> Option<(&str, &str)> {
+    colored_word(word).map(|w| (w.pre, w.post))
+}
+
+fn colored_value(word: &str) -> Option<(Slot<&str>, DataType)> {
+    let ColoredWord {
+        pre,
+        value,
+        post,
+        assignment,
+    } = colored_word(word)?;
+    let ty = tokens::classify(value);
+    if assignment && ty == DataType::String && !has_digit(value) {
+        return Some((Slot::Literal(word), ty));
     }
+    if !assignment && matches!(ty, DataType::String | DataType::Level) {
+        let (range, ty) = wrapped_value(value)?;
+        let start = pre.len();
+        return Some((
+            Slot::Wrapped(&word[..start + range.start], &word[start + range.end..]),
+            ty,
+        ));
+    }
+    Some((Slot::Wrapped(pre, post), ty))
 }
 
 /// Splits a message into typed units. Typed values (numbers, IPs, timestamps, …) are
@@ -328,11 +359,11 @@ fn units(message: &str) -> Vec<Unit<'_>> {
             i += 1;
             continue;
         }
-        if colored && let Some((range, ty)) = colored_value(word) {
+        if colored && let Some((slot, ty)) = colored_value(word) {
             out.push(Unit {
                 text: word.into(),
                 ty,
-                slot: Slot::Wrapped(&word[..range.start], &word[range.end..]),
+                slot,
                 span: span(word, word),
             });
             i += 1;
@@ -404,6 +435,12 @@ fn merge<'a>(slot: Slot<&'a str>, unit: &'a Unit<'_>) -> Slot<&'a str> {
     {
         return Slot::Quoted(prefix, suffix);
     }
+    if let (Slot::Literal(a), Slot::Literal(b)) = (slot, unit.slot)
+        && let Some((pre, post)) = color_edges(a)
+        && color_edges(b) == Some((pre, post))
+    {
+        return Slot::Wrapped(pre, post);
+    }
     if matches!(
         (slot, unit.slot),
         (Slot::Literal(_), _) | (Slot::Keyed(_), Slot::Literal(_))
@@ -450,11 +487,6 @@ fn keeps(slot: Slot<&str>, unit: &Unit) -> bool {
 /// Delimiters shared by two different values. A labelled parenthesis stays
 /// literal until two numeric variants meet in an existing cluster.
 fn wrapper<'a>(a: &'a str, b: &str) -> Option<(&'a str, &'a str)> {
-    if let Some(edges) = color_edges(a)
-        && color_edges(b) == Some(edges)
-    {
-        return Some(edges);
-    }
     if let Some((label, inner)) = a.split_once('(')
         && is_label(label)
     {
