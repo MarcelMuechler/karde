@@ -313,6 +313,56 @@ fn colored_value(word: &str) -> Option<(Slot<&str>, DataType)> {
     Some((Slot::Wrapped(pre, post), ty))
 }
 
+/// Decide which bytes of one word can vary. The caller retains the full
+/// word and its original message span regardless of the classification.
+fn classify_word(
+    word: &str,
+    quote_aware: bool,
+    colored: bool,
+    command_suffix: Option<usize>,
+) -> (Slot<&str>, DataType) {
+    if quote_aware && let Some(range) = quoted::complete(word) {
+        return if tokens::is_path(&word[range.clone()]) {
+            (
+                Slot::Wrapped(&word[..range.start], &word[range.end..]),
+                DataType::Path,
+            )
+        } else {
+            (Slot::Literal(word), DataType::String)
+        };
+    }
+    if colored && let Some(classified) = colored_value(word) {
+        return classified;
+    }
+    // A level word in a message is mostly prose (`in error state`, #84).
+    let ty = match tokens::classify(word) {
+        DataType::Level => DataType::String,
+        ty => ty,
+    };
+    if ty == DataType::Path
+        && let Some(len) = command_suffix
+    {
+        return (Slot::Wrapped("", &word[word.len() - len..]), ty);
+    }
+    if ty != DataType::String {
+        return (Slot::Param, ty);
+    }
+    // Punctuation around typed values stays literal (#123).
+    if let Some((value, inner_ty)) = wrapped_value(word) {
+        return (
+            Slot::Wrapped(&word[..value.start], &word[value.end..]),
+            inner_ty,
+        );
+    }
+    if let Some((key, value)) = key_value(word) {
+        let ty = tokens::classify(value);
+        if ty != DataType::String || has_digit(value) {
+            return (Slot::Keyed(key), ty);
+        }
+    }
+    (Slot::Literal(word), ty)
+}
+
 /// Splits a message into typed units. Typed values (numbers, IPs, timestamps, …) are
 /// parameters from the start; a `key=value` with a typed or digit-bearing value keeps its key.
 fn units(message: &str) -> Vec<Unit<'_>> {
@@ -323,6 +373,7 @@ fn units(message: &str) -> Vec<Unit<'_>> {
     } else {
         (message.split_whitespace().collect(), Vec::new())
     };
+    let mut endings = endings.into_iter().peekable();
     let at = |w: &str| w.as_ptr() as usize - message.as_ptr() as usize;
     let span = |a: &str, b: &str| at(a)..at(b) + b.len();
     let mut out = Vec::with_capacity(words.len());
@@ -341,79 +392,13 @@ fn units(message: &str) -> Vec<Unit<'_>> {
             continue;
         }
         let word = words[i];
-        if quote_aware && let Some(range) = quoted::complete(word) {
-            let (ty, slot) = if tokens::is_path(&word[range.clone()]) {
-                (
-                    DataType::Path,
-                    Slot::Wrapped(&word[..range.start], &word[range.end..]),
-                )
-            } else {
-                (DataType::String, Slot::Literal(word))
-            };
-            out.push(Unit {
-                text: word.into(),
-                ty,
-                slot,
-                span: span(word, word),
-            });
-            i += 1;
-            continue;
-        }
-        if colored && let Some((slot, ty)) = colored_value(word) {
-            out.push(Unit {
-                text: word.into(),
-                ty,
-                slot,
-                span: span(word, word),
-            });
-            i += 1;
-            continue;
-        }
-        // A level word in a message is mostly prose (`in error state`): it stays literal and
-        // becomes a parameter only when it varies, like any word (#84).
-        let ty = match tokens::classify(word) {
-            DataType::Level => DataType::String,
-            ty => ty,
-        };
-        if ty == DataType::Path
-            && let Ok(pos) = endings.binary_search_by_key(&i, |&(index, _)| index)
-        {
-            let end = word.len() - endings[pos].1;
-            out.push(Unit {
-                text: word.into(),
-                ty,
-                slot: Slot::Wrapped("", &word[end..]),
-                span: span(word, word),
-            });
-            i += 1;
-            continue;
-        }
-        // A typed value in punctuation (`[uuid]`, `(10.0.0.1)`, `42,`) varies like the value
-        // itself; the punctuation stays literal (#123).
-        if ty == DataType::String
-            && let Some((value, inner_ty)) = wrapped_value(word)
-        {
-            out.push(Unit {
-                text: word.into(),
-                ty: inner_ty,
-                slot: Slot::Wrapped(&word[..value.start], &word[value.end..]),
-                span: span(word, word),
-            });
-            i += 1;
-            continue;
-        }
-        let (slot, ty) = if ty != DataType::String {
-            (Slot::Param, ty)
-        } else if let Some((key, value)) = key_value(word) {
-            let ty = tokens::classify(value);
-            if ty != DataType::String || has_digit(value) {
-                (Slot::Keyed(key), ty)
-            } else {
-                (Slot::Literal(word), ty)
-            }
-        } else {
-            (Slot::Literal(word), ty)
-        };
+        // Commands are scanned in source order. Skip any word positions
+        // consumed by a preceding compound timestamp.
+        while endings.next_if(|&(index, _)| index < i).is_some() {}
+        let suffix = endings
+            .next_if(|&(index, _)| index == i)
+            .map(|(_, len)| len);
+        let (slot, ty) = classify_word(word, quote_aware, colored, suffix);
         out.push(Unit {
             text: word.into(),
             ty,
