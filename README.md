@@ -18,6 +18,7 @@ events.
 
 ```
 karde inspect app.log [--explain]                      # What is in this file (and why, also for raw lines)?
+karde inspect app.log --json                           # Machine-readable summary
 karde inspect app.log --schema schema.json             # Save a profile alongside the summary
 karde inspect app.log --quick [--explain]              # Preview formats and fields from a sample
 karde parse app.log --schema schema.json               # Structured events as JSON Lines on stdout
@@ -40,6 +41,18 @@ differ from full discovery. Unsampled layout changes and later read errors may g
 reasons or a saved `--profile`. Full `inspect --schema schema.json` writes the same
 profile as `parse --schema schema.json` without emitting the event stream. It works
 with `--explain` and `--profile`. A quick preview cannot save a schema.
+
+`inspect --json` prints one JSON object with `report_version: 1`, `source` and
+`schemas` in the schema document format. The report itself cannot be used as a
+profile. Use `--schema` to save a profile separately. Choose either `--json` or
+the human-readable `--explain`.
+
+- `mode: "full"` includes `from_profile`, total `events`, `structured`, `raw`, the
+  number of retained `templates` and `unmined` (messages skipped due to mining
+  limits). A multiline event counts once.
+- `mode: "quick"` (`--quick --json`) reports only sample evidence. `sample.lines`
+  counts physical lines, including `sample.excluded`. `sample.additional_lines`
+  counts lines from regions beyond the initial prefix.
 
 Use `--no-templates` with `parse` or `tail` to skip template mining. Events retain their
 message and other fields and omit `template`. A saved schema has an empty `templates`

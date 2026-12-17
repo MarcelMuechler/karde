@@ -37,7 +37,8 @@ for i in range(500):
         self.assertLessEqual(result["first_output_seconds"], result["wall_seconds"])
 
     def test_saturation(self):
-        summary = "lines: 10001 (10001 structured, 0 raw)\ntemplates: 10000\n  1 messages without template:"
+        summary = json.dumps(dict(report_version=1, mode="full", events=10001,
+                                  structured=10001, raw=0, templates=10000, unmined=1))
         result = driver["measure"](["echo", summary], "inspect", 10001 * 128,
                                    10001, 5, "high-cardinality")
         self.assertEqual(result["unmined"], 1)

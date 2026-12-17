@@ -20,7 +20,7 @@ mod suggest;
 mod validate;
 
 const USAGE: &str = "\
-usage: karde inspect <file> [--quick | [--profile <profile.json>] [--schema <out.json>]] [--explain]
+usage: karde inspect <file> [--quick | [--profile <profile.json>] [--schema <out.json>]] [--explain | --json]
        karde suggest <profile.json>
        karde validate <file> --profile <profile.json>
        karde parse <file> [--schema <out.json>] [--profile <profile.json>] [--timezone ±HH:MM]
@@ -32,6 +32,7 @@ usage: karde inspect <file> [--quick | [--profile <profile.json>] [--schema <out
 Prefix an option value starting with `--` with `./` when it is a relative path.
   inspect    summary of the detected format and fields;
              --quick previews a bounded sample without event counts or templates
+             --json writes a machine-readable summary
              --explain adds format scores and per-field evidence
   suggest    print a copy of the profile with high-confidence text field aliases
   validate   JSON profile fit report, exit 3 for raw events, extra keys or empty input
@@ -56,6 +57,7 @@ struct Args<'a> {
     format: Option<&'a str>,
     schema_id: Option<usize>,
     explain: bool,
+    json: bool,
     quick: bool,
     params: bool,
     no_templates: bool,
@@ -71,6 +73,7 @@ fn args(args: &[OsString]) -> Option<Args<'_>> {
     let mut timezone = None;
     let mut schema_id = None;
     let mut no_templates = false;
+    let mut json = false;
     let mut quick = false;
     let mut follow_name = false;
     let is_option = |arg: &OsStr| arg.as_encoded_bytes().starts_with(b"--");
@@ -117,6 +120,10 @@ fn args(args: &[OsString]) -> Option<Args<'_>> {
                 quick = true;
                 continue;
             }
+            Some("--json") if command == "inspect" => {
+                json = true;
+                continue;
+            }
             Some("--explain") if command == "inspect" => {
                 explain = true;
                 continue;
@@ -145,7 +152,7 @@ fn args(args: &[OsString]) -> Option<Args<'_>> {
     }
     let ok = match command {
         "validate" => profile.is_some(),
-        "inspect" => !quick || (profile.is_none() && schema.is_none()),
+        "inspect" => !(json && explain) && (!quick || (profile.is_none() && schema.is_none())),
         "parse" => !(params && no_templates),
         "tail" | "suggest" => true,
         "export" => format.is_some(),
@@ -159,6 +166,7 @@ fn args(args: &[OsString]) -> Option<Args<'_>> {
         format,
         schema_id,
         explain,
+        json,
         quick,
         params,
         no_templates,

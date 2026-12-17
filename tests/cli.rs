@@ -1275,6 +1275,65 @@ fn full_inspection_saves_the_same_schema_as_parse() {
             summary
         );
         assert_eq!(std::fs::read(&schema).unwrap(), expected);
+        std::fs::remove_file(&schema).unwrap();
+        let report = run(vec!["inspect", "-", "--json", "--schema", path]);
+        let report: serde_json::Value = serde_json::from_slice(&report).unwrap();
+        let profile: serde_json::Value = serde_json::from_slice(&expected).unwrap();
+        assert_eq!(report["schemas"], profile["schemas"]);
+        assert_eq!(
+            report["templates"],
+            profile["templates"].as_array().unwrap().len()
+        );
+        assert_eq!(std::fs::read(&schema).unwrap(), expected);
     }
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn inspect_json_separates_sample_lines_from_event_counts() {
+    use serde_json::{Value, json};
+
+    let input = std::fs::read(golden("logfmt.log")).unwrap();
+    let run = |args: &[&str]| -> Value {
+        let out = karde(args, &input);
+        assert!(out.status.success(), "{}", text(&out.stderr));
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let quick = run(&["inspect", "-", "--quick", "--json"]);
+    assert_eq!(quick["report_version"], 1);
+    assert_eq!(quick["mode"], "quick");
+    assert_eq!(
+        quick["sample"],
+        json!({"lines": 13, "additional_lines": 0, "excluded": 0})
+    );
+    for key in ["events", "structured", "raw", "templates", "unmined"] {
+        assert!(quick.get(key).is_none());
+    }
+    let full = run(&["inspect", "-", "--json"]);
+    assert_eq!(full["report_version"], 1);
+    assert_eq!(full["mode"], "full");
+    assert_eq!(full["from_profile"], false);
+    assert_eq!(full["events"], 13);
+    assert_eq!(full["structured"], 12);
+    assert_eq!(full["raw"], 1);
+    assert_eq!(full["templates"], 4);
+    assert_eq!(full["unmined"], 0);
+    assert!(full.get("sample").is_none());
+    assert_eq!(full["schemas"], quick["schemas"]);
+    let profile = golden("logfmt.schema.json");
+    let replay = run(&[
+        "inspect",
+        "-",
+        "--json",
+        "--profile",
+        profile.to_str().unwrap(),
+    ]);
+    assert_eq!(replay["from_profile"], true);
+    assert_eq!(replay["events"], full["events"]);
+    for args in [
+        &["inspect", "-", "--json", "--explain"][..],
+        &["parse", "-", "--json"],
+    ] {
+        assert_eq!(karde(args, b"").status.code(), Some(2));
+    }
 }

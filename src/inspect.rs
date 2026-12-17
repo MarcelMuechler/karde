@@ -1,7 +1,9 @@
-//! Inspect command and its text output.
+//! Inspect command and its text and JSON summaries.
 
 use std::collections::BTreeMap;
 use std::io::{self, Write};
+
+use serde_json::{Value, json};
 
 use super::{Args, Progress, open, read_profile, unmined};
 use karde::discover::{Explanation, Preview, preview};
@@ -11,11 +13,33 @@ use karde::output::{self, Counts};
 /// Templates listed by `inspect`.
 const TOP_TEMPLATES: usize = 10;
 
+/// Use the schema contract for fields, but keep the report distinct from a replayable
+/// profile. Called before attaching mined templates to avoid serializing their text.
+fn report(structure: &Structure, mode: &str) -> Value {
+    let mut layout = output::schema(structure);
+    json!({
+        "report_version": 1,
+        "mode": mode,
+        "source": layout["source"].take(),
+        "schemas": layout["schemas"].take(),
+    })
+}
+
 pub(super) fn inspect(args: &Args) -> io::Result<()> {
     if args.quick {
         let (input, _) = super::open_input(args, None)?;
         let sample = preview(input)?;
         let mut out = io::stdout().lock();
+        if args.json {
+            let mut result = report(&sample.structure, "quick");
+            result["sample"] = json!({
+                "lines": sample.lines,
+                "additional_lines": sample.additional_lines,
+                "excluded": sample.explanation.excluded,
+            });
+            writeln!(out, "{result}")?;
+            return out.flush();
+        }
         write!(out, "{}", quick_summary(&sample))?;
         if args.explain {
             write!(
@@ -56,42 +80,56 @@ pub(super) fn inspect(args: &Args) -> io::Result<()> {
         }
     }
     progress.done();
-    structure.templates = events.templates();
     let mut out = io::stdout().lock();
-    write!(out, "{}", summary(&structure, counts))?;
-    if let Some(note) = unmined(&events) {
-        writeln!(out, "  {note}")?;
+    if args.json {
+        let mut result = report(&structure, "full");
+        result["from_profile"] = json!(args.profile.is_some());
+        result["events"] = json!(counts.structured + counts.raw);
+        result["structured"] = json!(counts.structured);
+        result["raw"] = json!(counts.raw);
+        result["templates"] = json!(events.miner().template_count());
+        result["unmined"] = json!(events.miner().unmined());
+        writeln!(out, "{result}")?;
     }
-    if args.explain {
-        write!(
-            out,
-            "{}",
-            explain(
-                &structure,
-                events.explanation(),
-                events.rejected_text(),
-                args.profile.is_some()
-            )
-        )?;
-        if !reasons.is_empty() {
-            writeln!(out, "\nwhy lines stayed raw:")?;
+    if !args.json || args.schema.is_some() {
+        structure.templates = events.templates();
+    }
+    if !args.json {
+        write!(out, "{}", summary(&structure, counts))?;
+        if let Some(note) = unmined(&events) {
+            writeln!(out, "  {note}")?;
         }
-        for (reason, (count, lines)) in &reasons {
-            let lines: Vec<String> = lines.iter().map(u64::to_string).collect();
-            let more = if *count > lines.len() as u64 {
-                ", …"
-            } else {
-                ""
-            };
-            writeln!(
+        if args.explain {
+            write!(
                 out,
-                "  {count} × {reason} (line {}{more})",
-                lines.join(", ")
+                "{}",
+                explain(
+                    &structure,
+                    events.explanation(),
+                    events.rejected_text(),
+                    args.profile.is_some()
+                )
             )?;
+            if !reasons.is_empty() {
+                writeln!(out, "\nwhy lines stayed raw:")?;
+            }
+            for (reason, (count, lines)) in &reasons {
+                let lines: Vec<String> = lines.iter().map(u64::to_string).collect();
+                let more = if *count > lines.len() as u64 {
+                    ", …"
+                } else {
+                    ""
+                };
+                writeln!(
+                    out,
+                    "  {count} × {reason} (line {}{more})",
+                    lines.join(", ")
+                )?;
+            }
         }
     }
+    out.flush()?;
     if let Some(path) = args.schema {
-        out.flush()?;
         super::write_schema(path, source, &output::schema(&structure))?;
     }
     Ok(())
