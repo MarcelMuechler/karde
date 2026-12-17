@@ -10,18 +10,34 @@ const SUFFIXES: [char; 3] = [',', ';', '.'];
 
 pub(super) fn may_contain_quote(text: &str) -> bool {
     let bytes = text.as_bytes();
-    memchr::memchr_iter(b'=', bytes).any(|index| matches!(bytes.get(index + 1), Some(b'"' | b'\'')))
+    memchr::memchr2(b'"', b'\'', bytes).is_some()
 }
 
-/// Locate the value of an explicit quoted assignment. Backslashes affect
-/// scanning only.
+/// Standalone quotes are ambiguous. A filename-like extension provides
+/// additional evidence without collapsing arbitrary quoted sentences (#98).
+fn filename(value: &str) -> bool {
+    let Some((stem, ext)) = value.rsplit_once('.') else {
+        return false;
+    };
+    !stem.is_empty()
+        && !stem.ends_with(char::is_whitespace)
+        && ext.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+        && ext.bytes().all(|b| b.is_ascii_alphanumeric())
+        && !value.contains(['/', ':', '='])
+}
+
+/// Locate a quoted assignment or standalone filename. Escapes affect scanning only.
 fn scan(text: &str, first_word_end: usize) -> Option<(Range<usize>, usize)> {
     let first = &text[..first_word_end];
-    let (key, value) = first.split_once('=')?;
-    if !is_label(key) || !matches!(value.as_bytes().first(), Some(b'"' | b'\'')) {
-        return None;
-    }
-    let opening = key.len() + 1;
+    let opening = if first.starts_with(['"', '\'']) {
+        0
+    } else {
+        let (key, value) = first.split_once('=')?;
+        if !is_label(key) || !value.starts_with(['"', '\'']) {
+            return None;
+        }
+        key.len() + 1
+    };
     let quote = text.as_bytes()[opening];
     let mut bytes = text.as_bytes().iter().enumerate().skip(opening + 1);
     while let Some((index, &byte)) = bytes.next() {
@@ -36,6 +52,7 @@ fn scan(text: &str, first_word_end: usize) -> Option<(Range<usize>, usize)> {
             // token that already has meaningful boundaries of its own.
             if separated
                 && index > first_word_end
+                && (opening != 0 || filename(&text[range.clone()]))
                 && text[range.clone()].split_whitespace().all(|word| {
                     matches!(tokens::classify(word), DataType::String | DataType::Level)
                 })
@@ -104,7 +121,10 @@ mod tests {
             r#"name="Ada Lee"#,
             r#"name="Ada Lee"suffix"#,
             r#"request="GET /index.html HTTP/1.1""#,
-            r#"Saved "monthly report.csv" to cache"#,
+            r#"Saved "monthly report" to cache"#,
+            r#"GET "files /path/report.csv" now"#,
+            r#"Build "release version.123" now"#,
+            r#"Saved "monthly report.csv"suffix"#,
         ] {
             assert!(words(message).into_iter().eq(message.split_whitespace()));
             assert!(complete(message).is_none());
