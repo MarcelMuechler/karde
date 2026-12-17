@@ -47,3 +47,36 @@ also needs the verified Loghub fixtures.
 python3 benchmarks/experiments/98/quoted.py /path/to/old/karde target/release/karde
 cargo run --locked --release --example benchmark -- --check
 ```
+
+## Standalone quoted paths (#487)
+
+A path prefix at the start of a balanced standalone quote now allows spaces
+within a typed path. This includes Windows drive and UNC paths. Keep the
+delimiter and trailing punctuation literal, just as for one-word paths.
+An HTTP request starting with a method still uses the original word boundaries.
+This is a prefix heuristic. A quoted shell command starting with an absolute
+executable path can also look like one long path. Assignments are unchanged.
+
+For `Saved object "<path>" to cache` with the following four values in order,
+the release CLI at 17c059b produced three templates and one exact parameter.
+The candidate emitted one template and four exact parameters.
+
+- `/var/log/sales report.csv`
+- `/var/log/weekly billing export.csv`
+- `/tmp/report.csv`
+- `/tmp/new report.csv`
+
+The paired Linux probe above now includes a path case. Six alternating runs
+per binary, 50,000 rows per run, yielded the following medians in milliseconds.
+
+| Input | 17c059b | Candidate |
+| --- | ---: | ---: |
+| Path | 93.0 | 61.2 |
+| Filename | 91.2 | 93.2 |
+| Assignment | 90.2 | 90.2 |
+| Prose | 73.4 | 72.8 |
+| Plain | 45.2 | 44.6 |
+
+Only the path case changed template count (two to one). Median peak RSS
+was unchanged within each pair. The workload repeats two synthetic messages
+and host load was uncontrolled. The Loghub quality baseline passed unchanged.

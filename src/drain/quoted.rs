@@ -48,6 +48,14 @@ fn scan(text: &str, first_word_end: usize) -> Option<(Range<usize>, usize)> {
             let after = suffix.strip_prefix(SUFFIXES).unwrap_or(suffix);
             let separated = after.is_empty() || after.starts_with(char::is_whitespace);
             let range = opening + 1..index;
+            // A standalone path can itself contain whitespace and typed words (#487).
+            if separated
+                && index > first_word_end
+                && opening == 0
+                && tokens::is_path(&text[range.clone()])
+            {
+                return Some((range, text.len() - after.len()));
+            }
             // A quoted request line can contain a path, duration or another typed
             // token that already has meaningful boundaries of its own.
             if separated
@@ -120,6 +128,7 @@ mod tests {
         for message in [
             r#"name="Ada Lee"#,
             r#"name="Ada Lee"suffix"#,
+            r#""GET /index.html HTTP/1.1""#,
             r#"request="GET /index.html HTTP/1.1""#,
             r#"Saved "monthly report" to cache"#,
             r#"GET "files /path/report.csv" now"#,
