@@ -69,7 +69,7 @@ fn color_len(b: &[u8]) -> usize {
 }
 
 /// Without blanks and color sequences at either end.
-fn trim_color(mut text: &str) -> &str {
+pub(crate) fn trim_color(mut text: &str) -> &str {
     loop {
         text = text.trim_matches([' ', '\t']);
         match color_len(text.as_bytes()) {

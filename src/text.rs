@@ -9,6 +9,7 @@ use std::mem::{Discriminant, discriminant};
 mod tokenize;
 
 use tokenize::tokenize_until;
+pub(crate) use tokenize::trim_color;
 pub use tokenize::{Kind, Token, tokenize};
 
 use crate::format::{FormatParser, Record};

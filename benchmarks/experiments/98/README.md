@@ -129,3 +129,18 @@ commands ending in a path and 100.3 versus 102.9 ms for the numeric argument
 case. Median peak RSS for both workloads stayed at 18,080 KiB. The Loghub
 baseline passed. These measurements cover the additional cost of preserving
 the literal suffix and processing the split words on this synthetic workload.
+
+## ANSI colors around typed parameters (#497)
+
+The message retains all original bytes. For a typed word such as a duration
+or address, outer SGR sequences become template literals. Different color
+wrappers need distinct templates for reconstruction. The mapped range uses
+the original byte offset, including when a number also appears in the color
+code. Embedded escapes and untyped words are outside this rule.
+
+Compared with e225bba on the RabbitMQ development capture, 197 events and
+65 templates stayed constant. Parameters containing an escape byte fell
+from 108 of 251 to 97 of 258. These are counts without parameter ground
+truth. In the paired synthetic probe, inspect time on 50,000 durations
+with a trailing reset rose from 55.9 to 67.0 ms. Plain messages took 47.7
+and 48.6 ms respectively. The Loghub quality baseline passed unchanged.

@@ -158,6 +158,10 @@ impl<'a> Slot<&'a str> {
         }
     }
 
+    fn colored(self) -> bool {
+        matches!(self, Self::Wrapped(pre, post) if pre.contains('\x1b') || post.contains('\x1b'))
+    }
+
     fn key(self) -> Option<&'a str> {
         match self {
             Self::Literal(text) => key_value(text).map(|(key, _)| key),
@@ -251,10 +255,28 @@ fn wrapped_value(word: &str) -> Option<(Range<usize>, DataType)> {
     labelled_number(word)
 }
 
+/// Only outer SGR sequences are literal. Use the actual subslice offset:
+/// a numeric parameter can also occur in the color code (#497).
+fn colored_value(word: &str) -> Option<(Range<usize>, DataType)> {
+    let value = crate::text::trim_color(word);
+    if value.is_empty() || value.len() == word.len() || value.contains('\x1b') {
+        return None;
+    }
+    let start = value.as_ptr() as usize - word.as_ptr() as usize;
+    match tokens::classify(value) {
+        DataType::String | DataType::Level => {
+            let (range, ty) = wrapped_value(value)?;
+            Some((start + range.start..start + range.end, ty))
+        }
+        ty => Some((start..start + value.len(), ty)),
+    }
+}
+
 /// Splits a message into typed units. Typed values (numbers, IPs, timestamps, …) are
 /// parameters from the start; a `key=value` with a typed or digit-bearing value keeps its key.
 fn units(message: &str) -> Vec<Unit<'_>> {
     let quote_aware = quoted::may_contain_quote(message);
+    let colored = memchr::memchr(0x1b, message.as_bytes()).is_some();
     let (words, endings) = if quote_aware {
         quoted::words(message)
     } else {
@@ -291,6 +313,19 @@ fn units(message: &str) -> Vec<Unit<'_>> {
                 text: word.into(),
                 ty,
                 slot,
+                span: span(word, word),
+            });
+            i += 1;
+            continue;
+        }
+        if colored
+            && word.contains('\x1b')
+            && let Some((range, ty)) = colored_value(word)
+        {
+            out.push(Unit {
+                text: word.into(),
+                ty,
+                slot: Slot::Wrapped(&word[..range.start], &word[range.end..]),
                 span: span(word, word),
             });
             i += 1;
@@ -560,6 +595,11 @@ impl Cluster {
         let (mut equal, mut params, mut differing) = (0, 0, 0);
         for (slot, unit) in self.slots.iter().zip(units) {
             let slot = slot.borrowed();
+            // The final template must be able to reproduce the original
+            // escapes without including them in the parameter (#497).
+            if (slot.colored() || unit.slot.colored()) && slot != unit.slot {
+                return (0.0, params);
+            }
             match (slot, unit.slot) {
                 (Slot::Param, _) => params += 1,
                 // Merging two distinct quoted assignments would put the key
