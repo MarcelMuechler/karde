@@ -1509,3 +1509,32 @@ fn inline_columns_reject_bad_layouts_and_conflicting_flags() {
         assert_eq!(karde(args, b"").status.code(), Some(2));
     }
 }
+
+#[test]
+fn validate_counts_optional_columns_beyond_the_first_examples() {
+    use serde_json::{Value, json};
+    let path = std::env::temp_dir().join(format!("karde-omissions-{}.json", std::process::id()));
+    let profile = path.to_str().unwrap();
+    let sample = b"{\"id\":1,\"note\":1}\na=1 b=2 c=3\n{\"id\":2}\na=2 b=3\n{\"id\":3}\na=3 b=4\n";
+    assert!(
+        karde(&["inspect", "-", "--schema", profile], sample)
+            .status
+            .success()
+    );
+    let mut data = "{\"id\":1}\n".repeat(7);
+    data.push_str("a=1 b=2\na=2 b=3 c=4\n");
+    let out = karde(&["validate", "-", "--profile", profile], data.as_bytes());
+    std::fs::remove_file(path).unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let omissions = &report["optional_omissions"];
+    assert_eq!(omissions["count"], 8);
+    assert_eq!(omissions["first"].as_array().unwrap().len(), 5);
+    assert_eq!(
+        omissions["by_field"],
+        json!([
+            {"schema":0,"field_index":1,"count":7},
+            {"schema":1,"field_index":2,"count":1}
+        ])
+    );
+}
