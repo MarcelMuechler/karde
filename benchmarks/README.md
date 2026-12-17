@@ -147,9 +147,15 @@ with the reference implementations of Drain, Drain3, Spell, Brain and Logram.
 ## Private logs (not redistributable)
 
 Logs that must not be published live under `benchmarks/data/private/` (git-ignored, like all of
-`benchmarks/data`). `python3 -I benchmarks/survey-private.py` runs `karde inspect` on every file
+`benchmarks/data`). `python3 -I benchmarks/survey-private.py` runs `karde inspect --json` on every file
 there and writes `survey.tsv` (per file) next to them; stdout is a per-group summary with no paths,
-safe to quote in issues. It reports coverage only; it is not a scored holdout (see #304).
+safe to quote in issues. The format column uses `mixed` for layouts without a
+dominant format and `undetected` when no schema was found. Counts refer to events,
+including multiline records. The survey measures coverage only (see #304).
+Add `--spans` to stream JSONL with mining disabled and verify event counts, byte
+positions and the file end. LF and CRLF use one or two code units. For compressed
+logs, offsets refer to decompressed bytes, so the file size check is skipped.
+Run `python3 benchmarks/test_survey.py` for the checker tests.
 
 ## Performance
 

@@ -103,6 +103,7 @@ jobs:
         with:
           path: benchmarks/data
           key: loghub-${{ hashFiles('benchmarks/fetch-loghub.sh', 'benchmarks/loghub.sha256') }}
+      - run: python3 -m unittest discover -s benchmarks -p "test_*.py"
       - run: benchmarks/fetch-loghub.sh
       # The tables also go to the job summary (#108); the exit code still gates.
       - run: |

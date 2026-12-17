@@ -655,9 +655,17 @@ fn schema_sidecar_is_a_profile_for_the_next_run() {
 
 #[test]
 fn raw_bytes_stay_raw_and_inspect_summarizes() {
+    assert_eq!(inspection_format(b""), serde_json::Value::Null);
     let out = karde(&["inspect", "-"], b"\xff\xfe\x00garbage\x80\n\x01\x02\n");
     assert!(out.status.success());
     assert!(text(&out.stdout).contains("not detected"));
+}
+
+fn inspection_format(input: &[u8]) -> serde_json::Value {
+    let output = karde(&["inspect", "--json", "-"], input);
+    assert!(output.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    report.get("format").unwrap().clone()
 }
 
 #[test]
@@ -672,6 +680,7 @@ another free line\n{\"ts\":\"2026-12-01T09:47:11Z\",\"msg\":\"x\"}\n";
         summary.contains("format:  mixed, no format fits most lines"),
         "{summary}"
     );
+    assert_eq!(inspection_format(log), "mixed");
     // Each schema is checked on its own lines (#343), not on the other formats' lines.
     assert!(
         summary.contains("schema 0: jsonl (confidence 1.00)"),
@@ -698,6 +707,7 @@ fn a_banner_does_not_make_a_clean_file_mixed() {
     let out = karde(&["inspect", "-"], log.as_bytes());
     let summary = text(&out.stdout);
     assert!(summary.contains("format:  text"), "{summary}");
+    assert_eq!(inspection_format(log.as_bytes()), "text");
     assert!(summary.contains("covers 71% of the lines"), "{summary}");
     assert!(!summary.contains("mixed"), "{summary}");
 }
@@ -1312,6 +1322,8 @@ fn inspect_json_separates_sample_lines_from_event_counts() {
     let full = run(&["inspect", "-", "--json"]);
     assert_eq!(full["report_version"], 1);
     assert_eq!(full["mode"], "full");
+    assert_eq!(full["format"], "logfmt");
+    assert!(quick.get("format").is_none());
     assert_eq!(full["from_profile"], false);
     assert_eq!(full["events"], 13);
     assert_eq!(full["structured"], 12);

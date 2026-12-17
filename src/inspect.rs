@@ -17,6 +17,11 @@ const TOP_TEMPLATES: usize = 10;
 /// profile. Called before attaching mined templates to avoid serializing their text.
 fn report(structure: &Structure, mode: &str) -> Value {
     let mut layout = output::schema(structure);
+    layout["source"]["compression"] = json!(match structure.source.compression {
+        Compression::None => None,
+        Compression::Gzip => Some("gzip"),
+        Compression::Zstd => Some("zstd"),
+    });
     json!({
         "report_version": 1,
         "mode": mode,
@@ -83,6 +88,7 @@ pub(super) fn inspect(args: &Args) -> io::Result<()> {
     let mut out = io::stdout().lock();
     if args.json {
         let mut result = report(&structure, "full");
+        result["format"] = json!(file_format(&structure, counts));
         result["from_profile"] = json!(args.profile.is_some());
         result["events"] = json!(counts.structured + counts.raw);
         result["structured"] = json!(counts.structured);
@@ -310,6 +316,28 @@ fn quick_summary(sample: &Preview) -> String {
     s
 }
 
+/// Match the file-level decision in text and JSON reports (#466).
+fn file_format(st: &Structure, counts: Counts) -> Option<&'static str> {
+    let schema = st.schemas.first()?;
+    // No format fits most lines (#336): naming the first schema's format would mislead.
+    // One schema that does cover most lines is the file's format; the rest (a banner, foreign
+    // lines) stays raw and is counted (#445).
+    // Only a schema that itself passes the detection bar: one with confidence 0.00 and 0 % fit
+    // on its sample must not be named the file's format.
+    let dominant = st.mixed
+        && st.schemas.len() == 1
+        && counts.structured > counts.raw
+        && schema.confidence.get() >= DETECTION_BAR
+        && schema
+            .validation
+            .is_none_or(|v| v.fit.get() >= DETECTION_BAR);
+    Some(if st.mixed && !dominant {
+        "mixed"
+    } else {
+        output::format_name(schema.format)
+    })
+}
+
 fn summary(st: &Structure, counts: Counts) -> String {
     let mut s = source(st);
     let Some(schema) = st.schemas.first() else {
@@ -323,19 +351,7 @@ fn summary(st: &Structure, counts: Counts) -> String {
         "lines:   {total} ({} structured, {} raw)\n",
         counts.structured, counts.raw
     );
-    // No format fits most lines (#336): naming the first schema's format would mislead.
-    // One schema that does cover most lines is the file's format; the rest (a banner, foreign
-    // lines) stays raw and is counted (#445).
-    // Only a schema that itself passes the detection bar: one with confidence 0.00 and 0 % fit
-    // on its sample must not be named the file's format.
-    let dominant = st.mixed
-        && st.schemas.len() == 1
-        && counts.structured * 2 > total
-        && schema.confidence.get() >= DETECTION_BAR
-        && schema
-            .validation
-            .is_none_or(|v| v.fit.get() >= DETECTION_BAR);
-    if st.mixed && !dominant {
+    if file_format(st, counts) == Some("mixed") {
         s += "format:  mixed, no format fits most lines\n";
         s += &lines;
         for (i, schema) in st.schemas.iter().enumerate() {
@@ -354,7 +370,7 @@ fn summary(st: &Structure, counts: Counts) -> String {
         output::format_name(schema.format),
         schema.confidence.get()
     );
-    if dominant {
+    if st.mixed {
         s += &format!(
             "         covers {:.0}% of the lines, the rest stays raw\n",
             counts.structured as f64 / total as f64 * 100.0
