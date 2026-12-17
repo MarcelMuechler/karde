@@ -1132,3 +1132,26 @@ fn json_array_rows_do_not_consume_text_headers_or_pretty_array_delimiters() {
         [None, Some(0), Some(0), None]
     );
 }
+
+#[test]
+fn damaged_array_rows_do_not_turn_valid_arrays_into_text_or_csv() {
+    for input in [
+        &b"[1,2,3]\n[4,bad,6]\n[7,8,9]\n"[..],
+        b"[1,2,3]\n[4,bad,6]\n[7,8,9]\n[0,0,0]\n",
+    ] {
+        let (st, events) = run(input);
+        assert_eq!(st.schemas.len(), 1);
+        assert_eq!(st.schemas[0].format, Format::JsonArray);
+        assert_eq!(
+            events.len(),
+            input.iter().filter(|&&byte| byte == b'\n').count()
+        );
+        for (i, event) in events.iter().enumerate() {
+            assert_eq!(event.schema, (i != 1).then_some(0));
+            assert_eq!(st.check(event), Ok(()));
+        }
+    }
+
+    let (st, _) = run(b"a,b,c\n[1,2,3]\n[4,5,6]\n[7,8,9]\n");
+    assert_eq!(st.schemas[0].format, Format::Csv);
+}
