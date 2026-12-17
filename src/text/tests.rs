@@ -452,3 +452,31 @@ fn a_repeated_sentence_is_not_a_header_column_run() {
         );
     }
 }
+
+#[test]
+fn bracketed_levels_can_precede_a_process_triple() {
+    let lines = [
+        "[info] <0.123.0> started service",
+        "[warning] <2.17.1> retrying",
+        "[error] <0.456.0> failed to start",
+    ];
+    assert_eq!(messages(&lines)[1].as_deref(), Some("retrying"));
+    assert_eq!(fields(&lines)[0].as_ref().unwrap()[1].1, "<0.123.0>");
+    assert_eq!(
+        messages(&lines[..2])[0].as_deref(),
+        Some("<0.123.0> started service")
+    );
+    let mut mixed = lines.repeat(4);
+    mixed.push("[info] ready");
+    assert_eq!(
+        messages(&mixed)[0].as_deref(),
+        Some("<0.123.0> started service")
+    );
+    for prefix in ["<1.2>", "<1.2.3.4>", "<1..3>", "1.2.3", "<1.2.x>"] {
+        let line = format!("[info] {prefix} ready");
+        assert_eq!(
+            messages(&[line.as_str(); 3])[0],
+            Some(format!("{prefix} ready"))
+        );
+    }
+}

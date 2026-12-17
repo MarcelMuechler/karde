@@ -212,6 +212,30 @@ fn wrapped(lines: &[(&str, Vec<Token>)], boundary: Boundary) -> Boundary {
     let Boundary::Marker { kind, k, .. } = boundary else {
         return boundary;
     };
+    // A bracketed level can be followed by an Erlang process identifier
+    // (#495). Require repeated evidence and keep the angle brackets as data.
+    if kind == Kind::Bracket && lines.len() >= 3 {
+        let mut levels = 0;
+        let mut identifiers = 0;
+        for (line, tokens) in lines {
+            if let Some(end) = boundary.find(tokens)
+                && tokens::level(tokens[end - 1].value(line)).is_some()
+            {
+                levels += 1;
+                if tokens
+                    .get(end)
+                    .is_some_and(|t| t.kind == Kind::Word && process_triple(t.value(line)))
+                {
+                    identifiers += 1;
+                }
+            }
+        }
+        // The saved marker always consumes one more word. Avoid swallowing
+        // message text when the identifier is absent after a sampled level.
+        if identifiers == levels && share(levels, lines.len()) >= MIN_SHARE {
+            return Boundary::Marker { kind, k, then: 1 };
+        }
+    }
     let column = |at: usize, is: fn(&str) -> bool| {
         let n = lines
             .iter()
@@ -239,6 +263,18 @@ fn wrapped(lines: &[(&str, Vec<Token>)], boundary: Boundary) -> Boundary {
         }
     }
     Boundary::Marker { kind, k, then }
+}
+
+fn process_triple(value: &str) -> bool {
+    let Some(inner) = value.strip_prefix('<').and_then(|v| v.strip_suffix('>')) else {
+        return false;
+    };
+    let mut parts = inner.split('.');
+    (0..3).all(|_| {
+        parts.next().is_some_and(|part| {
+            (1..=10).contains(&part.len()) && part.bytes().all(|b| b.is_ascii_digit())
+        })
+    }) && parts.next().is_none()
 }
 
 /// A short number, bare or in `<>`/`()`/`{}`: `<07>`, `(4711)`, a thread or process id.
