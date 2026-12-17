@@ -19,7 +19,7 @@ import time
 MIB = 1024 * 1024
 ROW_BYTES = 128
 MODES = {
-    "inspect": ["inspect"],
+    "inspect": ["inspect", "--json"],
     "parse": ["parse"],
     "params": ["parse", "--params"],
 }
@@ -129,12 +129,14 @@ def measure(command, mode, size, expected, timeout, workload):
 
     result = {}
     if mode == "inspect":
-        lines = re.search(rb"^lines:\s+(\d+) \((\d+) structured, 0 raw\)", summary, re.MULTILINE)
-        count = int(lines[2]) if lines else None
-        templates = re.search(rb"^templates:\s+(\d+)", summary, re.MULTILINE)
-        result["templates"] = int(templates[1]) if templates else 0
-        note = re.search(rb"^\s*(\d+) messages without template", summary, re.MULTILINE)
-        unmined = int(note[1]) if note else 0
+        report = json.loads(summary)
+        if report["report_version"] != 1 or report["mode"] != "full":
+            raise ValueError("unexpected inspect report")
+        if report["raw"] or report["structured"] != report["events"]:
+            raise ValueError("unexpected raw events")
+        count = report["events"]
+        result["templates"] = report["templates"]
+        unmined = report["unmined"]
     elif tail or pending:
         raise ValueError(f"{mode}: incomplete JSONL stream")
     if count != expected:

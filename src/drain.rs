@@ -687,6 +687,11 @@ impl Drain {
         self.unmined
     }
 
+    /// Number of retained templates without materializing their text or parameters.
+    pub fn template_count(&self) -> usize {
+        self.clusters.len()
+    }
+
     fn mine(&mut self, message: &str) -> Option<usize> {
         // Counted before anything is allocated per word.
         if !within_message_limits(message) {
