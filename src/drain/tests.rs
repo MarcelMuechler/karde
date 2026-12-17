@@ -910,3 +910,32 @@ fn explicit_hex_handles_leave_at_signs_in_the_template() {
         assert_eq!(wrapped_value(word), None, "{word}");
     }
 }
+
+#[test]
+fn quoted_filenames_preserve_literal_quotes_escapes_and_utf8_offsets() {
+    let first = r#"Saved object "Été \"final\" report.csv", to cache"#;
+    let second = r#"Saved object "月次  summary.csv", to cache"#;
+    for (a, b) in [(first, second), (second, first)] {
+        let mut miner = Drain::default();
+        let id = miner.add(a).unwrap();
+        assert_eq!(miner.add(a), Some(id));
+        assert_eq!(text(&miner.templates()[id]), a);
+        assert!(miner.params(id, a).unwrap().is_empty());
+        assert_eq!(miner.add(b), Some(id));
+        assert_eq!(
+            text(&miner.templates()[id]),
+            r#"Saved object "<*>", to cache"#
+        );
+        for message in [a, b, r#"Saved object "new weekly report.csv", to cache"#] {
+            let ranges = miner.params(id, message).unwrap();
+            assert_eq!(ranges.len(), 1);
+            let name = &message[ranges[0].clone()];
+            assert_eq!(format!(r#"Saved object "{name}", to cache"#), message);
+        }
+        assert!(
+            miner
+                .params(id, r#"Saved object "just prose", to cache"#)
+                .is_none()
+        );
+    }
+}
