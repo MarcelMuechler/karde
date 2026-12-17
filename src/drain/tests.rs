@@ -1097,3 +1097,28 @@ fn colored_and_plain_durations_replay_without_escape_bytes() {
         assert_eq!(&message[spans[0].clone()], value);
     }
 }
+
+#[test]
+fn shared_color_edges_stay_literal_when_text_varies() {
+    for prefix in ["", "\x1b[32m"] {
+        let messages =
+            ["María", "Rémi", "李"].map(|name| format!("Session opened for {prefix}{name}\x1b[0m"));
+        let mut miner = Drain::default();
+        for _ in 0..2 {
+            assert_eq!(miner.add(&messages[0]), Some(0));
+            assert!(miner.params(0, &messages[0]).unwrap().is_empty());
+        }
+        for message in &messages[1..] {
+            assert_eq!(miner.add(message), Some(0));
+        }
+        assert_eq!(
+            text(&miner.templates()[0]),
+            format!("Session opened for {prefix}<*>\x1b[0m")
+        );
+        for (message, name) in messages.iter().zip(["María", "Rémi", "李"]) {
+            let ranges = miner.params(0, message).unwrap();
+            assert_eq!(ranges.len(), 1);
+            assert_eq!(&message[ranges[0].clone()], name);
+        }
+    }
+}

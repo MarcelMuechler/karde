@@ -144,3 +144,18 @@ from 108 of 251 to 97 of 258. These are counts without parameter ground
 truth. In the paired synthetic probe, inspect time on 50,000 durations
 with a trailing reset rose from 55.9 to 67.0 ms. Plain messages took 47.7
 and 48.6 ms respectively. The Loghub quality baseline passed unchanged.
+
+## Shared colors on varying text (#499)
+
+Identical words remain literal until a differing word shares their outer
+SGR sequences. At that point the common prefix and suffix become template
+literals. A third matching word can reuse that template. Compared with
+55c1a9a, the RabbitMQ development capture retained 65 templates and 258
+parameters. Parameters containing an escape fell from 97 to 4. No reference
+parameter annotations exist for that capture.
+
+In the paired synthetic probe, repeated alternating names with a trailing
+reset took 61.0 versus 72.7 ms. Colored durations took 67.0 versus 68.3 ms
+and the plain control took 46.3 versus 45.8 ms. The Loghub quality baseline
+passed unchanged. Keyed values and differences in the color codes themselves
+can still include escapes.
