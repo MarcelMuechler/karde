@@ -255,10 +255,10 @@ fn wrapped_value(word: &str) -> Option<(Range<usize>, DataType)> {
 /// parameters from the start; a `key=value` with a typed or digit-bearing value keeps its key.
 fn units(message: &str) -> Vec<Unit<'_>> {
     let quote_aware = quoted::may_contain_quote(message);
-    let words: Vec<&str> = if quote_aware {
+    let (words, endings) = if quote_aware {
         quoted::words(message)
     } else {
-        message.split_whitespace().collect()
+        (message.split_whitespace().collect(), Vec::new())
     };
     let at = |w: &str| w.as_ptr() as usize - message.as_ptr() as usize;
     let span = |a: &str, b: &str| at(a)..at(b) + b.len();
@@ -302,6 +302,19 @@ fn units(message: &str) -> Vec<Unit<'_>> {
             DataType::Level => DataType::String,
             ty => ty,
         };
+        if ty == DataType::Path
+            && let Ok(pos) = endings.binary_search_by_key(&i, |&(index, _)| index)
+        {
+            let end = word.len() - endings[pos].1;
+            out.push(Unit {
+                text: word.into(),
+                ty,
+                slot: Slot::Wrapped("", &word[end..]),
+                span: span(word, word),
+            });
+            i += 1;
+            continue;
+        }
         // A typed value in punctuation (`[uuid]`, `(10.0.0.1)`, `42,`) varies like the value
         // itself; the punctuation stays literal (#123).
         if ty == DataType::String

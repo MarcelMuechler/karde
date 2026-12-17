@@ -116,3 +116,16 @@ of processing more units. A second comparison against 17c059b, before
 multiword paths, measured 92.0 versus 98.6 ms. On the first comparison
 standalone paths measured 60.9 versus 62.3 ms and path assignments 60.9
 versus 61.7 ms. The Loghub quality baseline passed unchanged.
+
+## Closing delimiters on command paths (#493)
+
+The command scanner now tracks which final word owns a closing quote and
+optional punctuation. A trailing path argument in a balanced command no
+longer absorbs those delimiters. Unpaired quotes remain untouched. Tests
+cover two commands in one message, both quote styles and a Unicode path.
+
+The paired probe against 730ab3f measured 88.5 versus 103.5 ms for 50,000
+commands ending in a path and 100.3 versus 102.9 ms for the numeric argument
+case. Median peak RSS for both workloads stayed at 18,080 KiB. The Loghub
+baseline passed. These measurements cover the additional cost of preserving
+the literal suffix and processing the split words on this synthetic workload.

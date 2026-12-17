@@ -1027,3 +1027,21 @@ fn quoted_commands_keep_options_and_numeric_arguments_separate() {
         assert_eq!(&message[spans[0].clone()], path);
     }
 }
+
+#[test]
+fn command_paths_exclude_only_balanced_closing_delimiters() {
+    let message = r#"Run "/bin/a -v /tmp/é.csv", then '/bin/b -q C:\logs\b.txt' now"#;
+    let mut miner = Drain::default();
+    let id = miner.add(message).unwrap();
+    let spans = miner.params(id, message).unwrap();
+    let values: Vec<_> = spans.into_iter().map(|r| &message[r]).collect();
+    assert_eq!(values, ["/bin/a", "/tmp/é.csv", "/bin/b", r"C:\logs\b.txt"]);
+    assert_eq!(
+        text(&miner.templates()[id]),
+        r#"Run "<*> -v <*>", then '<*> -q <*>' now"#
+    );
+    let unpaired = r#"Saved /tmp/foo" to cache"#;
+    let id = miner.add(unpaired).unwrap();
+    let spans = miner.params(id, unpaired).unwrap();
+    assert_eq!(&unpaired[spans[0].clone()], r#"/tmp/foo""#);
+}

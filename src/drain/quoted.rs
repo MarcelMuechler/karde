@@ -64,9 +64,6 @@ fn scan(text: &str, first_word_end: usize) -> Option<(Range<usize>, usize)> {
             // boundaries for single-word values of the same key (#487, #489).
             let value = &text[range.clone()];
             if separated && tokens::is_path(value) {
-                if has_option(value) {
-                    return None;
-                }
                 return Some((range, text.len() - after.len()));
             }
             // A quoted request line can contain a path, duration or another typed
@@ -86,16 +83,30 @@ fn scan(text: &str, first_word_end: usize) -> Option<(Range<usize>, usize)> {
     None
 }
 
-pub(super) fn words(message: &str) -> Vec<&str> {
+/// Keep the closing delimiter length by final word index for split commands.
+/// An unmatched trailing quote may itself be part of a filename.
+pub(super) fn words(message: &str) -> (Vec<&str>, Vec<(usize, usize)>) {
+    let mut endings = Vec::new();
     let mut words = Vec::new();
     let mut rest = message.trim_start();
     while !rest.is_empty() {
         let first = rest.find(char::is_whitespace).unwrap_or(rest.len());
-        let end = scan(rest, first).map_or(first, |(_, end)| end);
-        words.push(&rest[..end]);
+        let end = if let Some((range, end)) = scan(rest, first) {
+            let value = &rest[range.clone()];
+            if tokens::is_path(value) && has_option(value) {
+                words.extend(rest[..end].split_whitespace());
+                endings.push((words.len() - 1, end - range.end));
+            } else {
+                words.push(&rest[..end]);
+            }
+            end
+        } else {
+            words.push(&rest[..first]);
+            first
+        };
         rest = rest[end..].trim_start();
     }
-    words
+    (words, endings)
 }
 
 pub(super) fn complete(word: &str) -> Option<Range<usize>> {
@@ -130,7 +141,7 @@ mod tests {
     #[test]
     fn quoted_assignments_keep_byte_boundaries() {
         let message = r#"name="Rémi \"L\"", alias='Ada Lee' fixed"#;
-        let units = words(message);
+        let (units, _) = words(message);
         assert_eq!(units, [r#"name="Rémi \"L\"","#, "alias='Ada Lee'", "fixed"]);
         assert_eq!(&units[0][complete(units[0]).unwrap()], r#"Rémi \"L\""#);
         assert_eq!(&units[1][complete(units[1]).unwrap()], "Ada Lee");
@@ -148,7 +159,7 @@ mod tests {
             r#"Build "release version.123" now"#,
             r#"Saved "monthly report.csv"suffix"#,
         ] {
-            assert!(words(message).into_iter().eq(message.split_whitespace()));
+            assert!(words(message).0.into_iter().eq(message.split_whitespace()));
             assert!(complete(message).is_none());
         }
     }

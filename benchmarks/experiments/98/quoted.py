@@ -30,6 +30,8 @@ def main():
     parser.add_argument("binaries", type=Path, nargs=2)
     args = parser.parse_args()
     cases = {
+        "command_path": ['Running "/usr/bin/worker -v /tmp/a.csv" on node',
+                         'Running "/usr/bin/worker -v /tmp/b.csv" on node'],
         "command": ['Running "/usr/bin/worker --threads 3" on node',
                     'Running "/usr/bin/worker --threads 4" on node'],
         "path_assignment": ['Saved object path="/tmp/Été rapport.csv" to cache',
