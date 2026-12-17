@@ -178,16 +178,27 @@ unknown reason codes.
 
 ## Installation
 
-```
-cargo install karde        # installs the `karde` binary
+Build the current CLI from source with Rust 1.88 or newer.
+
+```sh
+git clone https://github.com/MarcelMuechler/karde.git
+cd karde
+cargo install --locked --path .
+karde --version
 ```
 
-Or download a binary for Linux, macOS or Windows from the
-[releases](https://github.com/MarcelMuechler/karde/releases). As a library, depend on
-`karde` and `use karde::…`.
+If you already have a checkout, run the last two commands from its root.
+For local library development, add `karde = { path = "../karde" }` under
+`[dependencies]` in a sibling project.
 
-When a release includes `SHA256SUMS`, download it alongside the binaries and verify them
-with `sha256sum --check SHA256SUMS`.
+The [v0.3.0 binaries](https://github.com/MarcelMuechler/karde/releases/tag/v0.3.0)
+predate the rename and use the `loglens` command. The source checkout also
+reports version 0.3.0 but builds `karde` with the newer commands documented here.
+The `karde` crate at this version is unavailable from crates.io.
+
+For releases that include `SHA256SUMS`, download it alongside the selected
+binary and run `sha256sum --check --ignore-missing SHA256SUMS` on Linux.
+Check that the selected filename is listed with `OK`.
 
 ## Scope
 
