@@ -1640,3 +1640,35 @@ fn long_schema_target_preserves_symlink_permissions_and_stale_sibling() {
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[cfg(unix)]
+#[test]
+fn non_replayable_input_does_not_wait_for_a_profile_writer() {
+    let path =
+        std::env::temp_dir().join(format!("karde-unused-profile-{}.fifo", std::process::id()));
+    assert!(
+        Command::new("mkfifo")
+            .arg(&path)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let child = Command::new(env!("CARGO_BIN_EXE_karde"))
+        .args(["parse", "-", "--params", "--profile"])
+        .arg(&path)
+        .stdin(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let output = wait_for_test_child(child);
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(text(&output.stderr).contains("--params needs a regular file"));
+}
+
+#[test]
+fn invalid_inline_columns_are_checked_before_replay() {
+    let out = karde(&["parse", "-", "--params", "--fixed-width", "id=1"], b"");
+    assert_eq!(out.status.code(), Some(1));
+    assert!(text(&out.stderr).contains("--fixed-width expects"));
+}

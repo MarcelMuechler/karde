@@ -537,12 +537,17 @@ impl ReplayFile {
 }
 
 fn parse(args: &Args) -> io::Result<()> {
-    let profile = args.profile.map(read_profile).transpose()?;
+    // Validate inline syntax before opening input. A profile path can be
+    // a pipe, so check the two-pass source before waiting for its writer.
+    let replay = || args.params.then(|| ReplayFile::open(args.file)).transpose();
+    let (mut replay, profile) = match args.profile {
+        Some(ProfileArg::Columns(columns)) => {
+            let schemas = fixed_width_profile(columns)?;
+            (replay()?, Some(schemas))
+        }
+        profile => (replay()?, profile.map(read_profile).transpose()?),
+    };
     // Parameter values need the final templates (#87): first mine, then write the events.
-    let mut replay = args
-        .params
-        .then(|| ReplayFile::open(args.file))
-        .transpose()?;
     let (first, mut structure, mut events, source) = if let Some(replay) = &mut replay {
         let (Structure { source, .. }, first, _) = open(args, Some(replay.pass()?), profile)?;
         let mut first = first.with_parse_ahead(source.capabilities.size)?;
