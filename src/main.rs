@@ -423,6 +423,30 @@ fn open_input(args: &Args, input_file: Option<File>) -> io::Result<(Input, Optio
     Ok((input, source))
 }
 
+/// Keep the temporary basename short even for a target at the filesystem
+/// name limit. A stale sibling is never opened, overwritten or removed.
+fn temporary_schema(target: &Path) -> io::Result<(std::path::PathBuf, File)> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    for attempt in 0..64 {
+        let path = target.with_file_name(format!(".karde-{}-{attempt}.tmp", std::process::id()));
+        match options.open(&path) {
+            Ok(file) => return Ok((path, file)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "no free temporary schema filename",
+    ))
+}
+
 /// Writes a schema file so that a failed write keeps the previous one (#374): into a temporary
 /// file next to it, then renamed over it. Devices and pipes are written directly.
 fn write_schema(path: &Path, input: Option<Handle>, schema: &serde_json::Value) -> io::Result<()> {
@@ -452,14 +476,7 @@ fn write_schema(path: &Path, input: Option<Handle>, schema: &serde_json::Value) 
     }
     // A symlink stays one: its target is replaced.
     let target = path.canonicalize()?;
-    let mut name = std::ffi::OsString::from(".");
-    name.push(target.file_name().unwrap_or_default());
-    name.push(format!(".{}.tmp", std::process::id()));
-    let temporary = target.with_file_name(name);
-    let file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temporary)?;
+    let (temporary, file) = temporary_schema(&target)?;
     let result = write(&file)
         .and_then(|()| file.set_permissions(metadata.permissions()))
         .and_then(|()| file.sync_all());

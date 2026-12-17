@@ -1598,3 +1598,45 @@ fn full_json_diagnostics_count_present_nulls_across_schemas() {
     assert_eq!(replay["raw"], 1);
     std::fs::remove_file(path).unwrap();
 }
+
+#[cfg(unix)]
+#[test]
+fn long_schema_target_preserves_symlink_permissions_and_stale_sibling() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let dir = std::env::temp_dir().join(format!("karde-long-schema-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let target = dir.join("s".repeat(250));
+    let link = dir.join("profile.json");
+    std::fs::write(&target, b"old").unwrap();
+    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o640)).unwrap();
+    symlink(target.file_name().unwrap(), &link).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_karde"))
+        .args(["inspect", "-", "--schema"])
+        .arg(&link)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // Discovery waits for input, so this collision is deterministic.
+    let stale = dir.join(format!(".karde-{}-0.tmp", child.id()));
+    std::fs::write(&stale, b"unrelated").unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"{\"id\":1}\n")
+        .unwrap();
+    let out = wait_for_test_child(child);
+    assert!(out.status.success(), "{out:?}");
+    assert!(link.is_symlink());
+    assert_eq!(std::fs::read(&stale).unwrap(), b"unrelated");
+    assert_eq!(
+        std::fs::metadata(&target).unwrap().permissions().mode() & 0o777,
+        0o640
+    );
+    let doc: serde_json::Value = serde_json::from_slice(&std::fs::read(&target).unwrap()).unwrap();
+    assert_eq!(doc["schemas"][0]["format"], "jsonl");
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3);
+    std::fs::remove_dir_all(dir).unwrap();
+}
