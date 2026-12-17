@@ -257,12 +257,22 @@ fn wrapped_value(word: &str) -> Option<(Range<usize>, DataType)> {
 
 /// Only outer SGR sequences are literal. Use the actual subslice offset:
 /// a numeric parameter can also occur in the color code (#497).
-fn colored_value(word: &str) -> Option<(Range<usize>, DataType)> {
+fn color_edges(word: &str) -> Option<(&str, &str)> {
+    if !word.contains('\x1b') {
+        return None;
+    }
     let value = crate::text::trim_color(word);
     if value.is_empty() || value.len() == word.len() || value.contains('\x1b') {
         return None;
     }
     let start = value.as_ptr() as usize - word.as_ptr() as usize;
+    Some((&word[..start], &word[start + value.len()..]))
+}
+
+fn colored_value(word: &str) -> Option<(Range<usize>, DataType)> {
+    let (pre, post) = color_edges(word)?;
+    let start = pre.len();
+    let value = &word[start..word.len() - post.len()];
     match tokens::classify(value) {
         DataType::String | DataType::Level => {
             let (range, ty) = wrapped_value(value)?;
@@ -318,10 +328,7 @@ fn units(message: &str) -> Vec<Unit<'_>> {
             i += 1;
             continue;
         }
-        if colored
-            && word.contains('\x1b')
-            && let Some((range, ty)) = colored_value(word)
-        {
+        if colored && let Some((range, ty)) = colored_value(word) {
             out.push(Unit {
                 text: word.into(),
                 ty,
@@ -443,6 +450,11 @@ fn keeps(slot: Slot<&str>, unit: &Unit) -> bool {
 /// Delimiters shared by two different values. A labelled parenthesis stays
 /// literal until two numeric variants meet in an existing cluster.
 fn wrapper<'a>(a: &'a str, b: &str) -> Option<(&'a str, &'a str)> {
+    if let Some(edges) = color_edges(a)
+        && color_edges(b) == Some(edges)
+    {
+        return Some(edges);
+    }
     if let Some((label, inner)) = a.split_once('(')
         && is_label(label)
     {
@@ -597,7 +609,12 @@ impl Cluster {
             let slot = slot.borrowed();
             // The final template must be able to reproduce the original
             // escapes without including them in the parameter (#497).
-            if (slot.colored() || unit.slot.colored()) && slot != unit.slot {
+            if (slot.colored() || unit.slot.colored())
+                && slot != unit.slot
+                && !matches!((slot, unit.slot),
+                    (Slot::Wrapped(pre, post), Slot::Literal(value))
+                        if color_edges(value) == Some((pre, post)))
+            {
                 return (0.0, params);
             }
             match (slot, unit.slot) {

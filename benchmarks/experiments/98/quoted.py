@@ -30,6 +30,7 @@ def main():
     parser.add_argument("binaries", type=Path, nargs=2)
     args = parser.parse_args()
     cases = {
+        "ansi_text": ["Session opened for alpha\x1b[0m", "Session opened for beta\x1b[0m"],
         "ansi": ["Request done in 3ms\x1b[0m", "Request done in 4ms\x1b[0m"],
         "command_path": ['Running "/usr/bin/worker -v /tmp/a.csv" on node',
                          'Running "/usr/bin/worker -v /tmp/b.csv" on node'],
