@@ -20,12 +20,12 @@ mod suggest;
 mod validate;
 
 const USAGE: &str = "\
-usage: karde inspect <file> [--quick | [--profile <profile.json>] [--schema <out.json>]] [--explain] [--json]
+usage: karde inspect <file> [--quick | [--profile <profile.json> | --fixed-width <columns>] [--schema <out.json>]] [--explain] [--json]
        karde suggest <profile.json>
        karde validate <file> --profile <profile.json>
-       karde parse <file> [--schema <out.json>] [--profile <profile.json>] [--timezone ±HH:MM]
+       karde parse <file> [--schema <out.json>] [--profile <profile.json> | --fixed-width <columns>] [--timezone ±HH:MM]
                     [--params | --no-templates]
-       karde tail <file> [--profile <profile.json>] [--timezone ±HH:MM] [--follow-name] [--no-templates]
+       karde tail <file> [--profile <profile.json> | --fixed-width <columns>] [--timezone ±HH:MM] [--follow-name] [--no-templates]
        karde export <schema.json> --format regex|grok|vrl [--schema-id <id>]
 
 <file> may be `-` for stdin. Use `-- <file>` for a path starting with `--`.
@@ -39,6 +39,7 @@ Prefix an option value starting with `--` with `./` when it is a relative path.
   parse      structured events as JSON Lines on stdout
   --schema   write the detected schema as JSON; it is also a profile
   --profile  parse with a saved schema instead of discovering one
+  --fixed-width  declare UTF-8 byte starts, e.g. id=0,tag=4,body=8
   --timezone offset of local times in the file, completes normalized timestamps
   --params   parameter values of each message in its final template; reads the file twice
   --no-templates  skip template mining and omit template IDs from events
@@ -53,7 +54,7 @@ struct Args<'a> {
     command: &'a str,
     file: &'a Path,
     schema: Option<&'a Path>,
-    profile: Option<&'a Path>,
+    profile: Option<ProfileArg<'a>>,
     format: Option<&'a str>,
     schema_id: Option<usize>,
     explain: bool,
@@ -89,7 +90,20 @@ fn args(args: &[OsString]) -> Option<Args<'_>> {
             }
             Some("--schema") if matches!(command, "inspect" | "parse") => &mut schema,
             Some("--profile") if matches!(command, "inspect" | "parse" | "tail" | "validate") => {
-                &mut profile
+                let path = Path::new(it.next().filter(|arg| !is_option(arg))?);
+                profile
+                    .replace(ProfileArg::File(path))
+                    .is_none()
+                    .then_some(())?;
+                continue;
+            }
+            Some("--fixed-width") if matches!(command, "inspect" | "parse" | "tail") => {
+                let columns = it.next().filter(|arg| !is_option(arg))?.to_str()?;
+                profile
+                    .replace(ProfileArg::Columns(columns))
+                    .is_none()
+                    .then_some(())?;
+                continue;
             }
             Some("--format") if command == "export" => {
                 format
@@ -223,8 +237,50 @@ fn main() -> ExitCode {
     }
 }
 
-fn read_profile(path: &Path) -> io::Result<Vec<Schema>> {
+#[derive(Clone, Copy)]
+enum ProfileArg<'a> {
+    File(&'a Path),
+    Columns(&'a str),
+}
+
+fn read_profile(arg: ProfileArg<'_>) -> io::Result<Vec<Schema>> {
+    let path = match arg {
+        ProfileArg::File(path) => path,
+        ProfileArg::Columns(columns) => return fixed_width_profile(columns),
+    };
     load_profile(path).map(|(_, schemas)| schemas)
+}
+
+/// Use the same profile validation and serialization path as a saved layout.
+fn fixed_width_profile(columns: &str) -> io::Result<Vec<Schema>> {
+    use serde_json::json;
+
+    let invalid = || {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "--fixed-width expects name=byte pairs with unique names and increasing starts from zero, e.g. id=0,body=8",
+        )
+    };
+    let mut names = Vec::new();
+    let mut starts = Vec::new();
+    let mut fields = Vec::new();
+    for column in columns.split(',') {
+        let (name, start) = column.split_once('=').ok_or_else(invalid)?;
+        let name = name.trim();
+        let start = start.trim();
+        if name.is_empty() || !start.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(invalid());
+        }
+        names.push(name);
+        starts.push(start.parse::<usize>().map_err(|_| invalid())?);
+        fields.push(json!({"name": name, "type": "string", "optional": true,
+            "extraction": 1, "type_confidence": 1}));
+    }
+    profile::read_all(&json!({"version": output::CONTRACT_VERSION, "schemas": [{
+        "format": "fixed_width", "confidence": 1,
+        "parser": {"starts": starts, "names": names}, "fields": fields
+    }]}))
+    .map_err(|_| invalid())
 }
 
 fn load_profile(path: &Path) -> io::Result<(serde_json::Value, Vec<Schema>)> {
@@ -284,7 +340,7 @@ fn export(args: &Args) -> io::Result<()> {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, msg));
         }
     };
-    let schemas = read_profile(args.file)?;
+    let schemas = read_profile(ProfileArg::File(args.file))?;
     if schemas.is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -464,12 +520,12 @@ impl ReplayFile {
 }
 
 fn parse(args: &Args) -> io::Result<()> {
+    let profile = args.profile.map(read_profile).transpose()?;
     // Parameter values need the final templates (#87): first mine, then write the events.
     let mut replay = args
         .params
         .then(|| ReplayFile::open(args.file))
         .transpose()?;
-    let profile = args.profile.map(read_profile).transpose()?;
     let (first, mut structure, mut events, source) = if let Some(replay) = &mut replay {
         let (Structure { source, .. }, first, _) = open(args, Some(replay.pass()?), profile)?;
         let mut first = first.with_parse_ahead(source.capabilities.size)?;

@@ -119,7 +119,20 @@ discarded headers. Known formats and explicitly supplied profiles are unaffected
 
 ## Fixed-width reports
 
-For known byte layouts, supply a `fixed_width` profile. The
+Declare known columns by name and start position with `--fixed-width` on
+`inspect`, `parse` or `tail`. Save the layout for later use with `--schema`.
+
+```sh
+karde inspect report.log --fixed-width id=0,tag=4,body=8 --schema report.json
+karde parse report.log --profile report.json
+```
+
+This creates a `fixed_width` profile with optional string fields, preserving
+leading zeros. Names must be unique and cannot include commas or equals signs.
+Use a saved profile to specify types or select a message for template mining.
+The inline option takes the place of `--profile` and cannot be used with `--quick`.
+
+The
 [example for util-linux last](docs/last-iso.json) describes the default ISO layout
 tested with util-linux 2.42.4. Use it with a report saved in that layout.
 

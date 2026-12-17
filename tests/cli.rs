@@ -1445,3 +1445,67 @@ fn fixed_width_profile_round_trips_and_rejects_misaligned_rows() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn inline_columns_save_a_reusable_profile_and_preserve_strings() {
+    let path = std::env::temp_dir().join(format!("karde-columns-{}.json", std::process::id()));
+    let saved = path.to_str().unwrap();
+    let data = "007 ok  café\n002     done\n   é\n".as_bytes();
+    let layout = "id=0, tag=4,body=8";
+    let summary = karde(
+        &[
+            "inspect",
+            "-",
+            "--json",
+            "--fixed-width",
+            layout,
+            "--schema",
+            saved,
+        ],
+        data,
+    );
+    assert!(summary.status.success(), "{summary:?}");
+    let info: serde_json::Value = serde_json::from_slice(&summary.stdout).unwrap();
+    assert_eq!(info["from_profile"], true);
+    assert_eq!(info["raw"], 1);
+    let inline = karde(&["parse", "-", "--fixed-width", layout], data);
+    let replay = karde(&["parse", "-", "--profile", saved], data);
+    std::fs::remove_file(path).unwrap();
+    assert!(inline.status.success() && replay.status.success());
+    assert_eq!(inline.stdout, replay.stdout);
+    let rows: Vec<serde_json::Value> = String::from_utf8(inline.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(rows[0]["fields"]["id"], "007");
+    assert_eq!(rows[0]["fields"]["body"], "café");
+    assert!(rows[1]["fields"].get("tag").is_none());
+    assert_eq!(rows[2]["raw"], "   é");
+}
+
+#[test]
+fn inline_columns_reject_bad_layouts_and_conflicting_flags() {
+    for layout in [
+        "a=0", "a=1,b=2", "a=0,a=1", "a=0,b=0", "=0,b=4", "a=0,b=-1", "a=0,b", "a=0,",
+    ] {
+        let out = karde(&["parse", "-", "--fixed-width", layout], b"bad\n");
+        assert_eq!(out.status.code(), Some(1), "{layout}");
+        assert!(out.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&out.stderr).contains("--fixed-width"));
+    }
+    for args in [
+        &["parse", "-", "--profile", "bad", "--fixed-width", "a=0,b=4"][..],
+        &["inspect", "-", "--fixed-width", "a=0,b=4", "--quick"],
+        &[
+            "tail",
+            "-",
+            "--fixed-width",
+            "a=0,b=4",
+            "--fixed-width",
+            "a=0,b=2",
+        ],
+    ] {
+        assert_eq!(karde(args, b"").status.code(), Some(2));
+    }
+}
