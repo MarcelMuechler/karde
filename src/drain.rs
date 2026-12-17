@@ -279,7 +279,7 @@ fn units(message: &str) -> Vec<Unit<'_>> {
         }
         let word = words[i];
         if quote_aware && let Some(range) = quoted::complete(word) {
-            let (ty, slot) = if range.start == 1 && tokens::is_path(&word[range.clone()]) {
+            let (ty, slot) = if tokens::is_path(&word[range.clone()]) {
                 (
                     DataType::Path,
                     Slot::Wrapped(&word[..range.start], &word[range.end..]),
@@ -549,6 +549,13 @@ impl Cluster {
             let slot = slot.borrowed();
             match (slot, unit.slot) {
                 (Slot::Param, _) => params += 1,
+                // Merging two distinct quoted assignments would put the key
+                // itself inside the projected value (#489).
+                (Slot::Wrapped(a, _), Slot::Wrapped(b, _))
+                    if slot != unit.slot && (a.contains('=') || b.contains('=')) =>
+                {
+                    return (0.0, params);
+                }
                 (Slot::Wrapped(..) | Slot::Quoted(..), _) => {}
                 _ if keeps(slot, unit) => equal += 1,
                 (Slot::Literal(a), Slot::Literal(b)) if strict => {

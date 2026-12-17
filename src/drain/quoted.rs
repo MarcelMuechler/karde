@@ -26,7 +26,7 @@ fn filename(value: &str) -> bool {
         && !value.contains(['/', ':', '='])
 }
 
-/// Locate a quoted assignment or standalone filename. Escapes affect scanning only.
+/// Locate a quoted assignment, filename or path. Escapes affect scanning only.
 fn scan(text: &str, first_word_end: usize) -> Option<(Range<usize>, usize)> {
     let first = &text[..first_word_end];
     let opening = if first.starts_with(['"', '\'']) {
@@ -48,12 +48,9 @@ fn scan(text: &str, first_word_end: usize) -> Option<(Range<usize>, usize)> {
             let after = suffix.strip_prefix(SUFFIXES).unwrap_or(suffix);
             let separated = after.is_empty() || after.starts_with(char::is_whitespace);
             let range = opening + 1..index;
-            // A standalone path can itself contain whitespace and typed words (#487).
-            if separated
-                && index > first_word_end
-                && opening == 0
-                && tokens::is_path(&text[range.clone()])
-            {
+            // A path can contain whitespace and typed words. Keep the same
+            // boundaries for single-word values of the same key (#487, #489).
+            if separated && tokens::is_path(&text[range.clone()]) {
                 return Some((range, text.len() - after.len()));
             }
             // A quoted request line can contain a path, duration or another typed
@@ -90,7 +87,7 @@ pub(super) fn complete(word: &str) -> Option<Range<usize>> {
     if !body.ends_with(['"', '\'']) {
         return None;
     }
-    let first = word.find(char::is_whitespace)?;
+    let first = word.find(char::is_whitespace).unwrap_or(word.len());
     let (value, end) = scan(word, first)?;
     (end == word.len()).then_some(value)
 }

@@ -80,3 +80,19 @@ per binary, 50,000 rows per run, yielded the following medians in milliseconds.
 Only the path case changed template count (two to one). Median peak RSS
 was unchanged within each pair. The workload repeats two synthetic messages
 and host load was uncontrolled. The Loghub quality baseline passed unchanged.
+
+## Quoted path assignments (#489)
+
+Reusing the four paths above in `Saved object path="<path>" to cache`,
+the release CLI at 8267af0 returned two truncated parameters and omitted
+the other two. All four `pairs.path` values were complete. The candidate
+returned four complete parameter ranges and one template instead of three.
+With alternating `src` and `dst` keys, keep separate templates so neither
+key is absorbed by the parameter. Paths stay typed even for a single word.
+The command-line ambiguity described above also applies to assignments.
+
+In the same paired probe, the new path assignment workload changed from
+two templates to one. Median inspect time went from 82.7 to 62.2 ms with
+median peak RSS of 17,880 KiB in both runs. The other cases retained their
+template counts. These repeated synthetic examples exercise boundaries
+and do not estimate how frequent path assignments are in practice.
