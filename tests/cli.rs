@@ -1326,7 +1326,14 @@ fn inspect_json_separates_sample_lines_from_event_counts() {
         quick["sample"],
         json!({"lines": 13, "additional_lines": 0, "excluded": 0})
     );
-    for key in ["events", "structured", "raw", "templates", "unmined"] {
+    for key in [
+        "events",
+        "structured",
+        "schema_counts",
+        "raw",
+        "templates",
+        "unmined",
+    ] {
         assert!(quick.get(key).is_none());
     }
     let full = run(&["inspect", "-", "--json"]);
@@ -1337,6 +1344,7 @@ fn inspect_json_separates_sample_lines_from_event_counts() {
     assert_eq!(full["from_profile"], false);
     assert_eq!(full["events"], 13);
     assert_eq!(full["structured"], 12);
+    assert_eq!(full["schema_counts"], json!([12]));
     assert_eq!(full["raw"], 1);
     assert_eq!(full["templates"], 4);
     assert_eq!(full["unmined"], 0);
@@ -1537,4 +1545,26 @@ fn validate_counts_optional_columns_beyond_the_first_examples() {
             {"schema":1,"field_index":2,"count":1}
         ])
     );
+}
+
+#[test]
+fn full_inspection_counts_events_by_schema_including_unused_layouts() {
+    use serde_json::{Value, json};
+    let path =
+        std::env::temp_dir().join(format!("karde-schema-counts-{}.json", std::process::id()));
+    let file = path.to_str().unwrap();
+    let run = |input: &[u8], options: &[&str]| -> Value {
+        let args = [&["inspect", "-", "--json"][..], options].concat();
+        let out = karde(&args, input);
+        assert!(out.status.success(), "{out:?}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let mixed = run(b"{\"a\":1}\n[2]\n{\"a\":3}\n", &["--schema", file]);
+    assert_eq!(mixed["schema_counts"], json!([2, 1]));
+    let replay = run(b"[4]\nwrong\n", &["--profile", file]);
+    assert_eq!(replay["schema_counts"], json!([0, 1]));
+    assert_eq!(replay["structured"], 1);
+    assert_eq!(replay["raw"], 1);
+    assert_eq!(run(b"", &[])["schema_counts"], json!([]));
+    std::fs::remove_file(path).unwrap();
 }

@@ -95,13 +95,14 @@ pub(super) fn inspect(args: &Args) -> io::Result<()> {
     let mut progress = Progress::new(&structure);
     // Only counted: serializing events nobody reads cost ~20 % of the time (#90).
     let mut counts = Counts::default();
+    let mut schema_counts = vec![0u64; structure.schemas.len()];
     // Count and first line numbers per reason, for --explain (#398).
     let mut reasons: BTreeMap<String, (u64, Vec<u64>)> = BTreeMap::new();
     while let Some(item) = events.next() {
         progress.update(&item);
         let (lines, event) = item?;
         match event.schema {
-            Some(_) => counts.structured += 1,
+            Some(id) => schema_counts[id] += 1,
             None => {
                 counts.raw += 1;
                 if args.explain {
@@ -120,6 +121,7 @@ pub(super) fn inspect(args: &Args) -> io::Result<()> {
         }
     }
     progress.done();
+    counts.structured = schema_counts.iter().sum();
     let mut out = io::stdout().lock();
     if args.json {
         let mut result = report(&structure, "full");
@@ -127,6 +129,7 @@ pub(super) fn inspect(args: &Args) -> io::Result<()> {
         result["from_profile"] = json!(args.profile.is_some());
         result["events"] = json!(counts.structured + counts.raw);
         result["structured"] = json!(counts.structured);
+        result["schema_counts"] = json!(schema_counts);
         result["raw"] = json!(counts.raw);
         result["templates"] = json!(events.miner().template_count());
         result["unmined"] = json!(events.miner().unmined());

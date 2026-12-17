@@ -57,7 +57,9 @@ JSON diagnostics omit sample values. Field names and source paths remain visible
 - `mode: "full"` includes the file-level `format` (a format name, `"mixed"` or
   `null` when undetected), `from_profile`, total `events`, `structured`, `raw`, the
   number of retained `templates` and `unmined` (messages skipped due to mining
-  limits). A multiline event counts once.
+  limits). A multiline event counts once. `schema_counts` lists structured event
+  counts in schema order, including zeros for unused layouts. Its sum equals
+  `structured` and excludes raw events.
 - `mode: "quick"` (`--quick --json`) reports only sample evidence. `sample.lines`
   counts physical lines, including `sample.excluded`. `sample.additional_lines`
   counts lines from regions beyond the initial prefix.
