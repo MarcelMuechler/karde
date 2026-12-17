@@ -15,6 +15,7 @@ can truncate over-width names. The annotations match the displayed values.
 | Method | Result |
 | --- | --- |
 | Karde discovery on the complete fixed-width report | 0 / 24 session rows structured, 0 / 136 exact field values |
+| Karde with [declared profile](../../../docs/last-iso.json) | 24 / 24 exact field tuples, including missing cells |
 | Declared ISO widths on the same report | 24 / 24 exact non-empty field tuples |
 | Shared-space offsets, learned on 11 completed sessions | 2 / 13 exact non-empty field tuples on held-out sessions |
 
@@ -22,8 +23,7 @@ The common-space rule places an extra cut inside the logout field, where the
 dash and timestamp have stable positions. In a separate free-text control it
 also splits every word of `Request for 1 items` into its own field. Widening
 the required gaps would discard the true separator after a full-width user
-or host. The next fixed-width implementation should use a declared layout or
-an independently verifiable format signature. This sample supports exact
+or host. Karde accepts a declared layout through a profile. This sample supports exact
 column slicing for a known format and gives insufficient evidence for
 generic discovery.
 

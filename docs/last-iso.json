@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "schemas": [{
+    "format": "fixed_width",
+    "confidence": 1,
+    "parser": {
+      "starts": [0, 9, 22, 39, 65, 93],
+      "names": ["user", "tty", "host", "login", "logout", "duration"]
+    },
+    "fields": [
+      {"name": "user", "type": "string", "optional": false, "extraction": 1, "type_confidence": 1},
+      {"name": "tty", "type": "string", "optional": false, "extraction": 1, "type_confidence": 1},
+      {"name": "host", "type": "string", "optional": true, "extraction": 1, "type_confidence": 1},
+      {"name": "login", "type": "timestamp", "optional": false, "extraction": 1, "type_confidence": 1},
+      {"name": "logout", "type": "string", "optional": false, "extraction": 1, "type_confidence": 1},
+      {"name": "duration", "type": "string", "optional": true, "extraction": 1, "type_confidence": 1}
+    ]
+  }]
+}

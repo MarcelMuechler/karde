@@ -326,11 +326,12 @@ impl Events {
             );
         }
         // Secondary layouts may split a continuation only when a directive selected them.
-        // For a declared CSV layout, indentation is part of the row syntax.
+        // In declared CSV and fixed-width layouts, indentation is part of the row syntax.
         let may_continue = self.last.as_ref().is_some_and(|(_, event)| {
-            event
-                .schema
-                .is_some_and(|id| !format::csv::has_directive(&self.parsers[id].schema.parser))
+            event.schema.is_some_and(|id| {
+                let schema = &self.parsers[id].schema;
+                schema.format != Format::FixedWidth && !format::csv::has_directive(&schema.parser)
+            })
         }) && text.is_some_and(|t| evidence(t) != Evidence::None);
         let event = match precomputed {
             Some(event) => event.schema.is_some().then_some(event),
@@ -382,6 +383,7 @@ impl Events {
             if active == Some(&false)
                 || (may_continue
                     && id > 0
+                    && parser.schema.format != Format::FixedWidth
                     && !(active == Some(&true)
                         && format::csv::has_directive(&parser.schema.parser)))
             {

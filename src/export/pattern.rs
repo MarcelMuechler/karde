@@ -70,6 +70,9 @@ pub(super) fn generate(schema: &Schema, dialect: Dialect) -> Result<Export, Stri
             "JSON Lines needs a JSON parser; it has no fixed field order a pattern could describe"
                 .into(),
         ),
+        (_, Format::FixedWidth) => {
+            return Err("fixed-width columns need UTF-8 byte slicing and padding removal".into());
+        }
         (_, Format::Xml) => {
             return Err(
                 "XML needs an XML parser; a pattern cannot describe nested elements".into(),

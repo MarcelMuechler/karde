@@ -50,6 +50,7 @@ fn schema(schema: &J) -> Result<Schema> {
         Format::Xml,
         Format::Logfmt,
         Format::Csv,
+        Format::FixedWidth,
         Format::Syslog3164,
         Format::Syslog5424,
         Format::AccessLog,
@@ -74,7 +75,7 @@ fn schema(schema: &J) -> Result<Schema> {
             )
         }
     };
-    let parser = parser(schema.get("parser").unwrap_or(&J::Null))?;
+    let parser = parser(format, schema.get("parser").unwrap_or(&J::Null))?;
     crate::format::parser(format, &parser)
         .ok_or("the profile's parser description does not fit its format")?;
     Ok(Schema {
@@ -204,9 +205,22 @@ fn token_kind(name: &str) -> Result<TokenKind> {
         .ok_or_else(|| format!("unknown token kind {name:?}"))
 }
 
-fn parser(j: &J) -> Result<ParserSpec> {
+fn parser(format: Format, j: &J) -> Result<ParserSpec> {
     if j.is_null() {
         return Ok(ParserSpec::Fixed);
+    }
+    if format == Format::FixedWidth {
+        let starts = j
+            .get("starts")
+            .and_then(J::as_array)
+            .and_then(|values| values.iter().map(|n| n.as_u64()?.try_into().ok()).collect())
+            .ok_or("fixed-width starts must be an array of nonnegative integers")?;
+        let names = j
+            .get("names")
+            .and_then(J::as_array)
+            .and_then(|n| n.iter().map(|v| v.as_str().map(String::from)).collect())
+            .ok_or("fixed-width names must be an array of strings")?;
+        return Ok(ParserSpec::FixedWidth { starts, names });
     }
     if let Some(d) = j.get("delimiter") {
         let mut chars = d.as_str().unwrap_or_default().chars();
