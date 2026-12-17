@@ -117,3 +117,54 @@ For the numeric-delay experiment, apply `delay-numbers.patch` with
 `git apply --unidiff-zero` to a disposable checkout at `ff8336d` and repeat
 the replay and the usual quality and performance benchmarks. The quality
 gate reports the reductions above.
+
+## Literal context versus observed variation
+
+[The promotion replay](promotion.rs) tests six independent synthetic
+families of four messages each. The first three train one Drain cluster
+per family. The fourth stays unseen. Each family should remain together
+regardless of the parameter annotations. A literal status in the fixed
+control and a variable status in the late-change family have identical
+training bytes.
+
+Three policies operate on the same frozen parameter positions. **Eager**
+keeps Karde's output. **Context** treats a value directly after `route `,
+`status ` or `HTTP/` as a literal. **Variation** retains a parameter only
+after observing two distinct training values at its position. Checking
+against the first value requires one reference and a variation bit per
+slot. The experiment keeps the messages for replay. It does not measure
+the cost of storing the first values in a streaming implementation.
+
+If a newly literal position differs from the first training example, the
+frozen template rejects the row and emits no spans. An intact group
+accepts all four rows. This measures membership in the original group,
+without retraining or routing rejected rows to other clusters. It cannot
+measure false merges across families. The runner prints UTF-8 byte ranges
+and fit per row. Each order has 24 expected ranges.
+
+| Policy | Training order | Intact groups / 6 | Accepted / 24 | Exact | Extra | Missed |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Eager | All three | 6 | 24 | 24 | 24 | 0 |
+| Context | Forward or reverse | 2 | 17 | 6 | 0 | 18 |
+| Context | Second row first | 2 | 14 | 5 | 0 | 19 |
+| Variation | All three | 4 | 22 | 16 | 0 | 8 |
+
+The fixed control accounts for eight extra eager spans. Both alternative
+policies remove those false positives. Variation preserves all changing
+routes, statuses and versions observed during training. It misses all four
+repeated request IDs and all four statuses when the first change arrives
+on the held-out row. Context also loses variable routes and protocol
+versions. A different first literal changes which rows it accepts.
+
+Keep the production policy. The synthetic trade-off and the earlier
+whole-miner regression give no evidence for a global delayed promotion
+rule. Whether status changes should define separate groups is outside this
+experiment.
+
+```sh
+cargo build --locked --lib
+rustc --edition 2024 -L dependency=target/debug/deps \
+  --extern karde=target/debug/libkarde.rlib \
+  benchmarks/experiments/302/promotion.rs -o target/promotion
+target/promotion
+```
