@@ -96,6 +96,8 @@ pub enum Format {
     Xml,
     Logfmt,
     Csv,
+    /// User-declared byte columns in the decoded line.
+    FixedWidth,
     Syslog3164,
     Syslog5424,
     /// Common / Combined Log Format of web servers.
@@ -132,6 +134,11 @@ pub struct Schema {
 pub enum ParserSpec {
     /// The format's syntax defines the fields (JSON Lines, logfmt, syslog).
     Fixed,
+    /// Zero-based UTF-8 byte starts, beginning at zero. The last field extends to EOL.
+    FixedWidth {
+        starts: Vec<usize>,
+        names: Vec<String>,
+    },
     Csv {
         delimiter: char,
         /// Column names, in column order.

@@ -1383,3 +1383,55 @@ fn json_explanation_distinguishes_discovery_and_raw_diagnostics() {
     assert_eq!(rejected["evidence"]["rejected_text"][0]["lines"], 10);
     assert_eq!(rejected["raw_reasons"]["no_schema"]["count"], 20);
 }
+
+#[test]
+fn fixed_width_profile_round_trips_and_rejects_misaligned_rows() {
+    use serde_json::{Value, json};
+
+    let dir = std::env::temp_dir().join(format!("karde-widths-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let profile = dir.join("profile.json");
+    let sidecar = dir.join("schema.json");
+    let profile_path = profile.to_str().unwrap();
+    let saved = sidecar.to_str().unwrap();
+    let doc = json!({"version":1,"schemas":[{
+        "format":"fixed_width","confidence":1,"message":"message",
+        "parser":{"starts":[0,4,8],"names":["id","tag","body"]},
+        "fields":[
+            {"name":"id","type":"int","optional":false,"extraction":1,"type_confidence":1},
+            {"name":"tag","type":"string","optional":true,"extraction":1,"type_confidence":1},
+            {"name":"message","source":"body","type":"string","optional":false,"extraction":1,"type_confidence":1}
+        ]
+    }]});
+    std::fs::write(&profile, doc.to_string()).unwrap();
+    let data = "  10ok  job 100 done\n  11    job 200 done\n  12\n   é    split\n";
+    let out = karde(
+        &["parse", "-", "--profile", profile_path, "--schema", saved],
+        data.as_bytes(),
+    );
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let events: Vec<Value> = text(&out.stdout)
+        .lines()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    assert_eq!(events.len(), 4);
+    assert_eq!(events[0]["fields"]["tag"], "ok");
+    assert_eq!(events[1]["fields"]["message"], "job 200 done");
+    assert!(events[1]["fields"].get("tag").is_none());
+    assert_eq!(events[1]["template"], 0);
+    assert_eq!(events[2]["raw"], "  12");
+    assert_eq!(events[3]["raw"], "   é    split");
+    let replay = karde(&["parse", "-", "--profile", saved], data.as_bytes());
+    assert_eq!(out.stdout, replay.stdout);
+    let validation = karde(&["validate", "-", "--profile", saved], data.as_bytes());
+    assert_eq!(validation.status.code(), Some(3));
+    let report: Value = serde_json::from_slice(&validation.stdout).unwrap();
+    assert_eq!(report["structured"], 2);
+    assert_eq!(report["raw"], 2);
+    for dialect in ["regex", "grok", "vrl"] {
+        let output = karde(&["export", saved, "--format", dialect], b"");
+        assert_eq!(output.status.code(), Some(1));
+        assert!(text(&output.stderr).contains("fixed-width"));
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

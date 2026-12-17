@@ -7,6 +7,7 @@ pub mod access;
 pub mod cef;
 pub mod csv;
 mod event;
+mod fixed_width;
 pub mod json;
 pub mod logfmt;
 pub mod mysql_slow;
@@ -51,6 +52,9 @@ pub fn parser(format: Format, spec: &ParserSpec) -> Option<Box<dyn FormatParser>
     match (format, spec) {
         (Format::Text, ParserSpec::Text { .. }) => {
             Some(Box::new(text::TextParser::from_spec(spec)?))
+        }
+        (Format::FixedWidth, ParserSpec::FixedWidth { .. }) => {
+            Some(Box::new(fixed_width::FixedWidth::from_spec(spec)?))
         }
         (Format::Csv, ParserSpec::Csv { .. }) => Some(Box::new(csv::Csv::from_spec(spec)?)),
         (_, ParserSpec::Fixed) => PARSERS

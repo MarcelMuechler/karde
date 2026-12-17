@@ -112,6 +112,31 @@ also fits the other half. With at least ten held-out lines, a fit below 90% disc
 candidate. On smaller samples the check only lowers confidence. `inspect --explain` reports
 discarded headers. Known formats and explicitly supplied profiles are unaffected.
 
+## Fixed-width reports
+
+For known byte layouts, supply a `fixed_width` profile. The
+[example for util-linux last](docs/last-iso.json) describes the default ISO layout
+tested with util-linux 2.42.4. Use it with a report saved in that layout.
+
+```sh
+karde parse last.log --profile docs/last-iso.json
+```
+
+Set `parser.starts` to strictly increasing zero-based **UTF-8 byte offsets in the
+decoded line**, starting at zero. Set `parser.names` to the corresponding unique
+source keys. Declare at least two columns. For example, `[0, 9, 22]` assigns bytes
+0–8 to the first field, 9–21 to the second, and the rest to the third. Tabs count as
+one byte. These offsets differ from screen positions and from the original file
+offsets of UTF-16 input.
+
+Only ASCII spaces at the edges of each cell are stripped. Empty cells and absent
+trailing columns are missing values. Use `optional: true` for those fields.
+A missing required field or a boundary inside a UTF-8 character leaves the row
+raw. Each line stands alone. Verify alignment when the producer changes its output
+options, since a shifted column can still yield valid text. Automatic discovery
+does not infer byte positions. Regex, Grok and VRL export are unsupported for this
+format.
+
 ## Checking a saved profile
 
 Run `karde validate new.log --profile schema.json` before reusing a profile. It scans

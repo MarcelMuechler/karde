@@ -47,7 +47,16 @@ def evaluate(binary, wtmp):
     with tempfile.TemporaryDirectory() as work:
         path = Path(work) / "last.log"
         path.write_bytes(fixed)
-        output = subprocess.check_output([str(binary.resolve()), "parse", str(path)])
+        command = [str(binary.resolve()), "parse", str(path)]
+        output = subprocess.check_output(command)
+        profile = Path(__file__).resolve().parents[3] / "docs" / "last-iso.json"
+        declared_output = subprocess.check_output([*command, "--profile", str(profile)])
+        parsed = [json.loads(row) for row in declared_output.splitlines()]
+        names = json.loads(profile.read_bytes())["schemas"][0]["parser"]["names"]
+        assert len(parsed) == len(fixed.splitlines())
+        for event, expected in zip(parsed, truth):
+            assert [event["fields"].get(name, "") for name in names] == expected + [""] * (len(names) - len(expected))
+        assert all("raw" in event for event in parsed[len(truth):])
     events = {event["line"]: event for event in map(json.loads, output.splitlines())}
     hits = total = structured = 0
     for index, values in enumerate(truth, 1):
@@ -68,6 +77,7 @@ def evaluate(binary, wtmp):
         for line, values in zip(held_out, expected)
     )
     print(f"Karde structured {structured}/{len(truth)}, exact field values {hits}/{total}")
+    print(f"Karde declared profile matches {len(truth)}/{len(truth)} rows")
     print(f"Declared columns match {len(truth)}/{len(truth)} rows")
     print(f"Gutter column starts {[column.start for column in columns]}")
     print(f"Gutter exact non-empty fields {score}/{len(held_out)} held-out rows")

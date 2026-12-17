@@ -21,6 +21,7 @@ pub fn format_name(format: Format) -> &'static str {
         Format::Xml => "xml",
         Format::Logfmt => "logfmt",
         Format::Csv => "csv",
+        Format::FixedWidth => "fixed_width",
         Format::Syslog3164 => "syslog3164",
         Format::Syslog5424 => "syslog5424",
         Format::AccessLog => "access",
@@ -107,6 +108,7 @@ pub fn token_kind_name(kind: TokenKind) -> &'static str {
 fn parser(spec: &ParserSpec) -> J {
     match spec {
         ParserSpec::Fixed => J::Null,
+        ParserSpec::FixedWidth { starts, names } => json!({"starts": starts, "names": names}),
         ParserSpec::Csv {
             delimiter,
             names,
