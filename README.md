@@ -45,8 +45,14 @@ with `--explain` and `--profile`. A quick preview cannot save a schema.
 `inspect --json` prints one JSON object with `report_version: 1`, `source` and
 `schemas` in the schema document format. The source also includes `compression`
 (`"gzip"`, `"zstd"` or `null`). The report itself cannot be used as a
-profile. Use `--schema` to save a profile separately. Choose either `--json` or
-the human-readable `--explain`.
+profile. Use `--schema` to save a profile separately. Add `--explain` for JSON diagnostics.
+
+Full `--json --explain` reports `raw_reasons` keyed by the same codes as
+`validate`, with a count and up to five `first_lines` per reason. Discovery
+also reports `evidence` with format scores, excluded sample lines, rejected
+text headers and field presence counts for the first schema. A quick preview
+only has discovery evidence. A supplied profile only has raw diagnostics.
+JSON diagnostics omit sample values. Field names and source paths remain visible.
 
 - `mode: "full"` includes the file-level `format` (a format name, `"mixed"` or
   `null` when undetected), `from_profile`, total `events`, `structured`, `raw`, the

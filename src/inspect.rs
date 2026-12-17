@@ -30,6 +30,33 @@ fn report(structure: &Structure, mode: &str) -> Value {
     })
 }
 
+/// Counts and field names suffice for machine reports. Keep sample values
+/// and free-form error messages out of this object (#473).
+fn evidence(e: &Explanation, rejected: &[Validation]) -> Value {
+    let scores: Vec<_> = e
+        .scores
+        .iter()
+        .map(|(format, score)| json!({"format": output::format_name(*format), "score": score}))
+        .collect();
+    let fields: Vec<_> = e
+        .fields
+        .iter()
+        .map(
+            |field| json!({"name": field.name, "present": field.present, "records": field.records}),
+        )
+        .collect();
+    let rejected: Vec<_> = rejected
+        .iter()
+        .map(|v| json!({"lines": v.lines, "fit": v.fit.get()}))
+        .collect();
+    json!({
+        "scores": scores,
+        "fields": fields,
+        "excluded": e.excluded,
+        "rejected_text": rejected,
+    })
+}
+
 pub(super) fn inspect(args: &Args) -> io::Result<()> {
     if args.quick {
         let (input, _) = super::open_input(args, None)?;
@@ -42,6 +69,9 @@ pub(super) fn inspect(args: &Args) -> io::Result<()> {
                 "additional_lines": sample.additional_lines,
                 "excluded": sample.explanation.excluded,
             });
+            if args.explain {
+                result["evidence"] = evidence(&sample.explanation, &sample.rejected_text);
+            }
             writeln!(out, "{result}")?;
             return out.flush();
         }
@@ -75,7 +105,12 @@ pub(super) fn inspect(args: &Args) -> io::Result<()> {
             None => {
                 counts.raw += 1;
                 if args.explain {
-                    let reason = reasons.entry(events.raw_reason(&lines[0])).or_default();
+                    let key = if args.json {
+                        events.raw_diagnostic(&lines[0]).code().to_owned()
+                    } else {
+                        events.raw_reason(&lines[0])
+                    };
+                    let reason = reasons.entry(key).or_default();
                     reason.0 += 1;
                     if reason.1.len() < 5 {
                         reason.1.push(event.span.line);
@@ -95,6 +130,18 @@ pub(super) fn inspect(args: &Args) -> io::Result<()> {
         result["raw"] = json!(counts.raw);
         result["templates"] = json!(events.miner().template_count());
         result["unmined"] = json!(events.miner().unmined());
+        if args.explain {
+            if args.profile.is_none() {
+                result["evidence"] = evidence(events.explanation(), events.rejected_text());
+            }
+            result["raw_reasons"] = reasons
+                .iter()
+                .map(|(code, (count, lines))| {
+                    (code.clone(), json!({"count": count, "first_lines": lines}))
+                })
+                .collect::<serde_json::Map<_, _>>()
+                .into();
+        }
         writeln!(out, "{result}")?;
     }
     if !args.json || args.schema.is_some() {
