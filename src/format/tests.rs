@@ -524,3 +524,25 @@ fn sample_to_events() {
     );
     assert_eq!(events[1].values[2], Some(s("10.0.0.1")));
 }
+
+#[test]
+fn sparse_evidence_preserves_last_values_presence_and_distinct_examples() {
+    let records = [
+        rec(&[("ip", s("bad")), ("ip", s("10.0.0.1"))]),
+        rec(&[("ip", s("10.0.0.1"))]),
+        rec(&[("ip", Value::Null)]),
+        rec(&[("other", s("ok"))]),
+        rec(&[("ip", s("10.0.0.2"))]),
+        rec(&[("ip", s("10.0.0.3"))]),
+        rec(&[("ip", s("10.0.0.4"))]),
+        rec(&[("ip", s("late"))]),
+    ];
+    let mut schema = infer_schema(Format::Logfmt, Confidence::CERTAIN, &records[..1]);
+    schema.fields[0].data_type = DataType::Ipv4;
+    let fields = evidence(&schema, &records);
+    assert_eq!(fields.len(), 1);
+    let ip = &fields[0];
+    assert_eq!((ip.present, ip.records), (7, 8));
+    assert_eq!(ip.examples, ["10.0.0.1", "10.0.0.2", "10.0.0.3"]);
+    assert_eq!(ip.counter_examples, ["late"]);
+}

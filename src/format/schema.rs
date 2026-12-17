@@ -29,46 +29,64 @@ pub struct FieldEvidence {
 /// Evidence per field of a schema from the sample records it was inferred from.
 pub fn evidence(schema: &Schema, records: &[Record]) -> Vec<FieldEvidence> {
     const SHOWN: usize = 3;
-    let records: Vec<HashMap<&str, &Value>> = records
-        .iter()
-        .map(|r| r.iter().map(|(k, v)| (k.as_str(), v)).collect())
-        .collect();
-    schema
+    let mut fields: Vec<_> = schema
         .fields
         .iter()
-        .map(|f| {
-            let mut e = FieldEvidence {
-                name: f.name.clone(),
-                present: 0,
-                records: records.len(),
-                examples: Vec::new(),
-                counter_examples: Vec::new(),
-            };
-            for r in &records {
-                let Some(&v) = r.get(f.name.as_str()) else {
-                    continue;
-                };
-                e.present += 1;
-                let text = match v {
-                    Value::Str(s) => s.clone(),
-                    Value::Null => continue,
-                    Value::Bool(b) => b.to_string(),
-                    Value::Int(i) => i.to_string(),
-                    Value::Float(x) => x.to_string(),
-                    Value::Array(_) => "[…]".into(),
-                    Value::Object(_) => "{…}".into(),
-                };
-                let list = match fits(&f.data_type, v) {
-                    true => &mut e.examples,
-                    false => &mut e.counter_examples,
-                };
-                if list.len() < SHOWN && !list.contains(&text) {
-                    list.push(text);
-                }
-            }
-            e
+        .map(|field| FieldEvidence {
+            name: field.name.clone(),
+            present: 0,
+            records: records.len(),
+            examples: Vec::new(),
+            counter_examples: Vec::new(),
         })
-        .collect()
+        .collect();
+    // Index the schema once. Visiting only present keys avoids probing
+    // every row for every rare field in a sparse sample (#511).
+    let mut index: HashMap<_, _> = schema
+        .fields
+        .iter()
+        .zip(&mut fields)
+        .map(|(def, field)| (def.name.as_str(), (&def.data_type, field, None)))
+        .collect();
+    for (row, record) in records.iter().enumerate() {
+        // Visit the last occurrence first. One row marker per schema field
+        // avoids building a second index for wide records.
+        for (key, value) in record.iter().rev() {
+            let Some((ty, field, seen)) = index.get_mut(key.as_str()) else {
+                continue;
+            };
+            if seen.replace(row) == Some(row) {
+                continue;
+            }
+            field.present += 1;
+            if matches!(value, Value::Null)
+                || (field.examples.len() == SHOWN && field.counter_examples.len() == SHOWN)
+            {
+                continue;
+            }
+            let list = if fits(ty, value) {
+                &mut field.examples
+            } else {
+                &mut field.counter_examples
+            };
+            if list.len() == SHOWN {
+                continue;
+            }
+            let text = match value {
+                Value::Str(s) => s.clone(),
+                Value::Null => continue,
+                Value::Bool(b) => b.to_string(),
+                Value::Int(i) => i.to_string(),
+                Value::Float(x) => x.to_string(),
+                Value::Array(_) => "[…]".into(),
+                Value::Object(_) => "{…}".into(),
+            };
+            if !list.contains(&text) {
+                list.push(text);
+            }
+        }
+    }
+    fields
 }
 
 /// Upper bound of consecutive lines per block when splitting a sample for [`validate`].
