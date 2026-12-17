@@ -7,28 +7,37 @@ non-overlapping event spans and no gap larger than a line terminator (2 bytes): 
 input may silently disappear. Plain files only (gzip offsets are not checked).
 Output goes to <dir>/survey.tsv (git-ignored) and a summary on stdout. Paths are never
 printed beyond the group name, so the summary is safe to quote in issues."""
-import json, os, re, subprocess, sys
+import json, os, subprocess, sys
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 
 args = [a for a in sys.argv[1:] if not a.startswith("--")]
 root = args[0] if args else "benchmarks/data/private"
 bin_ = "target/release/karde"
-pats = {
-    "format": re.compile(r"^format:\s+(\S+?),?(?: \(confidence ([\d.]+)\)| |$)", re.M),
-    "lines": re.compile(r"^lines:\s+(\d+)(?: \((\d+) structured, (\d+) raw\))?", re.M),
-    "fit": re.compile(r"validated on (\d+) held-out sample lines: (\d+)% fit"),
-}
+
 
 def run(path):
     try:
-        p = subprocess.run([bin_, "inspect", "--", path], capture_output=True, text=True, timeout=300)
+        p = subprocess.run([bin_, "inspect", "--json", "--", path], capture_output=True, timeout=300)
+        p.check_returncode()
+        report = json.loads(p.stdout)
+        if report["report_version"] != 1 or report["mode"] != "full":
+            raise ValueError("unexpected inspection report")
+        fmt = report["format"]
+        schema = report["schemas"][0] if fmt not in (None, "mixed") else None
+        validation = schema["validation"] if schema else None
+        return path, (
+            fmt or "undetected",
+            schema["confidence"] if schema else 0,
+            report["events"],
+            report["raw"],
+            round(validation["fit"] * 100) if validation else -1,
+        )
     except subprocess.TimeoutExpired:
         return path, ("timeout", 0, 0, 0, 0)
-    f, l, v = (pats[k].search(p.stdout) for k in ("format", "lines", "fit"))
-    if not (f and l):
+    except (subprocess.CalledProcessError, ValueError, KeyError, TypeError, IndexError):
         return path, ("error", 0, 0, 0, 0)
-    return path, (f.group(1), float(f.group(2) or 0), int(l.group(1)), int(l.group(3) or l.group(1)), int(v.group(2)) if v else -1)
+
 
 files = [os.path.join(d, n) for d, _, ns in os.walk(root) for n in ns
          if not n.endswith((".zip", ".tsv"))]

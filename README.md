@@ -47,7 +47,8 @@ with `--explain` and `--profile`. A quick preview cannot save a schema.
 profile. Use `--schema` to save a profile separately. Choose either `--json` or
 the human-readable `--explain`.
 
-- `mode: "full"` includes `from_profile`, total `events`, `structured`, `raw`, the
+- `mode: "full"` includes the file-level `format` (a format name, `"mixed"` or
+  `null` when undetected), `from_profile`, total `events`, `structured`, `raw`, the
   number of retained `templates` and `unmined` (messages skipped due to mining
   limits). A multiline event counts once.
 - `mode: "quick"` (`--quick --json`) reports only sample evidence. `sample.lines`
