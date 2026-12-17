@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "source": {
+    "name": "jsonarray.log",
+    "encoding": "UTF-8"
+  },
+  "schemas": [
+    {
+      "format": "json_array",
+      "confidence": 1.0,
+      "validation": {
+        "lines": 1,
+        "fit": 1.0
+      },
+      "message": null,
+      "fields": [
+        {
+          "name": "items",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "fields": [
+              {
+                "name": "id",
+                "type": "int",
+                "optional": false,
+                "extraction": 1.0,
+                "type_confidence": 1.0
+              },
+              {
+                "name": "body",
+                "type": "string",
+                "optional": false,
+                "extraction": 1.0,
+                "type_confidence": 1.0
+              }
+            ]
+          },
+          "optional": false,
+          "extraction": 1.0,
+          "type_confidence": 1.0
+        }
+      ],
+      "parser": null
+    }
+  ],
+  "templates": []
+}

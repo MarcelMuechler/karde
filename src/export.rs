@@ -55,7 +55,7 @@ fn vrl(schema: &Schema) -> Result<Export, String> {
     // What else must hold before the parsed object is merged.
     let mut guard = String::new();
     let (call, mut limitations) = match schema.format {
-        Format::JsonLines => (
+        Format::JsonLines | Format::JsonArray => (
             "parse_json(.message)".to_string(),
             vec![
                 "parse_json uses VRL numeric handling. karde emits JSON integers outside the signed 64-bit range as exact decimal strings"
@@ -108,9 +108,14 @@ fn vrl(schema: &Schema) -> Result<Export, String> {
     for note in &limitations {
         program += &format!("# note: {note}\n");
     }
-    program += &format!(
-        "parsed, err = {call}\nif err == null && is_object(parsed) {guard}{{\n  . = merge(., object!(parsed))\n}}"
-    );
+    program += &format!("parsed, err = {call}\n");
+    if schema.format == Format::JsonArray {
+        program += "if err == null && is_array(parsed) {\n  .items = parsed\n}";
+    } else {
+        program += &format!(
+            "if err == null && is_object(parsed) {guard}{{\n  . = merge(., object!(parsed))\n}}"
+        );
+    }
     Ok(Export {
         pattern: program,
         limitations,

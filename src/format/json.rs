@@ -1,4 +1,4 @@
-//! JSON Lines: one JSON object per line. Pretty-printed JSON is joined into records by
+//! JSON Lines: one JSON object or one complete array per line. Pretty-printed JSON is joined into records by
 //! [`crate::records`] (#182).
 
 use serde_json::Value as Json;
@@ -13,28 +13,45 @@ impl FormatParser for JsonLines {
         Format::JsonLines
     }
 
-    /// Only objects count: `42` or `"x"` are valid JSON but no log records.
     fn parse(&self, line: &str) -> Option<Record> {
-        match serde_json::from_str(line) {
-            Ok(Json::Object(map)) => {
-                let mut possible_large_integer = false;
-                let record = map
-                    .into_iter()
-                    .map(|(key, value)| (key, convert(value, &mut possible_large_integer)))
-                    .collect();
-                if possible_large_integer {
-                    exact_object(line).or(Some(record))
-                } else {
-                    Some(record)
-                }
-            }
-            // A sufficiently large integer fails even as f64. Try recovering
-            // its original digits in input that starts with an object.
-            Err(error) if error.is_syntax() && line.trim_ascii_start().starts_with('{') => {
-                exact_object(line)
-            }
+        match container(line, '{')? {
+            Value::Object(record) => Some(record),
             _ => None,
         }
+    }
+}
+
+/// Preserve a complete top-level array as one field and one source span (#478).
+pub struct JsonArray;
+
+impl FormatParser for JsonArray {
+    fn format(&self) -> Format {
+        Format::JsonArray
+    }
+
+    fn parse(&self, line: &str) -> Option<Record> {
+        let items = container(line, '[')?;
+        Some(vec![("items".into(), items)])
+    }
+}
+
+fn container(line: &str, opening: char) -> Option<Value> {
+    if !line.trim_ascii_start().starts_with(opening) {
+        return None;
+    }
+    match serde_json::from_str(line) {
+        Ok(value) => {
+            let mut possible_large_integer = false;
+            let value = convert(value, &mut possible_large_integer);
+            if possible_large_integer {
+                exact_container(line).or(Some(value))
+            } else {
+                Some(value)
+            }
+        }
+        // A sufficiently large integer fails even as f64.
+        Err(error) if error.is_syntax() => exact_container(line),
+        _ => None,
     }
 }
 
@@ -70,7 +87,7 @@ fn convert(v: Json, possible_large_integer: &mut bool) -> Value {
 /// Recover lost integer lexemes without globally changing serde_json's number handling.
 /// Quote only stand-alone out-of-range integer values outside strings, then use
 /// the same JSON parser to validate the record and parse all the other values.
-fn exact_object(line: &str) -> Option<Record> {
+fn exact_container(line: &str) -> Option<Value> {
     let mut rewritten = String::new();
     let mut copied = 0;
     let mut bytes = line.bytes().enumerate().peekable();
@@ -120,14 +137,7 @@ fn exact_object(line: &str) -> Option<Record> {
         return None;
     }
     rewritten.push_str(&line[copied..]);
-    let Json::Object(map) = serde_json::from_str(&rewritten).ok()? else {
-        return None;
-    };
-    Some(
-        map.into_iter()
-            .map(|(key, value)| (key, convert(value, &mut false)))
-            .collect(),
-    )
+    Some(convert(serde_json::from_str(&rewritten).ok()?, &mut false))
 }
 
 #[cfg(test)]

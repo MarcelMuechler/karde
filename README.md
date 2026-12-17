@@ -8,7 +8,7 @@ Give karde a log file. It detects format, fields, data types and recurring messa
 emits structured events together with a schema. Every detection carries a confidence; anything not
 reliably recognized is preserved unchanged as raw text.
 
-Supported: JSON Lines and pretty-printed JSON (also arrays of records), XML (one element per event, also pretty-printed, e.g. Windows Event Viewer exports, log4j XMLLayout), logfmt, CSV/TSV,
+Supported: JSON Lines, single-line JSON arrays and pretty-printed JSON (also arrays of records), XML (one element per event, also pretty-printed, e.g. Windows Event Viewer exports, log4j XMLLayout), logfmt, CSV/TSV,
 W3C extended (IIS) and Zeek logs (columns from the `#Fields` directive), syslog (RFC 3164/5424 with
 `<PRI>`, and the `/var/log/syslog` file layout without it), web access logs (Common/Combined), CEF/LEEF, MySQL slow-query file logs and unknown text logs (header fields +
 message, templates mined from the message, stack traces and other indented lines joined to their
@@ -66,6 +66,11 @@ Use `--no-templates` with `parse` or `tail` to skip template mining. Events reta
 message and other fields and omit `template`. A saved schema has an empty `templates`
 array and remains usable as a profile. Mining resumes when you reuse the profile
 without the flag. The option conflicts with `--params`.
+
+A complete JSON array on one line produces one `json_array` event. For example,
+`[{"id":1},{"id":2}]` becomes `"fields":{"items":[{"id":1},{"id":2}]}` with one
+source span. For one event per object, put the array delimiters on their own lines
+and start each object on a separate line. The delimiter lines remain raw events.
 
 Parameter extraction with `--params` reads a regular file twice. Both passes use the same open
 file. If its size or modification time changes during extraction, karde reports an error and
