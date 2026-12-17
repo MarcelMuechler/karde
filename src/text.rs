@@ -643,7 +643,19 @@ impl TextParser {
         if fits(&first) {
             return Some(first);
         }
-        Some(parsers.find(fits).unwrap_or(first))
+        // A one-token layout accepts nearly any nonempty line by position. Its
+        // apparent fit can hide a stronger marker layout in a mixed file (#463).
+        // Only use it as a fallback when the leading shape is consistent.
+        let reliable = |p: &Self| {
+            p.boundary != Boundary::Count(1)
+                || sample.iter().filter(|l| !l.trim().is_empty()).all(|line| {
+                    let tokens = tokenize_until(line, |t| !t.is_empty());
+                    tokens
+                        .first()
+                        .is_some_and(|&t| Some(&shape(line, t)) == p.layout.base.first())
+                })
+        };
+        Some(parsers.find(|p| reliable(p) && fits(p)).unwrap_or(first))
     }
 
     fn with_boundary(sample: &[&str], boundary: Boundary) -> Self {

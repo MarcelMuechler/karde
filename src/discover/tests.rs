@@ -1053,3 +1053,44 @@ fn disabling_template_mining_keeps_the_same_event_boundaries_and_fields() {
         assert!(events.templates().is_empty());
     }
 }
+
+#[test]
+fn one_token_fallback_does_not_hide_a_timestamped_group() {
+    // A bracket occurs on 52/57 lines. Only 51 have the same header layout.
+    // The remaining lines decide whether a leading timestamp alone is reliable.
+    for uniform in [false, true] {
+        let noise = [2, 8, 23, 37, 56];
+        let data = (0..57)
+            .map(|i| {
+                let ts = format!("2026-01-02 12:00:{i:02}");
+                if i == 0 {
+                    format!("{ts} agent daemon [agent] startup\n")
+                } else if noise.contains(&i) {
+                    let prefix = if uniform { ts } else { format!("worker{i}") };
+                    format!("{prefix} cannot connect to service\n")
+                } else {
+                    format!("{ts} {i} [Note] job {i} started\n")
+                }
+            })
+            .collect::<String>();
+        let input = Input::from_reader("t", std::io::Cursor::new(data)).unwrap();
+        let (st, events) = discover(input).unwrap();
+        assert_eq!(st.schemas.len(), 1);
+        assert_eq!(st.schemas[0].fields[0].data_type, DataType::Timestamp);
+        assert_eq!(st.mixed, !uniform);
+        let events: Vec<_> = events.map(|r| r.unwrap().1).collect();
+        assert_eq!(events.len(), 57);
+        for (i, event) in events.iter().enumerate() {
+            let regular = i != 0 && !noise.contains(&i);
+            assert_eq!(event.schema.is_some(), uniform || regular);
+            if regular {
+                let message = if uniform {
+                    format!("{i} [Note] job {i} started")
+                } else {
+                    format!("job {i} started")
+                };
+                assert_eq!(event.values.last(), Some(&Some(Value::Str(message))));
+            }
+        }
+    }
+}
