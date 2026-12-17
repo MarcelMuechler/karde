@@ -1153,3 +1153,24 @@ fn ansi_digits_do_not_promote_constant_assignments() {
     assert_eq!(&message[ranges[0].clone()], "42ms");
     assert_eq!(units(message)[2].ty, DataType::Duration);
 }
+
+#[test]
+fn compound_and_single_word_units_share_original_message_offsets() {
+    let message = "Événement Jun  14 15:16:01 \"/bin/a -v /tmp/path\" elapsed=\x1b[32m42ms\x1b[0m";
+    let parts = units(message);
+    let slices: Vec<_> = parts.iter().map(|u| &message[u.span.clone()]).collect();
+    assert_eq!(
+        slices,
+        [
+            "Événement",
+            "Jun  14 15:16:01",
+            "\"/bin/a",
+            "-v",
+            "/tmp/path\"",
+            "elapsed=\x1b[32m42ms\x1b[0m"
+        ]
+    );
+    assert_eq!(parts[1].ty, DataType::Timestamp);
+    assert_eq!(parts[4].slot, Slot::Wrapped("", "\""));
+    assert_eq!(parts[5].ty, DataType::Duration);
+}
