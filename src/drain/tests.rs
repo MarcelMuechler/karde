@@ -939,3 +939,30 @@ fn quoted_filenames_preserve_literal_quotes_escapes_and_utf8_offsets() {
         );
     }
 }
+
+#[test]
+fn quoted_paths_keep_spaces_and_type_across_word_counts() {
+    let paths = [
+        "/tmp/report.csv",
+        "/var/log/Été  report.csv",
+        r"C:\Program Files\Daily Reports\月次.txt",
+        r"\\server\shared files\report 2026.csv",
+    ];
+    for reverse in [false, true] {
+        let mut paths = paths;
+        if reverse {
+            paths.reverse();
+        }
+        let mut miner = Drain::default();
+        for path in paths {
+            let message = format!(r#""{path}", saved to cache"#);
+            let tokens = units(&message);
+            assert_eq!(tokens[0].ty, DataType::Path);
+            assert_eq!(miner.add(&message), Some(0));
+            let spans = miner.params(0, &message).unwrap();
+            assert_eq!(spans.len(), 1);
+            assert_eq!(spans[0], 1..1 + path.len());
+        }
+        assert_eq!(text(&miner.templates()[0]), r#""<*>", saved to cache"#);
+    }
+}

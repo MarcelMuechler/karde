@@ -278,11 +278,19 @@ fn units(message: &str) -> Vec<Unit<'_>> {
             continue;
         }
         let word = words[i];
-        if quote_aware && quoted::complete(word).is_some() {
+        if quote_aware && let Some(range) = quoted::complete(word) {
+            let (ty, slot) = if range.start == 1 && tokens::is_path(&word[range.clone()]) {
+                (
+                    DataType::Path,
+                    Slot::Wrapped(&word[..range.start], &word[range.end..]),
+                )
+            } else {
+                (DataType::String, Slot::Literal(word))
+            };
             out.push(Unit {
                 text: word.into(),
-                ty: DataType::String,
-                slot: Slot::Literal(word),
+                ty,
+                slot,
                 span: span(word, word),
             });
             i += 1;
@@ -688,7 +696,9 @@ fn has_digit(word: &str) -> bool {
 /// Group key token: parameters and tokens with digits vary too often to select a group
 /// (Drain's rule).
 fn key_token(unit: &Unit) -> String {
-    if let Some(range) = quoted::complete(&unit.text) {
+    if matches!(unit.slot, Slot::Literal(_))
+        && let Some(range) = quoted::complete(&unit.text)
+    {
         return format!(
             "{}<*>{}",
             &unit.text[..range.start],

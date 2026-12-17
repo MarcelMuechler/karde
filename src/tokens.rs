@@ -260,7 +260,7 @@ fn is_email(t: &str) -> bool {
 
 /// Unix (`/var/log`, `./x`, `../x`, `~/x`), Windows (`C:\x`, `C:/x`) and UNC (`\\host\share`).
 /// A lone `/` is not a path.
-fn is_path(t: &str) -> bool {
+pub(crate) fn is_path(t: &str) -> bool {
     let b = t.as_bytes();
     let drive =
         b.len() > 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/');
