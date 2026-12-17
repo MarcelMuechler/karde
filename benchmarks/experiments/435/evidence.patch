@@ -1,0 +1,36 @@
+diff --git a/src/format.rs b/src/format.rs
+index adff0d4..f3453c6 100644
+--- a/src/format.rs
++++ b/src/format.rs
+@@ -162,6 +162,15 @@ pub fn detect_explained(sample: &[&str]) -> (Option<Detection>, Vec<(Format, f32
+         if best - runner_up >= MIN_MARGIN && best >= MIN_SCORE {
+             (parser, best)
+         } else {
++            let mode = std::env::var("KARDE_EVIDENCE").unwrap_or_default();
++            let mut lines = lines;
++            if matches!(mode.as_str(), "distinct" | "both") {
++                let mut seen = std::collections::HashSet::new();
++                lines.retain(|line| seen.insert(*line));
++                if lines.len() < 2 {
++                    return (None, tried);
++                }
++            }
+             let Some(text) = text::TextParser::discover(&lines) else {
+                 return (None, tried);
+             };
+@@ -208,8 +217,15 @@ fn has_evidence(d: &Detection, rest: &[&str]) -> bool {
+     if d.parser.format() != Format::Text {
+         return true;
+     }
++    let mode = std::env::var("KARDE_EVIDENCE").unwrap_or_default();
++    if mode == "permissive" {
++        return true;
++    }
++    let distinct = matches!(mode.as_str(), "claims" | "both");
++    let mut seen = std::collections::HashSet::new();
+     let claimed: Vec<(&str, Record)> = rest
+         .iter()
++        .filter(|line| !distinct || seen.insert(**line))
+         .filter_map(|l| Some((*l, d.parser.parse(l)?)))
+         .collect();
+     let half = claimed.len().div_ceil(2).max(1);
