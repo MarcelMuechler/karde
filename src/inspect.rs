@@ -32,7 +32,7 @@ pub(super) fn inspect(args: &Args) -> io::Result<()> {
         return Ok(());
     }
     let profile = args.profile.map(read_profile).transpose()?;
-    let (mut structure, mut events, _) = open(args, None, profile)?;
+    let (mut structure, mut events, source) = open(args, None, profile)?;
     let mut progress = Progress::new(&structure);
     // Only counted: serializing events nobody reads cost ~20 % of the time (#90).
     let mut counts = Counts::default();
@@ -89,6 +89,10 @@ pub(super) fn inspect(args: &Args) -> io::Result<()> {
                 lines.join(", ")
             )?;
         }
+    }
+    if let Some(path) = args.schema {
+        out.flush()?;
+        super::write_schema(path, source, &output::schema(&structure))?;
     }
     Ok(())
 }
