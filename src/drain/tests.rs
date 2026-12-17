@@ -1001,3 +1001,29 @@ fn different_quoted_path_keys_keep_separate_templates() {
         ]
     );
 }
+
+#[test]
+fn quoted_commands_keep_options_and_numeric_arguments_separate() {
+    for flag in ["--threads", "-j"] {
+        let mut miner = Drain::default();
+        for n in ["3", "42"] {
+            let message = format!(r#"Running "/usr/bin/worker {flag} {n}" on node"#);
+            assert_eq!(miner.add(&message), Some(0));
+            let spans = miner.params(0, &message).unwrap();
+            let values: Vec<_> = spans.into_iter().map(|r| &message[r]).collect();
+            assert_eq!(values, ["/usr/bin/worker", n]);
+            assert_eq!(
+                text(&miner.templates()[0]),
+                format!(r#"Running "<*> {flag} <*>" on node"#)
+            );
+        }
+    }
+    for path in ["/tmp/report - final.csv", "/tmp/Jan-Feb -2.csv"] {
+        let message = format!(r#"Saved "{path}" to cache"#);
+        let mut miner = Drain::default();
+        let id = miner.add(&message).unwrap();
+        let spans = miner.params(id, &message).unwrap();
+        assert_eq!(spans.len(), 1);
+        assert_eq!(&message[spans[0].clone()], path);
+    }
+}

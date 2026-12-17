@@ -96,3 +96,23 @@ two templates to one. Median inspect time went from 82.7 to 62.2 ms with
 median peak RSS of 17,880 KiB in both runs. The other cases retained their
 template counts. These repeated synthetic examples exercise boundaries
 and do not estimate how frequent path assignments are in practice.
+
+## Option-bearing commands (#492)
+
+A separate word beginning with one or two hyphens and an ASCII letter
+inside a quoted path now restores word-level tokenization. For example,
+`Running "/usr/bin/worker --threads 3" on node` retains the literal
+`--threads` and projects the executable and number separately. A standalone
+dash, negative number or internal hyphen leaves the path intact.
+
+This heuristic does not parse shell syntax. A filename containing a word
+like `-draft` can split, and a command without flags can remain one path.
+Word-level tokenization also retains its existing punctuation limitations,
+including a closing quote on a final bare path argument.
+
+For the 50,000-row command case the median time rose from 54.6 ms at
+1c5db51 to 99.4 ms. This recovers separate argument boundaries at the cost
+of processing more units. A second comparison against 17c059b, before
+multiword paths, measured 92.0 versus 98.6 ms. On the first comparison
+standalone paths measured 60.9 versus 62.3 ms and path assignments 60.9
+versus 61.7 ms. The Loghub quality baseline passed unchanged.

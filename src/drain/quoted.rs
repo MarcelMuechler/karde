@@ -26,6 +26,18 @@ fn filename(value: &str) -> bool {
         && !value.contains(['/', ':', '='])
 }
 
+/// A separate option is evidence that a path starts a command line (#492).
+/// A lone dash, a negative number and a hyphen inside a filename are common.
+fn has_option(value: &str) -> bool {
+    value.contains('-')
+        && value.split_whitespace().skip(1).any(|word| {
+            let Some(flag) = word.strip_prefix("--").or_else(|| word.strip_prefix('-')) else {
+                return false;
+            };
+            flag.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+        })
+}
+
 /// Locate a quoted assignment, filename or path. Escapes affect scanning only.
 fn scan(text: &str, first_word_end: usize) -> Option<(Range<usize>, usize)> {
     let first = &text[..first_word_end];
@@ -50,15 +62,19 @@ fn scan(text: &str, first_word_end: usize) -> Option<(Range<usize>, usize)> {
             let range = opening + 1..index;
             // A path can contain whitespace and typed words. Keep the same
             // boundaries for single-word values of the same key (#487, #489).
-            if separated && tokens::is_path(&text[range.clone()]) {
+            let value = &text[range.clone()];
+            if separated && tokens::is_path(value) {
+                if has_option(value) {
+                    return None;
+                }
                 return Some((range, text.len() - after.len()));
             }
             // A quoted request line can contain a path, duration or another typed
             // token that already has meaningful boundaries of its own.
             if separated
                 && index > first_word_end
-                && (opening != 0 || filename(&text[range.clone()]))
-                && text[range.clone()].split_whitespace().all(|word| {
+                && (opening != 0 || filename(value))
+                && value.split_whitespace().all(|word| {
                     matches!(tokens::classify(word), DataType::String | DataType::Level)
                 })
             {
