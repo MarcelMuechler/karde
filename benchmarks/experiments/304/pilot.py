@@ -116,7 +116,13 @@ def evaluate(data, rows, line_count, schemas, events):
         message_key = schemas[schema].get("message")
         fields = event["fields"]
         start, end = spans["message"]
-        counts["messages_exact"] += fields.get(message_key) == data[start:end].decode()
+        actual = fields.get(message_key)
+        expected = data[start:end].decode()
+        counts["messages_exact"] += actual == expected
+        if isinstance(actual, str):
+            without_reset = actual.removesuffix("\x1b[0m")
+            counts["without_reset"] += without_reset == expected
+            counts["without_reset_indent"] += without_reset == expected.lstrip(" \t")
         values = Counter(
             value for name, value in fields.items()
             if name != message_key and isinstance(value, str)
@@ -139,6 +145,8 @@ def evaluate(data, rows, line_count, schemas, events):
         "raw_events": sum(event.get("schema") is None for event in events),
         "structured_annotated": counts["structured_annotated"],
         "messages_exact": counts["messages_exact"],
+        "without_reset": counts["without_reset"],
+        "without_reset_indent": counts["without_reset_indent"],
     }
 
 

@@ -194,3 +194,35 @@ Reversing the physical lines before discovery yielded two clusters of 120
 and 1,560 exact predictions (72.2% recall). Neither order recovered the
 single annotated group. The capture has one constant query class. The
 scorer still expects that value as a parameter on every row.
+
+## Process identifier boundary (#495)
+
+RabbitMQ is now a development fixture. The original frozen scores above
+remain the holdout results. Before tuning, the release build at d77cec5
+(the same source tree as 7ef540d) still recovered zero process identifiers.
+The candidate extends a bracketed level by one token when the discovery
+sample has at least three lines, at least 90% show a level at this marker
+and every such level is followed by an angle-bracketed numeric triple.
+Each component must have one to ten ASCII digits. Angle brackets stay in
+the value. This is a structural heuristic. A version in the same position
+could look identical. Like other marker extensions, the saved profile
+consumes one more word without rechecking the pattern on subsequent rows.
+
+The pilot suite reports the following aggregate results on the verified
+capture. Run the existing pilot command above with each release binary.
+
+| RabbitMQ metric | Before | Candidate |
+| --- | ---: | ---: |
+| Exact timestamps | 172 | 172 |
+| Exact levels | 172 | 172 |
+| Exact process identifiers | 0 | 172 |
+| Exact messages | 0 | 3 |
+| Without terminal reset | 0 | 158 |
+| Without terminal reset and reference indentation | 0 | 172 |
+
+The last two diagnostics remove one trailing ANSI reset from the prediction,
+then also trim leading spaces and tabs from the reference. The strict metric
+still compares the emitted value verbatim. Karde retains the terminal reset
+on 169 messages and trims leading whitespace on 14 of those. Raw events
+remain 25 of 197. Replaying the saved profile produced byte-identical JSONL
+for all 197 events. Squid remained at 44 of 44 exact messages.
