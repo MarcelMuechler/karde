@@ -231,6 +231,15 @@ fn before_period(word: &str) -> &str {
 
 fn wrapped_value(word: &str) -> Option<(Range<usize>, DataType)> {
     let inner = before_period(word).trim_matches(|c| "[](){},;:'\"".contains(c));
+    // An explicit hexadecimal handle can follow an at-sign (#470). Keep
+    // ordinary mentions and address-like strings on their existing path.
+    if let Some(handle) = inner.strip_prefix('@')
+        && (handle.starts_with("0x") || handle.starts_with("0X"))
+        && tokens::classify(handle) == DataType::Hex
+    {
+        let start = word.find(handle)?;
+        return Some((start..start + handle.len(), DataType::Hex));
+    }
     if !inner.is_empty() && inner.len() < word.len() {
         let ty = tokens::classify(inner);
         // Level words stay literal here, too (#84).

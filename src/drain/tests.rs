@@ -879,3 +879,34 @@ fn hash_endpoints_keep_typed_subspans_and_separate_families() {
         assert!(Endpoint::parse(value).is_none(), "{value}");
     }
 }
+
+#[test]
+fn explicit_hex_handles_leave_at_signs_in_the_template() {
+    let mut miner = Drain::default();
+    let messages = ["für client (@0x3f), ready", "für client (@0XABCD), ready"];
+    let id = miner.add(messages[0]).unwrap();
+    assert_eq!(miner.add(messages[1]), Some(id));
+    let template = &miner.templates()[id];
+    assert_eq!(text(template), "für client (@<*>), ready");
+    assert!(matches!(
+        template.tokens[1],
+        TemplateToken::Param(DataType::Hex)
+    ));
+    for (message, value) in messages.into_iter().zip(["0x3f", "0XABCD"]) {
+        let spans = miner.params(id, message).unwrap();
+        assert_eq!(spans.len(), 1);
+        assert_eq!(&message[spans[0].clone()], value);
+    }
+    assert_eq!(wrapped_value("@0x12"), Some((1..5, DataType::Hex)));
+    for word in [
+        "@worker",
+        "@123",
+        "user@0x12",
+        "@0x",
+        "@0xZZ",
+        "@0x12/log",
+        "@0x12@example.org",
+    ] {
+        assert_eq!(wrapped_value(word), None, "{word}");
+    }
+}

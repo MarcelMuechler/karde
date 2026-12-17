@@ -185,3 +185,12 @@ hash-delimited numeric endpoints and no longer provides independent evidence
 for that change. Keeping the hash outside address and port spans recovered
 480 exact ranges on the 240 messages, from 840/1,310 to 1,320/1,550
 exact/predicted, with 2,160 expected. Cluster sizes remained 120, 110 and 10.
+
+Recognizing explicitly hexadecimal handles after an at-sign (#470) then
+recovered all 240 client handles. Cluster membership changed, losing 45
+previously exact name and query-type ranges. In capture order all 1,515
+predictions were exact (70.1% recall), with clusters of 120, 105 and 15.
+Reversing the physical lines before discovery yielded two clusters of 120
+and 1,560 exact predictions (72.2% recall). Neither order recovered the
+single annotated group. The capture has one constant query class. The
+scorer still expects that value as a parameter on every row.
