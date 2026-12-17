@@ -502,18 +502,20 @@ fn schema_output_cannot_overwrite_the_input_log() {
         aliases.push(symlink);
     }
     for alias in aliases.drain(..) {
-        let output = karde(
-            &[
-                "parse",
-                input.to_str().unwrap(),
-                "--schema",
-                alias.to_str().unwrap(),
-            ],
-            b"",
-        );
-        assert_eq!(output.status.code(), Some(1));
-        assert!(text(&output.stderr).contains("--schema points to the input log"));
-        assert_eq!(std::fs::read(&input).unwrap(), data);
+        for command in ["parse", "inspect"] {
+            let output = karde(
+                &[
+                    command,
+                    input.to_str().unwrap(),
+                    "--schema",
+                    alias.to_str().unwrap(),
+                ],
+                b"",
+            );
+            assert_eq!(output.status.code(), Some(1));
+            assert!(text(&output.stderr).contains("--schema points to the input log"));
+            assert_eq!(std::fs::read(&input).unwrap(), data);
+        }
     }
 
     let output = Command::new(env!("CARGO_BIN_EXE_karde"))
@@ -1241,6 +1243,38 @@ fn no_templates_preserves_events_and_writes_a_reusable_profile() {
         let mined = karde(&["parse", "-", "--profile", path], &data);
         assert!(mined.status.success());
         assert_eq!(mined.stdout, normal.stdout);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn full_inspection_saves_the_same_schema_as_parse() {
+    let dir = std::env::temp_dir().join(format!("karde-inspect-schema-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let schema = dir.join("profile.json");
+    let path = schema.to_str().unwrap();
+    let input = std::fs::read(golden("logfmt.log")).unwrap();
+    let profile = golden("logfmt.schema.json");
+    let quick = karde(&["inspect", "-", "--quick", "--schema", path], &input);
+    assert_eq!(quick.status.code(), Some(2));
+    assert!(!schema.exists());
+
+    for options in [vec![], vec!["--profile", profile.to_str().unwrap()]] {
+        let run = |args: Vec<&str>| {
+            let args: Vec<_> = args.into_iter().chain(options.iter().copied()).collect();
+            let output = karde(&args, &input);
+            assert!(output.status.success(), "{}", text(&output.stderr));
+            output.stdout
+        };
+        run(vec!["parse", "-", "--schema", path]);
+        let expected = std::fs::read(&schema).unwrap();
+        std::fs::remove_file(&schema).unwrap();
+        let summary = run(vec!["inspect", "-", "--explain"]);
+        assert_eq!(
+            run(vec!["inspect", "-", "--explain", "--schema", path]),
+            summary
+        );
+        assert_eq!(std::fs::read(&schema).unwrap(), expected);
     }
     std::fs::remove_dir_all(dir).unwrap();
 }

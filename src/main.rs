@@ -20,7 +20,7 @@ mod suggest;
 mod validate;
 
 const USAGE: &str = "\
-usage: karde inspect <file> [--quick | --profile <profile.json>] [--explain]
+usage: karde inspect <file> [--quick | [--profile <profile.json>] [--schema <out.json>]] [--explain]
        karde suggest <profile.json>
        karde validate <file> --profile <profile.json>
        karde parse <file> [--schema <out.json>] [--profile <profile.json>] [--timezone ±HH:MM]
@@ -84,7 +84,7 @@ fn args(args: &[OsString]) -> Option<Args<'_>> {
                 it.next().is_none().then_some(())?;
                 break;
             }
-            Some("--schema") if command == "parse" => &mut schema,
+            Some("--schema") if matches!(command, "inspect" | "parse") => &mut schema,
             Some("--profile") if matches!(command, "inspect" | "parse" | "tail" | "validate") => {
                 &mut profile
             }
@@ -145,7 +145,7 @@ fn args(args: &[OsString]) -> Option<Args<'_>> {
     }
     let ok = match command {
         "validate" => profile.is_some(),
-        "inspect" => !quick || profile.is_none(),
+        "inspect" => !quick || (profile.is_none() && schema.is_none()),
         "parse" => !(params && no_templates),
         "tail" | "suggest" => true,
         "export" => format.is_some(),
@@ -309,7 +309,7 @@ fn export(args: &Args) -> io::Result<()> {
     out.flush()
 }
 
-/// Discovers the structure, or takes it from the profile. A schema-writing parse also
+/// Discovers the structure, or takes it from the profile. A schema-writing command also
 /// retains the identity of the input file it opened.
 fn open(
     args: &Args,

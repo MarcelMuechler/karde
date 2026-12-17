@@ -18,6 +18,7 @@ events.
 
 ```
 karde inspect app.log [--explain]                      # What is in this file (and why, also for raw lines)?
+karde inspect app.log --schema schema.json             # Save a profile alongside the summary
 karde inspect app.log --quick [--explain]              # Preview formats and fields from a sample
 karde parse app.log --schema schema.json               # Structured events as JSON Lines on stdout
 karde parse app.log --no-templates                     # Extract fields without mining templates
@@ -36,7 +37,9 @@ Each region allows one extra byte to detect incomplete lines. Buffering and deco
 can read ahead. A line crossing a byte limit is omitted, so even the inferred schema can
 differ from full discovery. Unsampled layout changes and later read errors may go unnoticed.
 `--explain` shows sample evidence. Use full `inspect` for event counts, templates, raw
-reasons or a saved `--profile`.
+reasons or a saved `--profile`. Full `inspect --schema schema.json` writes the same
+profile as `parse --schema schema.json` without emitting the event stream. It works
+with `--explain` and `--profile`. A quick preview cannot save a schema.
 
 Use `--no-templates` with `parse` or `tail` to skip template mining. Events retain their
 message and other fields and omit `template`. A saved schema has an empty `templates`
