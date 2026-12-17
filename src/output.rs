@@ -29,7 +29,8 @@
 //!
 //! `pairs` holds `key=value` pairs found in the message (#18, see
 //! [`crate::format::logfmt::pairs`]); the message itself stays verbatim. A repeated key keeps
-//! its last value.
+//! its last value. Embedded pairs ignore outer ANSI color sequences. Codes inside
+//! quoted values are preserved. Standalone logfmt records keep their original values.
 //!
 //! `params` (only with `parse --params`, #87) holds the parameter values of the message in its
 //! *final* template, in template order: `{"value", "offset", "len"}` with byte offsets into the

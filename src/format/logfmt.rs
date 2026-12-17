@@ -2,6 +2,7 @@
 
 use super::{FormatParser, Record};
 use crate::model::{Format, Value};
+use crate::text::{strip_colors, trim_color};
 
 pub struct Logfmt;
 
@@ -48,13 +49,16 @@ impl FormatParser for Logfmt {
 /// `key=value` pairs embedded in free text (#18), e.g. `Login ok user=bob tty="pts 1"`. Other
 /// words are skipped. Conservative: the key starts with a letter or `_` and holds only
 /// alphanumerics, `_`, `.`, `-` (so `/a?x=1` or `a==b` are no pairs); the value is non-empty,
-/// quoted or up to the next blank. A trailing `,` or `;` ends the value (`user=bob, uid=3`).
+/// quoted or up to the next blank. Outer ANSI colors are ignored (#501).
+/// A trailing `,` or `;` ends the value (`user=bob, uid=3`).
 pub fn pairs(text: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     let mut rest = text.trim_start_matches(BLANK);
     while !rest.is_empty() {
         let word_end = rest.find(BLANK).unwrap_or(rest.len());
-        let pair = rest[..word_end].split_once('=').and_then(|(key, _)| {
+        let parts = rest[..word_end].split_once('=');
+        let pair = parts.and_then(|(raw_key, raw_value)| {
+            let key = trim_color(raw_key);
             let key_ok = key.len() <= 64
                 && key.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
                 && key
@@ -63,20 +67,21 @@ pub fn pairs(text: &str) -> Vec<(String, String)> {
             if !key_ok {
                 return None;
             }
-            let after = &rest[key.len() + 1..];
+            let after = strip_colors(&rest[raw_key.len() + 1..]);
             let (value, consumed) = match after.strip_prefix('"') {
                 Some(q) => {
                     let (v, tail) = unquote(q)?;
                     // A quoted value must stand alone.
-                    let tail = tail.strip_prefix([',', ';']).unwrap_or(tail);
+                    let tail = strip_colors(tail);
+                    let tail = tail.strip_prefix([',', ';']).map_or(tail, strip_colors);
                     if !(tail.is_empty() || tail.starts_with(BLANK)) {
                         return None;
                     }
                     (v, rest.len() - tail.len())
                 }
                 None => {
-                    let v = &after[..word_end - key.len() - 1];
-                    let v = v.strip_suffix([',', ';']).unwrap_or(v);
+                    let v = trim_color(raw_value);
+                    let v = v.strip_suffix([',', ';']).map_or(v, trim_color);
                     if v.is_empty() || v.starts_with('=') || v.contains('"') {
                         return None;
                     }
@@ -183,6 +188,27 @@ mod tests {
             ]
         );
         assert!(super::pairs("no pairs here: x = y").is_empty());
+    }
+
+    #[test]
+    fn embedded_pairs_ignore_outer_colors_only() {
+        let got = super::pairs(
+            "Login \x1b[32muser=Zoë\x1b[0m, uid=\x1b[1m42;\x1b[0m tty=\x1b[33m\"pts 1\"\x1b[0m; k=v",
+        );
+        assert_eq!(
+            Some(got),
+            p(&[("user", "Zoë"), ("uid", "42"), ("tty", "pts 1"), ("k", "v")])
+        );
+        assert_eq!(
+            Some(super::pairs(
+                "a=\x1b[0m b=ok\x1b[ c=\" x\x1b[0m \" d=\"x\"\x1b[0mbad"
+            )),
+            p(&[("b", "ok\x1b["), ("c", " x\x1b[0m ")])
+        );
+        assert_eq!(
+            pairs("a=1 b=ok\x1b[0m"),
+            p(&[("a", "1"), ("b", "ok\x1b[0m")])
+        );
     }
 
     #[test]

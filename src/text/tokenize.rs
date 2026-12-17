@@ -68,6 +68,16 @@ fn color_len(b: &[u8]) -> usize {
     }
 }
 
+/// Strip only complete leading SGR sequences, leaving separators untouched.
+pub(crate) fn strip_colors(mut text: &str) -> &str {
+    loop {
+        match color_len(text.as_bytes()) {
+            0 => return text,
+            n => text = &text[n..],
+        }
+    }
+}
+
 /// Without blanks and color sequences at either end.
 pub(crate) fn trim_color(mut text: &str) -> &str {
     loop {
