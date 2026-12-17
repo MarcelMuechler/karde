@@ -24,8 +24,8 @@ usage: karde inspect <file> [--quick | --profile <profile.json>] [--explain]
        karde suggest <profile.json>
        karde validate <file> --profile <profile.json>
        karde parse <file> [--schema <out.json>] [--profile <profile.json>] [--timezone ±HH:MM]
-                    [--params]
-       karde tail <file> [--profile <profile.json>] [--timezone ±HH:MM] [--follow-name]
+                    [--params | --no-templates]
+       karde tail <file> [--profile <profile.json>] [--timezone ±HH:MM] [--follow-name] [--no-templates]
        karde export <schema.json> --format regex|grok|vrl [--schema-id <id>]
 
 <file> may be `-` for stdin. Use `-- <file>` for a path starting with `--`.
@@ -40,6 +40,7 @@ Prefix an option value starting with `--` with `./` when it is a relative path.
   --profile  parse with a saved schema instead of discovering one
   --timezone offset of local times in the file, completes normalized timestamps
   --params   parameter values of each message in its final template; reads the file twice
+  --no-templates  skip template mining and omit template IDs from events
   tail       like parse, then waits for lines appended to the file
   --follow-name  reopen the path after rotation and mark each file generation
   export     the schema's parser as a regex, Grok pattern or VRL program on stdout,
@@ -57,6 +58,7 @@ struct Args<'a> {
     explain: bool,
     quick: bool,
     params: bool,
+    no_templates: bool,
     follow_name: bool,
     timezone: Option<&'a str>,
 }
@@ -68,6 +70,7 @@ fn args(args: &[OsString]) -> Option<Args<'_>> {
     let (mut explain, mut params) = (false, false);
     let mut timezone = None;
     let mut schema_id = None;
+    let mut no_templates = false;
     let mut quick = false;
     let mut follow_name = false;
     let is_option = |arg: &OsStr| arg.as_encoded_bytes().starts_with(b"--");
@@ -122,6 +125,10 @@ fn args(args: &[OsString]) -> Option<Args<'_>> {
                 params = true;
                 continue;
             }
+            Some("--no-templates") if matches!(command, "parse" | "tail") => {
+                no_templates = true;
+                continue;
+            }
             Some("--follow-name") if command == "tail" => {
                 follow_name = true;
                 continue;
@@ -139,7 +146,8 @@ fn args(args: &[OsString]) -> Option<Args<'_>> {
     let ok = match command {
         "validate" => profile.is_some(),
         "inspect" => !quick || profile.is_none(),
-        "parse" | "tail" | "suggest" => true,
+        "parse" => !(params && no_templates),
+        "tail" | "suggest" => true,
         "export" => format.is_some(),
         _ => false,
     };
@@ -153,6 +161,7 @@ fn args(args: &[OsString]) -> Option<Args<'_>> {
         explain,
         quick,
         params,
+        no_templates,
         follow_name,
         timezone,
     })
@@ -477,6 +486,9 @@ fn parse(args: &Args) -> io::Result<()> {
             )
         })?;
         structure.source.time_zone = Some(zone);
+    }
+    if args.no_templates {
+        events = events.without_templates();
     }
     if args.command == "parse" {
         events = events.with_parse_ahead(structure.source.capabilities.size)?;

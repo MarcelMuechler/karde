@@ -2,7 +2,8 @@
 //!
 //! Event lines are self-contained: field values are keyed by name, so a consumer needs the
 //! schema only for types, confidences and template texts. `template` (when the format has a
-//! message) indexes the schema's `templates`.
+//! message) indexes the schema's `templates`. With `--no-templates`, events omit `template`
+//! and the schema contains an empty `templates` array.
 //!
 //! ```text
 //! {"line":1,"offset":0,"len":7,"schema":0,"fields":{"a":1,"b":"x"},"template":3}
