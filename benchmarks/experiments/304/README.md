@@ -177,3 +177,11 @@ Use `--suite postgres` with the original `postgres-16-session.log` for the
 second confidence experiment. To collect an equivalent workload with fresh
 timestamps and PIDs, run `sh benchmarks/experiments/304/collect-postgres.sh`.
 The scorer's digest identifies the original capture.
+
+## Development follow-up (#469)
+
+The BIND query channel is now a regression fixture. It informed work on
+hash-delimited numeric endpoints and no longer provides independent evidence
+for that change. Keeping the hash outside address and port spans recovered
+480 exact ranges on the 240 messages, from 840/1,310 to 1,320/1,550
+exact/predicted, with 2,160 expected. Cluster sizes remained 120, 110 and 10.

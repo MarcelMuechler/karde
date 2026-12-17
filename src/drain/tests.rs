@@ -819,3 +819,63 @@ fn a_saturated_group_merges_messages_with_one_varying_word() {
         drain.templates().len()
     );
 }
+
+#[test]
+fn hash_endpoints_keep_typed_subspans_and_separate_families() {
+    let messages = [
+        "connected to peer=192.0.2.1#443, ok",
+        "connected to peer=2001:db8::1#8443, ok",
+        "connected to peer=192.0.2.1:443, ok",
+        "connected to peer=192.0.2.2#9443, ok",
+        "connected to peer=2001:db8::2#443, ok",
+        "connected to peer=192.0.2.2:9443, ok",
+    ];
+    for reverse in [false, true] {
+        let mut miner = Drain::default();
+        let mut input = messages;
+        if reverse {
+            input.reverse();
+        }
+        let ids = input.map(|message| miner.add(message).unwrap());
+        assert_eq!(miner.template_count(), 3);
+        assert_eq!(ids[..3], ids[3..]);
+        let templates = miner.templates();
+        for (message, id) in input.into_iter().zip(ids) {
+            let hash = message.contains('#');
+            let sep = if hash { "#" } else { ":" };
+            let ip = if message.contains("db8") {
+                DataType::Ipv6
+            } else {
+                DataType::Ipv4
+            };
+            let template = &templates[id];
+            assert_eq!(text(template), format!("connected to peer=<*>{sep}<*>, ok"));
+            assert!(matches!(&template.tokens[1], TemplateToken::Param(t) if *t == ip));
+            assert!(matches!(
+                template.tokens[3],
+                TemplateToken::Param(DataType::Int)
+            ));
+            let spans = miner.params(id, message).unwrap();
+            assert_eq!(spans.len(), 2);
+            let endpoint = message
+                .split_once('=')
+                .unwrap()
+                .1
+                .split_once(',')
+                .unwrap()
+                .0;
+            let (address, port) = endpoint.split_once(sep).unwrap();
+            assert_eq!(&message[spans[0].clone()], address);
+            assert_eq!(&message[spans[1].clone()], port);
+        }
+    }
+    for value in [
+        "192.0.2.1#65536",
+        "host#42",
+        "2001:db8::x#53",
+        "192.0.2.1#4#5",
+        "https://192.0.2.1#80",
+    ] {
+        assert!(Endpoint::parse(value).is_none(), "{value}");
+    }
+}

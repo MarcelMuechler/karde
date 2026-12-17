@@ -407,6 +407,31 @@ fn wrapper<'a>(a: &'a str, b: &str) -> Option<(&'a str, &'a str)> {
         .then(|| (&a[..pre], &a[a.len() - post..]))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EndpointKind {
+    Ipv4,
+    BracketedIpv6,
+    HashIpv4,
+    HashIpv6,
+}
+
+impl EndpointKind {
+    fn separator(self) -> &'static str {
+        match self {
+            Self::Ipv4 => ":",
+            Self::BracketedIpv6 => "]:",
+            Self::HashIpv4 | Self::HashIpv6 => "#",
+        }
+    }
+
+    fn address_type(self) -> DataType {
+        match self {
+            Self::Ipv4 | Self::HashIpv4 => DataType::Ipv4,
+            Self::BracketedIpv6 | Self::HashIpv6 => DataType::Ipv6,
+        }
+    }
+}
+
 /// A typed address and port within one message token. These subspans affect rendering
 /// and parameter extraction. Drain still compares the original one-slot token.
 struct Endpoint<'a> {
@@ -414,39 +439,47 @@ struct Endpoint<'a> {
     address: &'a str,
     port: &'a str,
     suffix: &'a str,
-    ipv6: bool,
+    kind: EndpointKind,
 }
 
 impl<'a> Endpoint<'a> {
     fn parse(text: &'a str) -> Option<Self> {
-        if !text.contains(':') {
+        if !text.contains(':') && !text.contains('#') {
             return None;
         }
         let value = key_value(text)
             .filter(|(key, _)| key.ends_with('='))
             .map_or(text, |(_, value)| value);
         let endpoint = value.trim_end_matches([',', ';', ')', '}']);
-        let (address, port) = endpoint.rsplit_once(':')?;
+        let hash = endpoint.contains('#');
+        let (address, port) = endpoint.rsplit_once(if hash { '#' } else { ':' })?;
         if port.is_empty() || !port.bytes().all(|b| b.is_ascii_digit()) {
             return None;
         }
         port.parse::<u16>().ok()?;
-        let ipv6 = address.starts_with('[');
-        let address = if ipv6 {
+        // A hash unambiguously separates a bare IPv6 address from its port (#469).
+        let (address, kind) = if hash {
+            let kind = match address.parse::<std::net::IpAddr>().ok()? {
+                std::net::IpAddr::V4(_) => EndpointKind::HashIpv4,
+                std::net::IpAddr::V6(_) => EndpointKind::HashIpv6,
+            };
+            (address, kind)
+        } else if address.starts_with('[') {
             let inner = address.strip_prefix('[')?.strip_suffix(']')?;
             inner.parse::<Ipv6Addr>().ok()?;
-            inner
+            (inner, EndpointKind::BracketedIpv6)
         } else {
             address.parse::<Ipv4Addr>().ok()?;
-            address
+            (address, EndpointKind::Ipv4)
         };
-        let prefix_len = text.len() - value.len() + usize::from(ipv6);
+        let prefix_len =
+            text.len() - value.len() + usize::from(kind == EndpointKind::BracketedIpv6);
         Some(Self {
             prefix: &text[..prefix_len],
             address,
             port,
             suffix: &value[endpoint.len()..],
-            ipv6,
+            kind,
         })
     }
 }
@@ -457,7 +490,7 @@ impl<'a> Endpoint<'a> {
 struct EndpointShape {
     prefix: String,
     suffix: String,
-    ipv6: bool,
+    kind: EndpointKind,
 }
 
 impl EndpointShape {
@@ -465,12 +498,8 @@ impl EndpointShape {
         self.prefix.len() + self.suffix.len()
     }
 
-    fn separator(&self) -> &'static str {
-        if self.ipv6 { "]:" } else { ":" }
-    }
-
     fn matches(&self, value: &Endpoint<'_>) -> bool {
-        self.ipv6 == value.ipv6 && self.prefix == value.prefix && self.suffix == value.suffix
+        self.kind == value.kind && self.prefix == value.prefix && self.suffix == value.suffix
     }
 }
 
@@ -485,16 +514,12 @@ struct Cluster {
 }
 
 impl Cluster {
-    /// Two numeric endpoints with different bracket syntax need different
+    /// Numeric endpoints with different families or port delimiters need different
     /// templates. A non-endpoint can still generalize the existing slot.
     fn endpoint_families_fit(&self, units: &[Unit]) -> bool {
         self.endpoints.iter().all(|(i, shape)| {
             let text = &units[*i].text;
-            let bracketed = text.starts_with('[')
-                || text
-                    .split_once('=')
-                    .is_some_and(|(_, value)| value.starts_with('['));
-            bracketed == shape.ipv6 || Endpoint::parse(text).is_none()
+            Endpoint::parse(text).is_none_or(|value| value.kind == shape.kind)
         })
     }
 
@@ -789,7 +814,7 @@ impl Drain {
                 let shape = EndpointShape {
                     prefix: endpoint.prefix.to_owned(),
                     suffix: endpoint.suffix.to_owned(),
-                    ipv6: endpoint.ipv6,
+                    kind: endpoint.kind,
                 };
                 bytes += shape.bytes();
                 Some((i, shape))
@@ -857,7 +882,7 @@ impl Drain {
                 let value = Endpoint::parse(text).filter(|value| shape.matches(value))?;
                 let ip_start = start + shape.prefix.len();
                 let ip_end = ip_start + value.address.len();
-                let port_start = ip_end + shape.separator().len();
+                let port_start = ip_end + shape.kind.separator().len();
                 out.push(ip_start..ip_end);
                 out.push(port_start..port_start + value.port.len());
                 continue;
@@ -914,13 +939,8 @@ impl Drain {
                         if !literal.is_empty() {
                             tokens.push(TemplateToken::Literal(std::mem::take(&mut literal)));
                         }
-                        let address_type = if shape.ipv6 {
-                            DataType::Ipv6
-                        } else {
-                            DataType::Ipv4
-                        };
-                        tokens.push(TemplateToken::Param(address_type));
-                        tokens.push(TemplateToken::Literal(shape.separator().into()));
+                        tokens.push(TemplateToken::Param(shape.kind.address_type()));
+                        tokens.push(TemplateToken::Literal(shape.kind.separator().into()));
                         tokens.push(TemplateToken::Param(DataType::Int));
                         literal.push_str(&shape.suffix);
                         continue;
