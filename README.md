@@ -43,7 +43,8 @@ profile as `parse --schema schema.json` without emitting the event stream. It wo
 with `--explain` and `--profile`. A quick preview cannot save a schema.
 
 `inspect --json` prints one JSON object with `report_version: 1`, `source` and
-`schemas` in the schema document format. The report itself cannot be used as a
+`schemas` in the schema document format. The source also includes `compression`
+(`"gzip"`, `"zstd"` or `null`). The report itself cannot be used as a
 profile. Use `--schema` to save a profile separately. Choose either `--json` or
 the human-readable `--explain`.
 

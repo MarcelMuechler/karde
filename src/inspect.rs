@@ -17,6 +17,11 @@ const TOP_TEMPLATES: usize = 10;
 /// profile. Called before attaching mined templates to avoid serializing their text.
 fn report(structure: &Structure, mode: &str) -> Value {
     let mut layout = output::schema(structure);
+    layout["source"]["compression"] = json!(match structure.source.compression {
+        Compression::None => None,
+        Compression::Gzip => Some("gzip"),
+        Compression::Zstd => Some("zstd"),
+    });
     json!({
         "report_version": 1,
         "mode": mode,
