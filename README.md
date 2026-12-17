@@ -184,6 +184,10 @@ unknown reason codes.
   intervening raw lines. Switching between known layouts is allowed.
 - `extra_keys` and `optional_omissions` count individual top-level field occurrences
   on structured events. Optional omissions are allowed. A present null is a value.
+  `optional_omissions.by_field` lists each affected column once in profile order,
+  with zero-based `schema` and `field_index` plus its full omission `count`. When
+  that count equals `schema_counts[schema]`, the column was absent from every
+  structured event of that layout.
 - `raw_reasons` groups raw events by one primary reason each, including
   `missing_required`, `type_mismatch`, `unknown_fields`, `unrecognized`, `no_schema`,
   `invalid_encoding`, `over_limit`, `inactive_layout`, `multiple_schemas`, `multiline`

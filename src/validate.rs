@@ -61,6 +61,12 @@ pub(super) fn validate(args: &Args) -> io::Result<bool> {
     let mut reasons: BTreeMap<&str, Findings> = BTreeMap::new();
     let mut extras = Findings::default();
     let mut omitted = Findings::default();
+    // Index by the saved layout, never by a key from the input.
+    let mut omissions: Vec<_> = structure
+        .schemas
+        .iter()
+        .map(|schema| vec![0u64; schema.fields.len()])
+        .collect();
     let mut transitions = Findings::default();
     let mut schemas = vec![0u64; structure.schemas.len()];
     let mut previous = None;
@@ -94,8 +100,14 @@ pub(super) fn validate(args: &Args) -> io::Result<bool> {
         for (key, _) in &event.extra {
             extras.record_field(span, id, key);
         }
-        for (def, value) in structure.schemas[id].fields.iter().zip(&event.values) {
+        for (index, (def, value)) in structure.schemas[id]
+            .fields
+            .iter()
+            .zip(&event.values)
+            .enumerate()
+        {
             if def.optional && value.is_none() {
+                omissions[id][index] += 1;
                 omitted.record_field(span, id, &def.name);
             }
         }
@@ -107,6 +119,16 @@ pub(super) fn validate(args: &Args) -> io::Result<bool> {
         .into_iter()
         .map(|(code, findings)| (code, findings.json()))
         .collect();
+    let mut omitted = omitted.json();
+    let mut by_field = Vec::new();
+    for (schema, counts) in omissions.into_iter().enumerate() {
+        for (field, count) in counts.into_iter().enumerate() {
+            if count > 0 {
+                by_field.push(json!({"schema": schema, "field_index": field, "count": count}));
+            }
+        }
+    }
+    omitted["by_field"] = Value::Array(by_field);
     let report = json!({
         "version": 1,
         "fits": fits,
@@ -118,7 +140,7 @@ pub(super) fn validate(args: &Args) -> io::Result<bool> {
         "schema_counts": schemas,
         "raw_reasons": reasons,
         "extra_keys": extras.json(),
-        "optional_omissions": omitted.json(),
+        "optional_omissions": omitted,
         "transitions": transitions.json(),
     });
     writeln!(io::stdout().lock(), "{report}")?;
