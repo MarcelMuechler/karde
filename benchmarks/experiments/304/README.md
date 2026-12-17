@@ -226,3 +226,62 @@ still compares the emitted value verbatim. Karde retains the terminal reset
 on 169 messages and trims leading whitespace on 14 of those. Raw events
 remain 25 of 197. Replaying the saved profile produced byte-identical JSONL
 for all 197 events. Squid remained at 44 of 44 exact messages.
+
+## Whole-format local tool evaluation (#507)
+
+The parser and default settings were frozen before scoring at 9274595
+(tree `88dda139e079a8aaad4aba56c403240cadcd876f`, identical to d22417c).
+Two fresh applications wrote native logs from local file operations in a
+temporary directory. The workload and filename annotations are original.
+The installed package metadata identifies rsync 3.5.2-g41bbd895 as
+GPL-3.0-or-later and Git 2.56.1 as GPL-2.0-only. No application source or
+captured logs are redistributed. Only the aggregate results, generator and
+annotation rules are stored here.
+
+The generator creates 24 files named `sample-00.txt` through `sample-23.txt`
+and an empty Git repository. It captures the default rsync file log for a
+recursive local copy excluding Git metadata. It also collects GIT_TRACE
+from one `git ls-files --stage -- <name>` per untracked file. No network,
+existing repository or user configuration is needed. The script checks
+both reference sets before invoking Karde. It rejects missing or duplicate
+filenames, unexpected messages and mismatched headers.
+
+| Format | Exact messages | Exact / predicted / expected header spans | Raw events | Exact / predicted / expected parameters | GA | CGA |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| rsync | 26/26 | 52/52/52 | 0/26 | 24/24/24 | 1 | 1 |
+| Git trace | 0/24 | 48/96/48 | 0/24 | 24/24/24 | 1 | 1 |
+
+The rsync reference uses timestamp and PID, with the transfer indicator
+in the message. The Git reference uses time and source location, with
+`trace: built-in:` in the message. Karde recovers both reference fields
+on every line, but promotes `trace` and `built-in` to additional header
+fields. This is sensitive to the annotation convention. The emitted
+message starts at the command. Like the rsync fields, these additional
+columns have extraction score 1.0, so that score cannot distinguish the
+two interpretations.
+
+Only filename operations enter GA, CGA and parameter scoring. The rsync
+start and summary remain in the full-file header and message scores.
+For each application there is only one operation group with one controlled
+variable, the full filename. GA checks that all 24 operations share a
+rendered template, CGA that they share a cluster. Neither measures
+over-merging here. Exact parameter ranges are compared in source bytes
+using the emitted message as a suffix of the annotated line. These short
+workloads give no estimate of production prevalence.
+
+Capture digests for the first run were
+`458fca2ad4a495e0742ac029e015b63491c5a117d893edf4aa5c0be5ef688117`
+(rsync) and `c933a0ffae610c2c9ebd4bb7c348a68379a349f136db5f8c27a3b53b7ae3affe`
+(Git). A fresh run gave identical aggregate scores with different times
+and process IDs. To reproduce with the frozen tree from the repository root,
+use a disposable directory and keep the release build uninstrumented.
+
+```sh
+work=$(mktemp -d)
+git archive 88dda139e079a8aaad4aba56c403240cadcd876f | tar -xf - -C "$work"
+(cd "$work" && cargo build --locked --release)
+trace_patch="$PWD/benchmarks/experiments/304/text-trace.patch"
+(cd "$work" && git apply "$trace_patch" && cargo build --locked --example header_trace)
+python3 -B benchmarks/experiments/304/local_tools.py \
+  "$work/target/release/karde" "$work/target/debug/examples/header_trace"
+```
