@@ -96,13 +96,27 @@ pub(super) fn inspect(args: &Args) -> io::Result<()> {
     // Only counted: serializing events nobody reads cost ~20 % of the time (#90).
     let mut counts = Counts::default();
     let mut schema_counts = vec![0u64; structure.schemas.len()];
+    let mut field_presence = (args.json && args.explain).then(|| {
+        structure
+            .schemas
+            .iter()
+            .map(|schema| vec![0u64; schema.fields.len()])
+            .collect::<Vec<_>>()
+    });
     // Count and first line numbers per reason, for --explain (#398).
     let mut reasons: BTreeMap<String, (u64, Vec<u64>)> = BTreeMap::new();
     while let Some(item) = events.next() {
         progress.update(&item);
         let (lines, event) = item?;
         match event.schema {
-            Some(id) => schema_counts[id] += 1,
+            Some(id) => {
+                schema_counts[id] += 1;
+                if let Some(fields) = &mut field_presence {
+                    for (count, value) in fields[id].iter_mut().zip(&event.values) {
+                        *count += u64::from(value.is_some());
+                    }
+                }
+            }
             None => {
                 counts.raw += 1;
                 if args.explain {
@@ -133,7 +147,8 @@ pub(super) fn inspect(args: &Args) -> io::Result<()> {
         result["raw"] = json!(counts.raw);
         result["templates"] = json!(events.miner().template_count());
         result["unmined"] = json!(events.miner().unmined());
-        if args.explain {
+        if let Some(fields) = field_presence {
+            result["field_presence"] = json!(fields);
             if args.profile.is_none() {
                 result["evidence"] = evidence(events.explanation(), events.rejected_text());
             }
