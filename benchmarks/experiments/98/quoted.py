@@ -30,6 +30,8 @@ def main():
     parser.add_argument("binaries", type=Path, nargs=2)
     args = parser.parse_args()
     cases = {
+        "path_assignment": ['Saved object path="/tmp/Été rapport.csv" to cache',
+                            'Saved object path="/tmp/summary.csv" to cache'],
         "path": ['Saved object "/tmp/Été rapport.csv" to cache',
                  'Saved object "/tmp/weekly 月次 summary.csv" to cache'],
         "filename": ['Saved object "Été rapport.csv" to cache',

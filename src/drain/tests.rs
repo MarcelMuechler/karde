@@ -966,3 +966,38 @@ fn quoted_paths_keep_spaces_and_type_across_word_counts() {
         assert_eq!(text(&miner.templates()[0]), r#""<*>", saved to cache"#);
     }
 }
+
+#[test]
+fn quoted_path_assignments_keep_key_and_delimiters() {
+    let mut miner = Drain::default();
+    for path in [
+        "/tmp/out.csv",
+        "/var/log/weekly billing export.csv",
+        r"C:\Program Files\月次.txt",
+    ] {
+        let message = format!("Migré object dst.file='{path}'; to cache");
+        assert_eq!(miner.add(&message), Some(0));
+        let spans = miner.params(0, &message).unwrap();
+        assert_eq!(spans.len(), 1);
+        assert_eq!(&message[spans[0].clone()], path);
+        assert_eq!(
+            text(&miner.templates()[0]),
+            "Migré object dst.file='<*>'; to cache"
+        );
+    }
+}
+
+#[test]
+fn different_quoted_path_keys_keep_separate_templates() {
+    let source = r#"Saved object src="/tmp/monthly report.csv" to cache"#;
+    let destination = r#"Saved object dst="/tmp/monthly report.csv" to cache"#;
+    let (ids, templates) = mine(&[source, destination, source, destination]);
+    assert_eq!(ids, [Some(0), Some(1), Some(0), Some(1)]);
+    assert_eq!(
+        templates,
+        [
+            r#"Saved object src="<*>" to cache"#,
+            r#"Saved object dst="<*>" to cache"#
+        ]
+    );
+}
