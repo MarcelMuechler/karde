@@ -223,7 +223,7 @@ RSS KiB] pairs once per second, and messages without a template. For these fixed
 the driver expects one stable template or up to 10,000 distinct templates. It checks
 the first and last JSONL records, records around saturation and records at and just
 past 4 GiB when present. The pipe consumer contributes to wall time. See the
-[measured subset](experiments/434/README.md).
+[measurements through 30 GiB](experiments/434/README.md).
 
 The regular-file benchmark includes header read-ahead for eligible text files. To compare on
 two Linux CPU cores, run the driver under `taskset -c 0,1`, using two available physical cores.
