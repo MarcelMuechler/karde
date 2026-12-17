@@ -170,7 +170,7 @@ checked in CI because shared runners are too noisy.
 
 ### Regular-file CLI scaling
 
-On Linux with Python 3 and GNU time, run the file benchmark from the checkout:
+On Linux with Python 3.9 or newer, run the file benchmark from the checkout:
 
 ```sh
 python3 benchmarks/perf-files.py --sizes-mib 1 --repetitions 1 > /tmp/karde-smoke.json
@@ -182,7 +182,7 @@ three times. It keeps one temporary file at a time in the selected directory. Ch
 directory on the filesystem you want to measure. File creation warms the OS cache, and the
 driver leaves cache management to the host. Input generation and the build happen outside the
 timed runs. `--timeout` caps each CLI invocation at 300 seconds by default. The largest
-accepted size is 4096 MiB, and the driver checks free space before generating the files.
+ordinary size is 4096 MiB, and the driver checks free space before generating the files.
 
 Each run launches a fresh process for `inspect`, `parse` or `parse --params`. The two
 workloads use one stable route or a distinct alphabetic route per line. The inspector reports
@@ -190,11 +190,34 @@ how many templates the miner retained under its normal limits. The driver valida
 inspector's event count and counts JSONL records through a bounded pipe.
 
 The JSON report includes the revision, toolchain, input hash, exact CLI arguments, repetition,
-CPU and wall time, input throughput and peak RSS from GNU time. The wall time includes
+CPU and wall time, input throughput and peak RSS from Linux wait4. The wall time includes
 streaming output to the line counter. The reported input throughput uses one file size per
 command, even for the two-pass replay in `parse --params`. Compare runs with matching input
-hashes and the same machine and storage settings. Use `--time-command` if GNU time is installed
-outside `/usr/bin/time`.
+hashes and the same machine and storage settings. Report v2 replaces the GNU time wrapper and its
+`--time-command` option with direct child accounting. Short runs can include the inherited
+RSS of the launcher in the high-water mark. Samples from /proc are approximate.
+
+### Sustained runs (#434)
+
+```sh
+python3 benchmarks/perf-files.py --large --disk-mib 30720 --budget-seconds 14400 \
+  --timeout 3600 --directory target --repetitions 1 > /tmp/karde-large.json
+python3 benchmarks/test_perf_files.py
+```
+
+Large mode tries 1 MiB, 100 MiB, 1 GiB, 10 GiB and 30 GiB in ascending order, both
+workloads at each size. Add `--include-100-gib` with `--disk-mib 102400` for 100 GiB.
+Both budgets are required. The disk budget limits the single input file. Keep another
+32 MiB free plus space for the build and report. The shared clock starts after the build
+and includes generation. Completed measurements survive a timeout. See `skipped` for
+the reason and, on partial runs, the first unfinished stage.
+
+Each result records seconds to the first stdout bytes, approximate [elapsed seconds,
+RSS KiB] pairs once per second, and messages without a template. For these fixed inputs
+the driver expects one stable template or up to 10,000 distinct templates. It checks
+the first and last JSONL records, records around saturation and records at and just
+past 4 GiB when present. The pipe consumer contributes to wall time. See the
+[measured subset](experiments/434/README.md).
 
 The regular-file benchmark includes header read-ahead for eligible text files. To compare on
 two Linux CPU cores, run the driver under `taskset -c 0,1`, using two available physical cores.
