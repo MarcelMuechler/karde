@@ -10,7 +10,9 @@
 //! numeric dates (`17/06/09` is YY/MM/DD or DD/MM/YY), fractions whose unit is unclear
 //! (`22:15:29:6`), anything not fully understood. The original value always stays as it is.
 
-use crate::tokens::{MONTHS, WEEKDAYS, month, named_zone, offset_parts, valid_calendar_day};
+use crate::tokens::{
+    MONTHS, WEEKDAYS, day_month_year, month, named_zone, offset_parts, valid_calendar_day,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Normalized {
@@ -193,6 +195,11 @@ fn parse(ts: &str) -> Option<Parts> {
         parts.year = Some(year.to_string());
         time_text = Some(rest.get(3)?);
         rest = &rest[4..];
+    } else if let Some((y, m, d)) = day_month_year(first) {
+        parts.year = Some(y.to_string());
+        parts.date = Some((m, d));
+        time_text = Some(rest.get(1)?);
+        rest = &rest[2..];
     } else if let Some((y, m, d, after)) = ymd(first) {
         parts.year = Some(y);
         parts.date = Some((m, d));
@@ -537,5 +544,14 @@ mod tests {
         ] {
             assert_eq!(n(ts), None, "{ts}");
         }
+    }
+
+    #[test]
+    fn day_month_year_without_separators() {
+        assert_eq!(
+            n("06Aug2026 18:53:48.645"),
+            Some(("2026-08-06T18:53:48.645".into(), false))
+        );
+        assert_eq!(n("31Feb2026 18:53:48"), None);
     }
 }
