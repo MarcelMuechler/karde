@@ -417,6 +417,9 @@ impl Events {
         let Some(text) = line.text() else {
             return RawReason::InvalidEncoding;
         };
+        if text.trim().is_empty() {
+            return RawReason::Blank;
+        }
         if self.grouper.is_some() {
             return RawReason::Multiline;
         }

@@ -11,6 +11,8 @@ pub enum RawReason {
     NoSchema,
     OverLimit,
     InvalidEncoding,
+    /// An empty or whitespace-only line.
+    Blank,
     Multiline,
     Schema(ModelError),
     UnknownFields,
@@ -26,6 +28,7 @@ impl RawReason {
             Self::NoSchema => "no_schema",
             Self::OverLimit => "over_limit",
             Self::InvalidEncoding => "invalid_encoding",
+            Self::Blank => "blank",
             Self::Multiline => "multiline",
             Self::Schema(ModelError::MissingRequired(_)) => "missing_required",
             Self::Schema(ModelError::TypeMismatch(_)) => "type_mismatch",
@@ -44,6 +47,7 @@ impl fmt::Display for RawReason {
             Self::NoSchema => "no format detected",
             Self::OverLimit => "line over the analysis limit",
             Self::InvalidEncoding => "line is invalid in the encoding",
+            Self::Blank => "blank line",
             Self::Multiline => "part of a multiline record that did not fit",
             Self::Schema(error) => return error.fmt(f),
             Self::UnknownFields => "fields the schema does not have",
@@ -64,6 +68,7 @@ mod tests {
             (RawReason::NoSchema, "no_schema"),
             (RawReason::OverLimit, "over_limit"),
             (RawReason::InvalidEncoding, "invalid_encoding"),
+            (RawReason::Blank, "blank"),
             (RawReason::Multiline, "multiline"),
             (
                 RawReason::Schema(ModelError::MissingRequired("user".into())),
