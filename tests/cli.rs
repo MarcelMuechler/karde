@@ -1547,24 +1547,54 @@ fn validate_counts_optional_columns_beyond_the_first_examples() {
     );
 }
 
+fn inspect_json_report(input: &[u8], options: &[&str]) -> serde_json::Value {
+    let args = [&["inspect", "-", "--json"][..], options].concat();
+    let out = karde(&args, input);
+    assert!(out.status.success(), "{out:?}");
+    assert!(!text(&out.stdout).contains("private-value"));
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
 #[test]
 fn full_inspection_counts_events_by_schema_including_unused_layouts() {
-    use serde_json::{Value, json};
+    use serde_json::json;
     let path =
         std::env::temp_dir().join(format!("karde-schema-counts-{}.json", std::process::id()));
     let file = path.to_str().unwrap();
-    let run = |input: &[u8], options: &[&str]| -> Value {
-        let args = [&["inspect", "-", "--json"][..], options].concat();
-        let out = karde(&args, input);
-        assert!(out.status.success(), "{out:?}");
-        serde_json::from_slice(&out.stdout).unwrap()
-    };
-    let mixed = run(b"{\"a\":1}\n[2]\n{\"a\":3}\n", &["--schema", file]);
+    let mixed = inspect_json_report(b"{\"a\":1}\n[2]\n{\"a\":3}\n", &["--schema", file]);
     assert_eq!(mixed["schema_counts"], json!([2, 1]));
-    let replay = run(b"[4]\nwrong\n", &["--profile", file]);
+    let replay = inspect_json_report(b"[4]\nwrong\n", &["--profile", file]);
     assert_eq!(replay["schema_counts"], json!([0, 1]));
     assert_eq!(replay["structured"], 1);
     assert_eq!(replay["raw"], 1);
-    assert_eq!(run(b"", &[])["schema_counts"], json!([]));
+    assert_eq!(inspect_json_report(b"", &[])["schema_counts"], json!([]));
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn full_json_diagnostics_count_present_nulls_across_schemas() {
+    use serde_json::json;
+    let path = std::env::temp_dir().join(format!("karde-presence-{}.json", std::process::id()));
+    let file = path.to_str().unwrap();
+    let data = b"{\"a\":1,\"b\":\"private-value\"}\n[2]\n{\"a\":3}\n";
+    let discovered = inspect_json_report(data, &["--explain", "--schema", file]);
+    assert_eq!(discovered["field_presence"], json!([[2, 1], [1]]));
+    assert!(
+        inspect_json_report(data, &["--quick", "--explain"])
+            .get("field_presence")
+            .is_none()
+    );
+    assert!(
+        inspect_json_report(data, &[])
+            .get("field_presence")
+            .is_none()
+    );
+    let replay = inspect_json_report(
+        b"{\"a\":1,\"b\":null}\n{\"a\":2,\"extra\":true}\nwrong\n",
+        &["--profile", file, "--explain"],
+    );
+    assert_eq!(replay["schema_counts"], json!([2, 0]));
+    assert_eq!(replay["field_presence"], json!([[2, 1], [0]]));
+    assert_eq!(replay["raw"], 1);
     std::fs::remove_file(path).unwrap();
 }

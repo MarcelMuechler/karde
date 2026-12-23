@@ -51,7 +51,14 @@ Full `--json --explain` reports `raw_reasons` keyed by the same codes as
 `validate`, with a count and up to five `first_lines` per reason. Discovery
 also reports `evidence` with format scores, excluded sample lines, rejected
 text headers and field presence counts for the first schema. A quick preview
-only has discovery evidence. A supplied profile only has raw diagnostics.
+only has discovery evidence. A supplied profile skips discovery evidence.
+
+Full `--json --explain` also reports `field_presence` for discovered and saved
+schemas. Entry `field_presence[s][f]` counts structured events of schema `s`
+containing field `f`, both indexed from zero in schema order. Compare it with
+`schema_counts[s]` to find missing values. Explicit nulls count as present.
+Raw events and extra keys are excluded. These counts cover the full input.
+
 JSON diagnostics omit sample values. Field names and source paths remain visible.
 
 - `mode: "full"` includes the file-level `format` (a format name, `"mixed"` or
