@@ -71,6 +71,44 @@ POSTGRES = {
     ),
 }
 
+# Third batch: formats not inspected during development. Grammars were written
+# from the raw captures and the producers' formats before running the parser.
+MYSQL = re.compile(
+    rb"(?P<timestamp>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z)"
+    rb" (?P<thread>\d+) \[(?P<level>System|Note|Warning|ERROR)\]"
+    rb" \[(?P<code>MY-\d{6})\] \[(?P<subsystem>[A-Za-z]+)\] (?P<message>.*)"
+)
+SERVICES = {
+    "svc-h-mysql.err": (
+        "dd0bf0303d93a38d7ecd90684f7d2dc2b01f983972bc8f152f2491d38fa3b923", MYSQL),
+    "svc-v-mysql.err": (
+        "ded0fefebbdb33dcf992d1641abec7a1929ebe222679e878e085a7a2f11d79de", MYSQL),
+    "svc-h-nginx.err": (
+        "5c81c523d0eaf9a15cb878f2bc0375e0b8c018e60937645035b3785240d9d610",
+        re.compile(
+            rb"(?P<timestamp>\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2})"
+            rb" \[(?P<level>[a-z]+)\] (?P<process>\d+#\d+): (?:(?P<connection>\*\d+) )?"
+            rb"(?P<message>.*)"
+        ),
+    ),
+    "svc-h-vault.err": (
+        "c62cca68b19b4b19ec507eba264af1d890f67db97afb7cf62b869c0806a579be",
+        re.compile(
+            rb"(?P<timestamp>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)"
+            rb" \[(?P<level>TRACE|DEBUG|INFO|WARN|ERROR)\] +(?P<message>.*)"
+        ),
+    ),
+    "svc-v-traefik.out": (
+        "58fe23d0575f441bd992f3a66c11235b6c438643c84e8fc4ca6da1812a185ced",
+        re.compile(
+            rb"(?:\x1b\[[0-9;]*m)*(?P<timestamp>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)"
+            rb"(?:\x1b\[[0-9;]*m)* (?:\x1b\[[0-9;]*m)*(?P<level>TRC|DBG|INF|WRN|ERR)"
+            rb"(?:\x1b\[[0-9;]*m)* (?:\x1b\[[0-9;]*m)*(?P<caller>[^ \x1b]+\.go:\d+)"
+            rb"(?:\x1b\[[0-9;]*m)* >(?:\x1b\[0m)? (?P<message>.*)"
+        ),
+    ),
+}
+
 # The documented BIND query record has one message layout. Capture the typed
 # fields independently of the parser, including fields constant in this run.
 BIND_QUERY = re.compile(
@@ -239,7 +277,8 @@ def main():
     parser.add_argument("binary", type=Path)
     parser.add_argument("captures", type=Path)
     parser.add_argument("--trace", type=Path, help="instrumented header_trace example")
-    suites = {"pilot": CAPTURES, "extension": EXTENSION, "postgres": POSTGRES}
+    suites = {"pilot": CAPTURES, "extension": EXTENSION, "postgres": POSTGRES,
+              "services": SERVICES}
     parser.add_argument("--suite", choices=suites, default="pilot")
     args = parser.parse_args()
     inputs = []
