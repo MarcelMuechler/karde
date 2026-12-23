@@ -252,7 +252,7 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ```
 
-Quality benchmark: see [benchmarks/README.md](benchmarks/README.md).
+Quality benchmark: see [benchmarks/README.md](https://github.com/MarcelMuechler/karde/blob/main/benchmarks/README.md).
 
 ## License
 

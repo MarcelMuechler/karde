@@ -9,7 +9,16 @@ repository = "https://github.com/MarcelMuechler/karde"
 readme = "README.md"
 keywords = ["log", "parser", "structure", "discovery", "drain"]
 categories = ["command-line-utilities", "parsing", "text-processing"]
-include = ["/src/**", "/README.md", "/LICENSE"]
+include = [
+    "/src/**",
+    "/README.md",
+    "/LICENSE",
+    # Example profiles and synthetic inputs the README walks through (#518).
+    "/docs/last-iso.json",
+    "/docs/veeam-quickstart.md",
+    "/docs/veeam-next.log",
+    "/tests/golden/veeam.log",
+]
 
 [dependencies]
 flate2 = "1.1"
