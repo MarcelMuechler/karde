@@ -331,7 +331,7 @@ fn labelled_numeric_slots_preserve_brackets_and_slashes() {
         .map(|span| &message[span])
         .collect::<Vec<_>>();
     assert_eq!(values, ["17", "4102"]);
-    assert!(labelled_number("worker[17]:").is_none());
+    assert_eq!(labelled_number("worker[17]:").unwrap().0, 7..9);
     assert!(labelled_number("/var/log/42").is_none());
     assert!(labelled_number("worker[17,24]").is_none());
 }
@@ -1202,4 +1202,12 @@ fn quotes_around_an_assigned_value_stay_literal() {
         let value = &b[drain.params(id, b).unwrap()[0].clone()];
         assert!(!value.contains(['"', '\'']), "{value}");
     }
+}
+
+#[test]
+fn a_colon_after_a_labelled_number_stays_literal() {
+    let mut drain = Drain::default();
+    drain.add("port IOAPIC[0]: ready");
+    drain.add("port IOAPIC[1]: ready");
+    assert_eq!(text(&drain.templates()[0]), "port IOAPIC[<*>]: ready");
 }
