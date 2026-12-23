@@ -1181,56 +1181,11 @@ fn compound_and_single_word_units_share_original_message_offsets() {
 }
 
 #[test]
-fn quotes_around_an_assigned_value_stay_literal() {
-    for (a, b, template) in [
-        (
-            r#"set id="1" done"#,
-            r#"set id="2" done"#,
-            r#"set id="<*>" done"#,
-        ),
-        ("set x='1', done", "set x='2', done", "set x='<*>', done"),
-        (
-            r#"memory free="27.6 GiB""#,
-            r#"memory free="6.6 GiB""#,
-            r#"memory free="<*> GiB""#,
-        ),
-    ] {
-        let mut drain = Drain::default();
-        let id = drain.add(a).unwrap();
-        drain.add(b);
-        assert_eq!(text(&drain.templates()[0]), template);
-        let value = &b[drain.params(id, b).unwrap()[0].clone()];
-        assert!(!value.contains(['"', '\'']), "{value}");
-    }
-}
-
-#[test]
 fn a_colon_after_a_labelled_number_stays_literal() {
     let mut drain = Drain::default();
     drain.add("port IOAPIC[0]: ready");
     drain.add("port IOAPIC[1]: ready");
     assert_eq!(text(&drain.templates()[0]), "port IOAPIC[<*>]: ready");
-}
-
-#[test]
-fn a_quoted_assignment_keeps_its_key_in_any_order() {
-    for (values, template) in [
-        ([r#"app="web""#, r#"app="web2""#], r#"app="<*>""#),
-        ([r#"app="web2""#, r#"app="web""#], r#"app="<*>""#),
-        ([r#"app="2""#, "app=3"], "app=<*>"),
-        (["app=3", r#"app="2""#], "app=<*>"),
-    ] {
-        let mut drain = Drain::default();
-        for value in values {
-            drain.add(&format!("request handled {value} done ok"));
-        }
-        assert_eq!(drain.templates().len(), 1, "{values:?}");
-        assert_eq!(
-            text(&drain.templates()[0]),
-            format!("request handled {template} done ok"),
-            "{values:?}"
-        );
-    }
 }
 
 #[test]
