@@ -427,3 +427,24 @@ fn closing_bracket_before_a_bracketed_message() {
         assert_eq!(&captures[field.name.as_str()], value, "{}", field.name);
     }
 }
+
+#[test]
+fn a_bracket_group_before_a_colon_exports() {
+    // Adjacent `[..][..]:` and `[main/INFO]:` with blanks or a `|` inside (#372).
+    for header in [
+        "[09:03:{s:02}][no_date][ideas.cpp:{s}]:",
+        "[09:03:{s:02}] [Render thread #{s}/INFO]:",
+        "[09:03:{s:02}] [main/INFO] [Mixin|Service/]:",
+    ] {
+        let data: String = (10..40)
+            .map(|s| {
+                let header = header
+                    .replace("{s:02}", &s.to_string())
+                    .replace("{s}", &s.to_string());
+                format!("{header} loaded entry number {s}\n")
+            })
+            .collect();
+        let (share, n) = agreement(data.into_bytes()).unwrap();
+        assert_eq!((share, n), (1.0, 30), "{header}");
+    }
+}

@@ -293,6 +293,8 @@ struct Atom {
     pipe: bool,
     /// A bracket column without separators before it.
     bracket: bool,
+    /// A column that can start with `[` and so touch a preceding bracket.
+    may_open_bracket: bool,
     /// Python's `LEVEL:logger:` (#163): what follows may come without a blank.
     glued: bool,
 }
@@ -319,6 +321,7 @@ fn text(
                 optional: true,
                 pipe: false,
                 bracket: false,
+                may_open_bracket: false,
                 glued: false,
             });
             *slot += 1;
@@ -348,6 +351,7 @@ fn text(
                 optional: false,
                 pipe: k == TokenKind::Pipe,
                 bracket: false,
+                may_open_bracket: false,
                 glued: false,
             })
             .collect();
@@ -395,7 +399,11 @@ fn text(
                     format!(r"{}\]", b.group(&name, r"[^ \t|\[]+\.[^ \t|\[]*:\d+"))
                 }
                 TokenKind::Quoted => format!(r#""{}""#, b.group(&name, QUOTED_BODY)),
-                TokenKind::Colon => format!("{}:", b.group(&name, r"[^ \t|]*")),
+                // `[Mods scanning task]:` is a colon token too (#372): blanks and `|` inside.
+                TokenKind::Colon => {
+                    let value = format!(r"\[{BALANCED}\]|[^ \t|]*");
+                    format!("{}:", b.group(&name, &value))
+                }
                 // Mostly `-`, but a header of the same length aligns whatever is there.
                 TokenKind::Dash => b.group(&name, WORD),
                 TokenKind::Pipe => b.group(&name, r"\|"),
@@ -413,6 +421,7 @@ fn text(
             optional: false,
             pipe: false,
             bracket: false,
+            may_open_bracket: false,
             glued: false,
         }]) {
             if let Some(prev) = prev_pipe {
@@ -426,6 +435,8 @@ fn text(
             optional: c.optional,
             pipe: c.separators.first() == Some(&TokenKind::Pipe),
             bracket: c.separators.is_empty() && c.token == TokenKind::Bracket,
+            may_open_bracket: c.separators.is_empty()
+                && matches!(c.token, TokenKind::Bracket | TokenKind::Colon),
             glued,
         });
     }
@@ -436,6 +447,7 @@ fn text(
             optional: false,
             pipe: k == TokenKind::Pipe,
             bracket: false,
+            may_open_bracket: false,
             glued: false,
         });
     }
@@ -444,7 +456,8 @@ fn text(
     for (i, a) in atoms.iter().enumerate() {
         // `[a][b]` (#156): no blank needed between brackets.
         let after_bracket = i > 0 && atoms[i - 1].bracket && !atoms[i - 1].optional;
-        let g = if a.pipe || (a.bracket && after_bracket) || (i > 0 && atoms[i - 1].glued) {
+        let g = if a.pipe || (a.may_open_bracket && after_bracket) || (i > 0 && atoms[i - 1].glued)
+        {
             r"[ \t]*"
         } else {
             r"[ \t]+"
