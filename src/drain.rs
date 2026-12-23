@@ -356,6 +356,20 @@ fn classify_word(
         );
     }
     if let Some((key, value)) = key_value(word) {
+        // Quotes around an assigned value stay literal, closed or not (`free="27.6 GiB"`).
+        if let Some(quote) = value.chars().next().filter(|c| matches!(c, '"' | '\'')) {
+            let body = value[1..].trim_end_matches([',', ';', '.']);
+            let inner = body.strip_suffix(quote).unwrap_or(&value[1..]);
+            let ty = tokens::classify(inner);
+            if !inner.is_empty()
+                && !inner.contains(quote)
+                && (ty != DataType::String || has_digit(inner))
+            {
+                let start = key.len() + 1;
+                let slot = Slot::Wrapped(&word[..start], &word[start + inner.len()..]);
+                return (slot, ty);
+            }
+        }
         let ty = tokens::classify(value);
         if ty != DataType::String || has_digit(value) {
             return (Slot::Keyed(key), ty);

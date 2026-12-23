@@ -1179,3 +1179,27 @@ fn compound_and_single_word_units_share_original_message_offsets() {
     assert_eq!(parts[4].slot, Slot::Wrapped("", "\""));
     assert_eq!(parts[5].ty, DataType::Duration);
 }
+
+#[test]
+fn quotes_around_an_assigned_value_stay_literal() {
+    for (a, b, template) in [
+        (
+            r#"set id="1" done"#,
+            r#"set id="2" done"#,
+            r#"set id="<*>" done"#,
+        ),
+        ("set x='1', done", "set x='2', done", "set x='<*>', done"),
+        (
+            r#"memory free="27.6 GiB""#,
+            r#"memory free="6.6 GiB""#,
+            r#"memory free="<*> GiB""#,
+        ),
+    ] {
+        let mut drain = Drain::default();
+        let id = drain.add(a).unwrap();
+        drain.add(b);
+        assert_eq!(text(&drain.templates()[0]), template);
+        let value = &b[drain.params(id, b).unwrap()[0].clone()];
+        assert!(!value.contains(['"', '\'']), "{value}");
+    }
+}
