@@ -1211,3 +1211,24 @@ fn a_colon_after_a_labelled_number_stays_literal() {
     drain.add("port IOAPIC[1]: ready");
     assert_eq!(text(&drain.templates()[0]), "port IOAPIC[<*>]: ready");
 }
+
+#[test]
+fn a_quoted_assignment_keeps_its_key_in_any_order() {
+    for (values, template) in [
+        ([r#"app="web""#, r#"app="web2""#], r#"app="<*>""#),
+        ([r#"app="web2""#, r#"app="web""#], r#"app="<*>""#),
+        ([r#"app="2""#, "app=3"], "app=<*>"),
+        (["app=3", r#"app="2""#], "app=<*>"),
+    ] {
+        let mut drain = Drain::default();
+        for value in values {
+            drain.add(&format!("request handled {value} done ok"));
+        }
+        assert_eq!(drain.templates().len(), 1, "{values:?}");
+        assert_eq!(
+            text(&drain.templates()[0]),
+            format!("request handled {template} done ok"),
+            "{values:?}"
+        );
+    }
+}
