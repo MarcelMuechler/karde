@@ -209,7 +209,14 @@ unknown reason codes.
 
 ## Installation
 
-Build the current CLI from source with Rust 1.88 or newer.
+Download the binary for your system from the
+[latest release](https://github.com/MarcelMuechler/karde/releases/latest):
+Linux x86-64 (static), macOS ARM64 or Windows x86-64. Download `SHA256SUMS` next
+to it and run `sha256sum --check --ignore-missing SHA256SUMS` on Linux; check
+that your file is listed with `OK`. On Linux and macOS, make the file executable
+and put it on your `PATH` as `karde`.
+
+Or build from source with Rust 1.88 or newer:
 
 ```sh
 git clone https://github.com/MarcelMuechler/karde.git
@@ -218,18 +225,11 @@ cargo install --locked --path .
 karde --version
 ```
 
-If you already have a checkout, run the last two commands from its root.
-For local library development, add `karde = { path = "../karde" }` under
-`[dependencies]` in a sibling project.
+karde is not published on crates.io. For local library development, add
+`karde = { path = "../karde" }` under `[dependencies]` in a sibling project.
 
-The [v0.3.0 binaries](https://github.com/MarcelMuechler/karde/releases/tag/v0.3.0)
-predate the rename and use the `loglens` command. The source checkout also
-reports version 0.3.0 but builds `karde` with the newer commands documented here.
-The `karde` crate at this version is unavailable from crates.io.
-
-For releases that include `SHA256SUMS`, download it alongside the selected
-binary and run `sha256sum --check --ignore-missing SHA256SUMS` on Linux.
-Check that the selected filename is listed with `OK`.
+Releases up to v0.3.0 carry the project's former name: their command is
+`loglens`.
 
 ## Scope
 

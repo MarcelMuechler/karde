@@ -1,5 +1,5 @@
 name: Release
-# Assemble binaries on a draft before publishing. crates.io is published by hand.
+# Assemble binaries on a draft before publishing. Not published to crates.io.
 on:
   push:
     tags: ["v*"]

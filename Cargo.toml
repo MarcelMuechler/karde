@@ -1,6 +1,8 @@
 [package]
 name = "karde"
-version = "0.3.0"
+version = "0.4.0"
+# Released as binaries on GitHub, not on crates.io.
+publish = false
 edition = "2024"
 description = "Automatic structure discovery for text-based log files: format, fields, types and templates, zero configuration"
 rust-version = "1.88"
