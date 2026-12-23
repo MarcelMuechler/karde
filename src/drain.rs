@@ -356,20 +356,6 @@ fn classify_word(
         );
     }
     if let Some((key, value)) = key_value(word) {
-        // Quotes around an assigned value stay literal, closed or not (`free="27.6 GiB"`).
-        if let Some(quote) = value.chars().next().filter(|c| matches!(c, '"' | '\'')) {
-            let body = value[1..].trim_end_matches([',', ';', '.']);
-            let inner = body.strip_suffix(quote).unwrap_or(&value[1..]);
-            let ty = tokens::classify(inner);
-            if !inner.is_empty()
-                && !inner.contains(quote)
-                && (ty != DataType::String || has_digit(inner))
-            {
-                let start = key.len() + 1;
-                let slot = Slot::Wrapped(&word[..start], &word[start + inner.len()..]);
-                return (slot, ty);
-            }
-        }
         let ty = tokens::classify(value);
         if ty != DataType::String || has_digit(value) {
             return (Slot::Keyed(key), ty);
@@ -441,20 +427,11 @@ fn merge<'a>(slot: Slot<&'a str>, unit: &'a Unit<'_>) -> Slot<&'a str> {
     {
         return Slot::Wrapped(pre, post);
     }
-    // A word seen before its quoted number (`app="web"`, then `app="web2"`) is the same shape.
-    if let (Slot::Literal(a), Slot::Wrapped(pre, post)) = (slot, unit.slot)
-        && assigned_key(unit.slot).is_some()
-        && a.len() > pre.len() + post.len()
-        && a.starts_with(pre)
-        && a.ends_with(post)
-    {
-        return Slot::Wrapped(pre, post);
-    }
     if matches!(
         (slot, unit.slot),
-        (Slot::Literal(_), _) | (Slot::Keyed(_), Slot::Literal(_) | Slot::Wrapped(..))
+        (Slot::Literal(_), _) | (Slot::Keyed(_), Slot::Literal(_))
     ) && let Some(key) = slot.key()
-        && assigned_key(unit.slot) == Some(key)
+        && unit.slot.key() == Some(key)
     {
         return Slot::Keyed(key);
     }
@@ -477,23 +454,7 @@ fn merge<'a>(slot: Slot<&'a str>, unit: &'a Unit<'_>) -> Slot<&'a str> {
         {
             slot
         }
-        // Other quotes or none around the same key: keep at least the key.
-        (Slot::Wrapped(..), _)
-            if assigned_key(slot).is_some_and(|key| assigned_key(unit.slot) == Some(key)) =>
-        {
-            Slot::Keyed(assigned_key(slot).unwrap_or_default())
-        }
         _ => Slot::Param,
-    }
-}
-
-/// The key of an assignment slot, also when its value's opening quote is part of the slot.
-fn assigned_key(slot: Slot<&str>) -> Option<&str> {
-    match slot {
-        Slot::Wrapped(pre, _) => pre
-            .strip_suffix(['"', '\''])
-            .filter(|key| key.ends_with(['=', ':'])),
-        _ => slot.key(),
     }
 }
 
