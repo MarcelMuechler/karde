@@ -512,21 +512,18 @@ fn keeps(slot: Slot<&str>, unit: &Unit) -> bool {
 /// Delimiters shared by two different values. A labelled parenthesis stays
 /// literal until two numeric variants meet in an existing cluster.
 fn wrapper<'a>(a: &'a str, b: &str) -> Option<(&'a str, &'a str)> {
-    if let Some((label, inner)) = a.split_once('(')
-        && is_label(label)
-    {
-        let prefix = &a[..label.len() + 1];
-        let number = |inner: &str| {
-            inner
-                .strip_suffix(')')
-                .is_some_and(|s| s.parse::<i64>().is_ok())
-        };
-        if number(inner) && b.strip_prefix(prefix).is_some_and(number) {
-            return Some((prefix, ")"));
-        }
-    }
     let same_punct = |(a, b): &(u8, u8)| a == b && b"[](){},;:'\"".contains(a);
-    let pre = a.bytes().zip(b.bytes()).take_while(same_punct).count();
+    // A shared `label(` belongs to the template like leading punctuation (`QUrl("x")`).
+    let label = a
+        .split_once('(')
+        .filter(|(label, _)| is_label(label) && b.starts_with(&a[..label.len() + 1]))
+        .map_or(0, |(label, _)| label.len() + 1);
+    let pre = label
+        + a.bytes()
+            .zip(b.bytes())
+            .skip(label)
+            .take_while(same_punct)
+            .count();
     let (body_a, body_b) = (before_period(a), before_period(b));
     let period = (a.len() - body_a.len()).min(b.len() - body_b.len());
     let closers = a[pre..a.len() - period]
@@ -536,6 +533,9 @@ fn wrapper<'a>(a: &'a str, b: &str) -> Option<(&'a str, &'a str)> {
         .take_while(same_punct)
         .count();
     let post = if closers > 0 { closers + period } else { 0 };
+    if label > 0 && !a[a.len() - post..].contains(')') {
+        return None;
+    }
     let (inner_a, inner_b) = (&a[pre..a.len() - post], &b[pre..b.len() - post]);
     (pre + post > 0 && !inner_a.is_empty() && !inner_b.is_empty() && inner_a != inner_b)
         .then(|| (&a[..pre], &a[a.len() - post..]))
