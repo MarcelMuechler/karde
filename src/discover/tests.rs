@@ -1155,3 +1155,17 @@ fn damaged_array_rows_do_not_turn_valid_arrays_into_text_or_csv() {
     let (st, _) = run(b"a,b,c\n[1,2,3]\n[4,5,6]\n[7,8,9]\n");
     assert_eq!(st.schemas[0].format, Format::Csv);
 }
+
+#[test]
+fn a_blank_raw_line_is_reported_as_blank() {
+    let data: &[u8] = text_log("\n").leak();
+    let (_, mut events) = discover(Input::from_reader("t", data).unwrap()).unwrap();
+    let mut reasons = Vec::new();
+    while let Some(item) = events.next() {
+        let (lines, event) = item.unwrap();
+        if event.schema.is_none() {
+            reasons.push(events.raw_diagnostic(&lines[0]).code());
+        }
+    }
+    assert_eq!(reasons, ["blank"]);
+}

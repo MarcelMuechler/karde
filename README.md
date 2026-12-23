@@ -199,7 +199,7 @@ unknown reason codes.
   structured event of that layout.
 - `raw_reasons` groups raw events by one primary reason each, including
   `missing_required`, `type_mismatch`, `unknown_fields`, `unrecognized`, `no_schema`,
-  `invalid_encoding`, `over_limit`, `inactive_layout`, `multiple_schemas`, `multiline`
+  `invalid_encoding`, `blank`, `over_limit`, `inactive_layout`, `multiple_schemas`, `multiline`
   and `unknown`. An unsuccessful multiline record can produce several raw lines
   without an individual field diagnosis.
 - Each reason, field category and transition summary has a `count` and up to five
