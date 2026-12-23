@@ -320,6 +320,16 @@ pub(crate) fn month(t: &str) -> Option<u32> {
         .map(|i| i as u32 + 1)
 }
 
+/// `06Aug2026`, the date of Forge and NeoForge debug logs: day, month name and year.
+pub(crate) fn day_month_year(t: &str) -> Option<(u32, u32, u32)> {
+    let (day, rest) = t.split_at_checked(2)?;
+    let (name, year) = rest.split_at_checked(rest.len().checked_sub(4)?)?;
+    let month = month(name)?;
+    let day = bounded_num(day, 2, 31)?;
+    let year = bounded_num(year, 4, 2099).filter(|&year| year >= 1970)?;
+    valid_calendar_day(Some(i64::from(year)), month, day).then_some((year, month, day))
+}
+
 pub(crate) const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 fn date(t: &str) -> Option<&str> {
@@ -563,7 +573,7 @@ pub fn compound_timestamp(tokens: &[&str]) -> usize {
         }
         // `24 Nov 2026 10:00:07` (#157).
         i += 3;
-    } else if date(at(i)) == Some("") || short_date(at(i)) {
+    } else if date(at(i)) == Some("") || short_date(at(i)) || day_month_year(at(i)).is_some() {
         // A short numeric date takes no trailing year: logcat `12-02 08:00:03.327  2097` (#174).
         i += 1;
     } else {
@@ -767,6 +777,9 @@ mod tests {
     #[test]
     fn compound_timestamps() {
         let n = |s: &str| compound_timestamp(&s.split_whitespace().collect::<Vec<_>>());
+        assert_eq!(n("06Aug2026 18:53:48.645 main"), 2);
+        assert_eq!(n("31Feb2026 18:53:48.645"), 0);
+        assert_eq!(n("06Aug2026 done"), 0);
         assert_eq!(n("Jun 14 15:16:01 combo sshd[1]:"), 3);
         assert_eq!(n("Dez 01 22:06:17 host kernel:"), 3);
         assert_eq!(n("12-02 08:00:00.576 3488 8891 I"), 2);
