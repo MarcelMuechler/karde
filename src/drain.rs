@@ -441,11 +441,20 @@ fn merge<'a>(slot: Slot<&'a str>, unit: &'a Unit<'_>) -> Slot<&'a str> {
     {
         return Slot::Wrapped(pre, post);
     }
+    // A word seen before its quoted number (`app="web"`, then `app="web2"`) is the same shape.
+    if let (Slot::Literal(a), Slot::Wrapped(pre, post)) = (slot, unit.slot)
+        && assigned_key(unit.slot).is_some()
+        && a.len() > pre.len() + post.len()
+        && a.starts_with(pre)
+        && a.ends_with(post)
+    {
+        return Slot::Wrapped(pre, post);
+    }
     if matches!(
         (slot, unit.slot),
-        (Slot::Literal(_), _) | (Slot::Keyed(_), Slot::Literal(_))
+        (Slot::Literal(_), _) | (Slot::Keyed(_), Slot::Literal(_) | Slot::Wrapped(..))
     ) && let Some(key) = slot.key()
-        && unit.slot.key() == Some(key)
+        && assigned_key(unit.slot) == Some(key)
     {
         return Slot::Keyed(key);
     }
@@ -468,7 +477,23 @@ fn merge<'a>(slot: Slot<&'a str>, unit: &'a Unit<'_>) -> Slot<&'a str> {
         {
             slot
         }
+        // Other quotes or none around the same key: keep at least the key.
+        (Slot::Wrapped(..), _)
+            if assigned_key(slot).is_some_and(|key| assigned_key(unit.slot) == Some(key)) =>
+        {
+            Slot::Keyed(assigned_key(slot).unwrap_or_default())
+        }
         _ => Slot::Param,
+    }
+}
+
+/// The key of an assignment slot, also when its value's opening quote is part of the slot.
+fn assigned_key(slot: Slot<&str>) -> Option<&str> {
+    match slot {
+        Slot::Wrapped(pre, _) => pre
+            .strip_suffix(['"', '\''])
+            .filter(|key| key.ends_with(['=', ':'])),
+        _ => slot.key(),
     }
 }
 
