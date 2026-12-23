@@ -207,7 +207,7 @@ fn is_label(label: &str) -> bool {
 fn labelled_number(word: &str) -> Option<(Range<usize>, DataType)> {
     if !matches!(
         word.as_bytes().last(),
-        Some(b']' | b',' | b';' | b'0'..=b'9')
+        Some(b']' | b',' | b';' | b':' | b'0'..=b'9')
     ) {
         return None;
     }
@@ -216,7 +216,7 @@ fn labelled_number(word: &str) -> Option<(Range<usize>, DataType)> {
         return None;
     }
     let start = delimiter + 1;
-    let tail = word[start..].trim_end_matches([',', ';']);
+    let tail = word[start..].trim_end_matches([',', ';', ':']);
     let value = match word.as_bytes()[delimiter] {
         b'[' => tail.strip_suffix(']')?,
         _ => tail,
