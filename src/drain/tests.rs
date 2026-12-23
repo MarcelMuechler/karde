@@ -313,7 +313,7 @@ fn decimal_pairs_preserve_delimiters_and_only_promote_changed_values() {
     assert_eq!(drain.add("total(2,345) seconds elapsed"), Some(id));
     let spans = drain.params(id, grouped).unwrap();
     assert_eq!(spans.len(), 1);
-    assert_eq!(&grouped[spans[0].clone()], "total(1,234");
+    assert_eq!(&grouped[spans[0].clone()], "1,234");
 }
 
 #[test]
@@ -1231,4 +1231,27 @@ fn a_quoted_assignment_keeps_its_key_in_any_order() {
             "{values:?}"
         );
     }
+}
+
+#[test]
+fn a_shared_label_and_parenthesis_stay_literal() {
+    for (a, b, template) in [
+        (
+            r#"missing QUrl("file:///a.mp4") now"#,
+            r#"missing QUrl("file:///b.mp4") now"#,
+            r#"missing QUrl("<*>") now"#,
+        ),
+        (
+            "call Listener(0x55a0) for x",
+            "call Listener(0x55b0) for x",
+            "call Listener(<*>) for x",
+        ),
+    ] {
+        let mut drain = Drain::default();
+        drain.add(a);
+        drain.add(b);
+        assert_eq!(text(&drain.templates()[0]), template);
+    }
+    // Without the closer the label is no evidence of a shared frame.
+    assert!(wrapper("f(a", "f(b").is_none());
 }
