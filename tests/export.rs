@@ -448,3 +448,24 @@ fn a_bracket_group_before_a_colon_exports() {
         assert_eq!((share, n), (1.0, 30), "{header}");
     }
 }
+
+#[test]
+fn exported_regex_agrees_on_the_corpus() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("benchmarks/corpus");
+    let mut checked = 0;
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        // `mixed.log` holds two layouts; a pattern describes one schema.
+        if path.extension().is_none_or(|e| e != "log") || path.ends_with("mixed.log") {
+            continue;
+        }
+        if let Some((share, n)) = agreement(fs::read(&path).unwrap()) {
+            assert_eq!(share, 1.0, "{}: {n} events", path.display());
+            checked += 1;
+        }
+    }
+    assert!(
+        checked >= 17,
+        "only {checked} files have an exportable schema"
+    );
+}
