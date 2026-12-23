@@ -1,6 +1,6 @@
 # Veeam quickstart: inspect, edit, reuse a profile
 
-All data here is synthetic. Run from the repository root with `karde` installed (or replace
+All data here is synthetic. Run from the repository or unpacked crate root with `karde` installed (or replace
 `karde` with `cargo run --release --`).
 
 ## 1. Look at a file

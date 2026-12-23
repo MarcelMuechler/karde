@@ -67,6 +67,20 @@ jobs:
           test "$("$work/install/bin/karde" --version)" = "karde $version"
           "$work/install/bin/karde" --help
 
+          # Both README walkthroughs, using only files the package ships (#518).
+          cd "$work/$package"
+          karde="$work/install/bin/karde"
+          "$karde" inspect tests/golden/veeam.log
+          "$karde" parse tests/golden/veeam.log --schema "$work/veeam.json" > "$work/veeam.jsonl"
+          sed 's/"name": *"field_1",/"name": "timestamp", "source": "field_1",/' "$work/veeam.json" > "$work/edited.json"
+          "$karde" parse docs/veeam-next.log --profile "$work/edited.json" > "$work/out.jsonl"
+          test "$(grep -c '"timestamp":"02.12' "$work/out.jsonl")" = 3
+          test "$(grep -c '"raw":' "$work/out.jsonl")" = 1
+          "$karde" suggest "$work/edited.json" > "$work/readable.json"
+          "$karde" parse docs/veeam-next.log --profile "$work/readable.json" | grep -q '"thread":"03"'
+          printf '%-9s%-13s%-17s%-26s%-28s%s\n' alice pts/0 host.example 2026-12-01T10:00:00+01:00 '- 2026-12-01T11:00:00+01:00' '(01:00)' |
+            "$karde" parse - --profile docs/last-iso.json | grep '"schema":0'
+
   # Exported VRL programs in a real, pinned Vector (#401). Not a build dependency.
   vector:
     runs-on: ubuntu-latest
