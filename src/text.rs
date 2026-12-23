@@ -722,7 +722,8 @@ impl TextParser {
 impl Kind {
     fn spec(self) -> TokenKind {
         match self {
-            Kind::Word => TokenKind::Word,
+            // A profile has no span columns of its own; a span is a word there.
+            Kind::Word | Kind::Span => TokenKind::Word,
             Kind::Bracket => TokenKind::Bracket,
             Kind::Angle => TokenKind::Angle,
             Kind::Location => TokenKind::Location,

@@ -1169,3 +1169,28 @@ fn a_blank_raw_line_is_reported_as_blank() {
     }
     assert_eq!(reasons, ["blank"]);
 }
+
+#[test]
+fn a_tracing_span_gets_its_own_column() {
+    let data: String = (10..40)
+        .map(|s| {
+            let span = if s % 3 == 0 {
+                format!("load{{id={s} all=true}}: ")
+            } else {
+                String::new()
+            };
+            format!("2026-12-12T13:11:{s}.000Z DEBUG {span}app::cache: src/a.rs:1: loaded {s}\n")
+        })
+        .collect();
+    let (_, events) = run(data.leak().as_bytes());
+    let value = |e: &Event, i: usize| format!("{:?}", e.values[i]);
+    let target = events[0]
+        .values
+        .iter()
+        .position(|v| format!("{v:?}").contains("app::cache"))
+        .unwrap();
+    for (n, event) in events.iter().enumerate() {
+        assert!(event.schema.is_some(), "{n}");
+        assert!(value(event, target).contains("app::cache"), "{n}");
+    }
+}

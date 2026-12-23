@@ -17,6 +17,9 @@ pub enum Kind {
     Angle,
     /// `"..."` string, may contain spaces and `\"`.
     Quoted,
+    /// `name{..}:` (Rust `tracing`), possibly with blanks. Not a field-end marker: it comes
+    /// before the target on some lines only.
+    Span,
     /// Token ending with `:` (`sshd[42]:`, `dfs.DataNode:`), or a lone `:`.
     Colon,
     /// `file.go:12]` without an opening bracket: where klog/glog headers end (#395).
@@ -43,7 +46,7 @@ impl Token {
             Kind::Bracket => trim_color(&text[1..text.len() - 1]),
             Kind::Angle => &text[1..text.len() - 1],
             Kind::Quoted => &text[1..text.len() - 1],
-            Kind::Colon | Kind::Location => &text[..text.len() - 1],
+            Kind::Colon | Kind::Location | Kind::Span => &text[..text.len() - 1],
         }
     }
 }
@@ -157,6 +160,48 @@ fn quote_end(b: &[u8], start: usize) -> Option<usize> {
     None
 }
 
+/// End of a `name{a=1 b="x"}:` span (Rust `tracing`) starting at `start`, possibly chained
+/// (`outer{..}:inner{..}:`). It may contain blanks; only a closing `}:` makes it one token.
+fn span_end(b: &[u8], mut start: usize) -> Option<usize> {
+    // A loop, not recursion: a line can chain any number of spans.
+    loop {
+        let name = b[start..]
+            .iter()
+            .take_while(|&&c| c.is_ascii_alphanumeric() || b"_.-:".contains(&c))
+            .count();
+        if name == 0 || b.get(start + name) != Some(&b'{') {
+            return None;
+        }
+        let close = closing_brace(b, start + name)?;
+        match &b[close + 1..] {
+            [b':', rest @ ..] if delimited(rest) => return Some(close + 2),
+            [b':', ..] => start = close + 2,
+            _ => return None,
+        }
+    }
+}
+
+/// The `}` matching the `{` at `open`; braces inside quotes do not count.
+fn closing_brace(b: &[u8], open: usize) -> Option<usize> {
+    let (mut depth, mut quoted, mut escaped) = (0usize, false, false);
+    for (i, &c) in b.iter().enumerate().skip(open) {
+        match c {
+            _ if escaped => escaped = false,
+            b'\\' if quoted => escaped = true,
+            b'"' => quoted = !quoted,
+            b'{' if !quoted => depth += 1,
+            b'}' if !quoted => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 /// `reflector.go:390]`: a file with an extension, a line number and a closing bracket.
 fn location(word: &str) -> bool {
     word.strip_suffix(']')
@@ -245,7 +290,7 @@ fn raw_tokens(line: &str) -> impl Iterator<Item = Token> + '_ {
             b'[' => bracket_end(b, i),
             b'"' => quote_end(b, i).map(|end| (Kind::Quoted, end)),
             b'<' => angle_end(b, i).map(|end| (Kind::Angle, end)),
-            _ => None,
+            _ => span_end(b, i).map(|end| (Kind::Span, end)),
         }
         .unwrap_or_else(|| {
             let mut end = (i + 1..b.len())
@@ -313,6 +358,23 @@ mod tests {
             ]
         );
         assert_eq!(toks("scsi0 : LSI")[1], (Colon, ""));
+    }
+
+    #[test]
+    fn tracing_spans_are_one_token() {
+        let line = r#"DEBUG get{id=App { name: "a}" } all=true}:child{n=1}: app::cache: hit"#;
+        assert_eq!(
+            toks(line)[..3],
+            [
+                (Word, "DEBUG"),
+                (Span, r#"get{id=App { name: "a}" } all=true}:child{n=1}"#),
+                (Colon, "app::cache"),
+            ]
+        );
+        // Without the closing `}:` the blanks still delimit.
+        assert_eq!(toks("load{a=1 b} done")[0], (Word, "load{a=1"));
+        // A message that is an object is no span.
+        assert_eq!(toks(r#"{"a": 1}: x"#)[0], (Colon, r#"{"a""#));
     }
 
     #[test]
