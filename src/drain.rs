@@ -225,10 +225,11 @@ fn labelled_number(word: &str) -> Option<(Range<usize>, DataType)> {
     matches!(ty, DataType::Int | DataType::Float).then_some((start..start + value.len(), ty))
 }
 
-/// The word without a sentence period behind a closing quote or bracket (`'/tmp/a'.`), which
-/// would otherwise hide the closer inside the value. A bare `/tmp/a.` stays as it is.
+/// The word without a sentence period or ellipsis behind a closing quote or bracket
+/// (`'/tmp/a'.`, `'a'...`), which would otherwise hide the closer inside the value. A bare
+/// `/tmp/a.` stays as it is.
 fn before_period(word: &str) -> &str {
-    word.strip_suffix('.')
+    Some(word.trim_end_matches('.'))
         .filter(|w| w.ends_with(['\'', '"', ')', ']', '}']))
         .unwrap_or(word)
 }
@@ -488,7 +489,7 @@ fn wrapper<'a>(a: &'a str, b: &str) -> Option<(&'a str, &'a str)> {
     let same_punct = |(a, b): &(u8, u8)| a == b && b"[](){},;:'\"".contains(a);
     let pre = a.bytes().zip(b.bytes()).take_while(same_punct).count();
     let (body_a, body_b) = (before_period(a), before_period(b));
-    let period = usize::from(body_a.len() < a.len() && body_b.len() < b.len());
+    let period = (a.len() - body_a.len()).min(b.len() - body_b.len());
     let closers = a[pre..a.len() - period]
         .bytes()
         .rev()

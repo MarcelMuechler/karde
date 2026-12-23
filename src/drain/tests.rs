@@ -779,6 +779,11 @@ fn a_period_after_a_closer_stays_out_of_the_parameter() {
             "removed the user 'bob'.",
             "removed the user '<*>'.",
         ),
+        (
+            "running the hook 'alpha.hook'...",
+            "running the hook 'beta.hook'...",
+            "running the hook '<*>'...",
+        ),
     ] {
         let mut drain = Drain::default();
         drain.add(a);
