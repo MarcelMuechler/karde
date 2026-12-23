@@ -288,27 +288,31 @@ python3 -B benchmarks/experiments/304/local_tools.py \
 
 ## Service log batch (2026-12-23)
 
-Four formats that had not been inspected or used in development: MySQL 8.4
-error logs (two captures), an nginx error log, a Vault server log and the
+MySQL 8.4 error logs from two container runs (default settings, and one with
+the general log enabled), an nginx error log, a Vault server log and the
 Traefik 3.8 console lines of a container that also writes an access log. The
 grammars in [pilot.py](pilot.py) were written from the raw lines and committed
 before the parser ran, frozen at `024c56b`. Run with `--suite services`.
 
+MySQL, Vault and Traefik had not been inspected. **nginx had**: the candidate
+manifest lists the other nginx capture as peeked with `karde inspect`, so under
+whole-format splits its row is not holdout evidence.
+
 | Capture | Annotated lines | Exact messages | Header values found | Raw events over total |
 | --- | ---: | ---: | --- | ---: |
-| MySQL (host) | 30 | 30 / 30 | 150 / 150 | 0 / 30 |
-| MySQL (volume) | 36 | 36 / 36 | 180 / 180 | 0 / 36 |
-| nginx error | 26 | 22 / 26 | 78 / 82 | 0 / 26 |
+| MySQL (default) | 30 | 30 / 30 | 150 / 150 | 0 / 30 |
+| MySQL (general log) | 36 | 36 / 36 | 180 / 180 | 0 / 36 |
 | Vault | 50 | 3 / 50 | 100 / 100 | 0 / 50 |
 | Traefik | 21 | 0 / 21 | 0 / 63 | 25 / 625 |
+| nginx error (inspected before) | 26 | 22 / 26 | 78 / 82 | 0 / 26 |
 
-The scores are reported against the frozen grammars. Two misses are about
-where a field boundary lies:
+The Vault grammar was wrong. It left the logger name (`core: ...`) in the
+message, but hclog prints it as a field of its own. A second grammar, written
+after scoring (`--suite vault-named`), gives 50 of 50 exact messages and all 147 header values. Karde infers a
+second schema with that name as a field.
 
-- nginx writes a connection number (`*3`) after the process id on request
-  lines. The grammar made it a header field. Karde leaves it in the message.
-- Vault lines name a subsystem (`core: ...`). The grammar left it in the
-  message. Karde extracts it as a third field on those lines.
+nginx writes a connection number (`*3`) after the process id on request lines.
+The grammar made it a header field and Karde leaves it in the message.
 
 The Traefik result is a real gap. The file is 96 % access log, and the 21
 application lines stay raw. No second schema is discovered for so small a

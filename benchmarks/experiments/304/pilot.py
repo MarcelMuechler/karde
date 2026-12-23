@@ -109,6 +109,19 @@ SERVICES = {
     ),
 }
 
+# Second reading of the Vault lines, written after scoring: hclog prints the
+# name of a named logger as `name: ` before the message.
+VAULT_NAMED = {
+    "svc-h-vault.err": (
+        SERVICES["svc-h-vault.err"][0],
+        re.compile(
+            rb"(?P<timestamp>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)"
+            rb" \[(?P<level>TRACE|DEBUG|INFO|WARN|ERROR)\] +"
+            rb"(?:(?P<logger>[a-z][a-z0-9._-]*): )?(?P<message>.*)"
+        ),
+    ),
+}
+
 # The documented BIND query record has one message layout. Capture the typed
 # fields independently of the parser, including fields constant in this run.
 BIND_QUERY = re.compile(
@@ -278,7 +291,7 @@ def main():
     parser.add_argument("captures", type=Path)
     parser.add_argument("--trace", type=Path, help="instrumented header_trace example")
     suites = {"pilot": CAPTURES, "extension": EXTENSION, "postgres": POSTGRES,
-              "services": SERVICES}
+              "services": SERVICES, "vault-named": VAULT_NAMED}
     parser.add_argument("--suite", choices=suites, default="pilot")
     args = parser.parse_args()
     inputs = []
